@@ -332,6 +332,9 @@ module KrikriJinja
     # value) pairs instead of failing to unpack its keys, a lenient form
     # some Ansible roles depend on.
     property dict_pair_unpacking : Bool = false
+    # Jinja's `ext.i18n.trimmed` policy: when set, every `{% trans %}` block
+    # trims its text unless the block itself says `notrimmed`.
+    property i18n_trimmed : Bool = false
 
     @@cache_limit = 4096
     @template_cache : Hash(String, Nodes::TemplateNode)
@@ -368,6 +371,7 @@ module KrikriJinja
       copy = Engine.new(@loader, {} of String => AnyV, @options, @autoescape, undefined, @host_context)
       copy.finalize = @finalize
       copy.dict_pair_unpacking = @dict_pair_unpacking
+      copy.i18n_trimmed = @i18n_trimmed
       @rwlock.read do
         @globals.each { |key, value| copy.globals[key] = value }
         @filters.each { |key, value| copy.filters[key] = value }
@@ -1034,7 +1038,8 @@ module KrikriJinja
         count = @ctx[count_var]
         body = plural unless KrikriJinja.values_equal(count, AnyValue.new(1_i64))
       end
-      node.trimmed ? trimmed_trans_body(body) : body
+      trimmed = node.trimmed.nil? ? @engine.i18n_trimmed : node.trimmed.not_nil!
+      trimmed ? trimmed_trans_body(body) : body
     end
 
     # A trimmed `trans` block replaces each linebreak and the whitespace

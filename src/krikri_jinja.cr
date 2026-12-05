@@ -419,6 +419,7 @@ module KrikriJinja
     copy = Engine.new(loader, {} of String => AnyV, options, false, undefined, host_context)
     copy.finalize = source.finalize
     copy.dict_pair_unpacking = source.dict_pair_unpacking
+    copy.i18n_trimmed = source.i18n_trimmed
     source.rwlock.read do
       source.globals.each { |key, value| copy.globals[key] = value }
       source.filters.each { |key, value| copy.filters[key] = value }

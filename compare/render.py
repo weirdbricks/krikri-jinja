@@ -51,6 +51,7 @@ for case in cases:
     if env_opts.get("i18n"):
         # documented no-op gettext backend, so a trans block renders its body
         env.install_null_translations()
+        env.policies["ext.i18n.trimmed"] = env_opts.get("i18n_trimmed", False)
     try:
         template = env.from_string(case["template"])
         output = template.render(case["data"])

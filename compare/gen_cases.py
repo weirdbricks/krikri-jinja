@@ -2798,6 +2798,20 @@ add("trans autoescape", "{% trans x=v %}hi {{ x }}{% endtrans %}", {"v": "<b>"},
 add("trans trimmed with trim_blocks", "{% trans trimmed %}\n  a\n  b\n{% endtrans %}\n", i18n=True, trim_blocks=True)
 add("trans with lstrip_blocks", "x\n  {% trans %} a {% endtrans %}", i18n=True, lstrip_blocks=True)
 add("trans with keep_trailing_newline", "{% trans %}a\n{% endtrans %}\n", i18n=True, keep_trailing_newline=True)
+# `ext.i18n.trimmed` is the documented policy that trims every trans block
+# unless the block itself marks `notrimmed`.
+add("trans trimmed policy", "{% trans %}\n  a\n  b\n{% endtrans %}", i18n=True, i18n_trimmed=True)
+add("trans trimmed policy spaces only", "{% trans %}  a  {% endtrans %}", i18n=True, i18n_trimmed=True)
+add("trans notrimmed overrides policy", "{% trans notrimmed %}\n  a\n  b\n{% endtrans %}", i18n=True, i18n_trimmed=True)
+add("trans trimmed explicit under policy", "{% trans trimmed %}\n  a\n  b\n{% endtrans %}", i18n=True, i18n_trimmed=True)
+add("trans trimmed policy plural", "{% trans n=c %}\n  one\n{% pluralize %}\n  many\n{% endtrans %}", {"c": 2}, i18n=True, i18n_trimmed=True)
+add("trans trimmed policy trim markers", "x\n  {%- trans %} a \n b {% endtrans -%}\n  y", i18n=True, i18n_trimmed=True)
+add("trans trimmed policy substituted newlines", "{% trans trimmed %}a {{ w }} b{% endtrans %}", {"w": "x\ny"}, i18n=True)
+add("trans trimmed policy keep_trailing_newline", "{% trans %}\n  a\n{% endtrans %}\n", i18n=True, i18n_trimmed=True, keep_trailing_newline=True)
+# only the first whitespace modifier is read; a second one is a bare binding,
+# which also makes it the block's first variable
+add("trans second modifier is a binding", "{% trans trimmed notrimmed %}S{% pluralize %}P{% endtrans %}", i18n=True, i18n_trimmed=True)
+add("trans notrimmed then trimmed binding", "{% trans notrimmed trimmed %}  a  {% endtrans %}", i18n=True)
 add("trans inside for", "{% for i in [1, 2] %}{% trans %}n={{ i }}{% endtrans %}{% endfor %}", i18n=True)
 # both engines reject these, which compare.py counts as compatible
 add("trans statement rejected", "{% trans %}a {% if x %}y{% endif %}{% endtrans %}", {"x": 1}, i18n=True)

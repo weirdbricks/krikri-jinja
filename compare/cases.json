@@ -12757,6 +12757,99 @@
   }
  },
  {
+  "name": "trans trimmed policy",
+  "template": "{% trans %}\n  a\n  b\n{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans trimmed policy spaces only",
+  "template": "{% trans %}  a  {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans notrimmed overrides policy",
+  "template": "{% trans notrimmed %}\n  a\n  b\n{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans trimmed explicit under policy",
+  "template": "{% trans trimmed %}\n  a\n  b\n{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans trimmed policy plural",
+  "template": "{% trans n=c %}\n  one\n{% pluralize %}\n  many\n{% endtrans %}",
+  "data": {
+   "c": 2
+  },
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans trimmed policy trim markers",
+  "template": "x\n  {%- trans %} a \n b {% endtrans -%}\n  y",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans trimmed policy substituted newlines",
+  "template": "{% trans trimmed %}a {{ w }} b{% endtrans %}",
+  "data": {
+   "w": "x\ny"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed policy keep_trailing_newline",
+  "template": "{% trans %}\n  a\n{% endtrans %}\n",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true,
+   "keep_trailing_newline": true
+  }
+ },
+ {
+  "name": "trans second modifier is a binding",
+  "template": "{% trans trimmed notrimmed %}S{% pluralize %}P{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "i18n_trimmed": true
+  }
+ },
+ {
+  "name": "trans notrimmed then trimmed binding",
+  "template": "{% trans notrimmed trimmed %}  a  {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
   "name": "trans inside for",
   "template": "{% for i in [1, 2] %}{% trans %}n={{ i }}{% endtrans %}{% endfor %}",
   "data": {},

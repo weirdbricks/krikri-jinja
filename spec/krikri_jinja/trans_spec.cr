@@ -106,6 +106,28 @@ describe "{% trans %}" do
     it "composes with the trim markers on its own tags" do
       assert_equal("x a y", KrikriJinja.render("x\n  {%- trans %} a {% endtrans -%}\n  y"))
     end
+
+    it "trims every block when the engine enables the policy" do
+      engine = KrikriJinja::Engine.new
+      engine.i18n_trimmed = true
+      assert_equal("a b", engine.render_string("{% trans %}\n  a\n  b\n{% endtrans %}"))
+      assert_equal("a", engine.render_string("{% trans %}  a  {% endtrans %}"))
+      assert_equal("a b", engine.render_string("{% trans trimmed %}\n  a\n  b\n{% endtrans %}"))
+    end
+
+    it "keeps whitespace for a notrimmed block even when the policy is on" do
+      engine = KrikriJinja::Engine.new
+      engine.i18n_trimmed = true
+      assert_equal("\n  a\n  b\n", engine.render_string("{% trans notrimmed %}\n  a\n  b\n{% endtrans %}"))
+    end
+
+    it "reads only the first whitespace modifier" do
+      engine = KrikriJinja::Engine.new
+      engine.i18n_trimmed = true
+      assert_equal("a", engine.render_string("{% trans trimmed notrimmed %}  a  {% endtrans %}"))
+      off = KrikriJinja::Engine.new
+      assert_equal("  a  ", off.render_string("{% trans notrimmed trimmed %}  a  {% endtrans %}"))
+    end
   end
 
   describe "errors" do

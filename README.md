@@ -84,7 +84,9 @@ Additional compatibility features:
   including the `trimmed`/`notrimmed` modifiers, bare-name bindings and the
   `pgettext` context string. No gettext backend is installed, so a block
   renders its own text (and picks the plural form by the same count rule
-  `ngettext` applies)
+  `ngettext` applies). `Engine#i18n_trimmed` turns on the documented
+  `ext.i18n.trimmed` policy, which trims every block unless it is marked
+  `notrimmed`
 
 Known gaps: translation backends and the `gettext`/`ngettext`/`_` globals
 (out of scope),

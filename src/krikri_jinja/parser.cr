@@ -444,16 +444,13 @@ module KrikriJinja
         context = Nodes::ConstNode.new(current.value, current.line)
         advance
       end
-      trimmed = nil.as(Bool?)
-      loop do
-        if accept_ident("trimmed")
-          trimmed = true
-        elsif accept_ident("notrimmed")
-          trimmed = false
-        else
-          break
-        end
-      end
+      # At most one whitespace modifier: a second `trimmed`/`notrimmed` is a
+      # bare binding, the way Jinja2's parser reads it.
+      trimmed = if accept_ident("trimmed")
+                  true
+                elsif accept_ident("notrimmed")
+                  false
+                end
       args = [] of Tuple(String, ExprNode)
       unless current.type == TokenType::BlockEnd
         loop do
