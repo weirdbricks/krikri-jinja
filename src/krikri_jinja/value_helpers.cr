@@ -322,7 +322,7 @@ module KrikriJinja
   end
 
   # Python-like equality/comparison across values.
-  def self.values_equal(a : AnyValue, b : AnyValue) : Bool
+  def self.values_equal(a : AnyValue, b : AnyValue) : Bool # ameba:disable Metrics/CyclomaticComplexity
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)
@@ -400,7 +400,7 @@ module KrikriJinja
   end
 
   # Ordering: returns -1, 0, 1. Raises on incomparable types (Python-like).
-  def self.compare_values(a : AnyValue, b : AnyValue) : Int32
+  def self.compare_values(a : AnyValue, b : AnyValue) : Int32 # ameba:disable Metrics/CyclomaticComplexity
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)

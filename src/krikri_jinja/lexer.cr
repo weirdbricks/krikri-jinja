@@ -258,7 +258,7 @@ module KrikriJinja
       {nil, false, false}
     end
 
-    def tokens : Array(Token)
+    def tokens : Array(Token) # ameba:disable Metrics/CyclomaticComplexity
       out_tokens = [] of Token
       line = 1
       src = @source
@@ -636,7 +636,7 @@ module KrikriJinja
       i
     end
 
-    private def read_number(src, i, toks, line, after_dot = false) : Int32
+    private def read_number(src, i, toks, line, after_dot = false) : Int32 # ameba:disable Metrics/CyclomaticComplexity
       start = i
       # After a `.` operator the literal is always an integer subscript
       # target, never a float - `a.0.0` is two subscripts, not `a.0.0`

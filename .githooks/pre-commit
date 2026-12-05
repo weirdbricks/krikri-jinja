@@ -3,9 +3,16 @@
 # (deprecations included), over the whole repo, no exceptions. ameba does not see
 # compiler warnings, so both run. Commits that touch no Crystal or shard files
 # skip the gate. Enabled by `git config core.hooksPath .githooks`.
+#
+# Both checks run over the *working tree*, not the staged snapshot: they catch
+# what you are about to commit only when the tree and the index agree (the
+# normal case). Unstaged work-in-progress therefore blocks an unrelated commit,
+# and a fix made after staging must be re-staged to be seen.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
-if ! git diff --cached --name-only --diff-filter=ACMR | grep -qE '\.cr$|(^|/)shard\.(yml|lock)$|^\.ameba\.yml$'; then
+# -c core.quotePath=false: otherwise paths with non-ASCII bytes arrive
+# C-quoted and match nothing below, silently skipping the gate.
+if ! git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | grep -qE '\.cr$|(^|/)shard\.(yml|lock)$|^\.ameba\.yml$'; then
   exit 0
 fi
 AMEBA=lib/ameba/bin/ameba
@@ -20,10 +27,11 @@ if ! out=$("$AMEBA" --no-color 2>&1); then
   fail=1
 fi
 # The shard has no binary entry point: the spec suite is what pulls in every
-# source file, so type-checking it with warnings-as-errors covers the library.
+# source file (and compare/render.cr covers the harness), so type-checking them
+# with warnings-as-errors covers the library.
 # Like any type check it only sees code something uses, so an unused method can
 # still hide a deprecation until it is called.
-if ! out=$(crystal build --no-codegen --warnings all --exclude-warnings lib --error-on-warnings spec/krikri_jinja/*.cr -o /dev/null 2>&1); then
+if ! out=$(crystal build --no-codegen --warnings all --exclude-warnings lib --error-on-warnings spec/krikri_jinja/*.cr compare/render.cr -o /dev/null 2>&1); then
   echo "$out" | tail -40
   echo "pre-commit: the compiler reported warnings or errors" >&2
   fail=1

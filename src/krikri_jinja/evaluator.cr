@@ -640,7 +640,7 @@ module KrikriJinja
         # follow the inheritance chain to the root parent
         chain_bodies = [node.body]
         current_body = node.body
-        while true
+        while true # ameba:disable Style/WhileTrue
           parent_idx = current_body.index! { |n| n.is_a?(Nodes::ExtendsNode) }
           extends_node = current_body[parent_idx].as(Nodes::ExtendsNode)
           parent_name = eval(extends_node.template).raw.as?(String) ||
@@ -1340,7 +1340,7 @@ module KrikriJinja
       end
     end
 
-    private def multiply(a : AnyV, b : AnyV) : AnyV
+    private def multiply(a : AnyV, b : AnyV) : AnyV # ameba:disable Metrics/CyclomaticComplexity
       # big-int decimal strings are numbers, not strings: check before the
       # sequence-repeat cases so 9223372036854775808 * 2 multiplies
       if (sa = a.as?(BigIntValue))

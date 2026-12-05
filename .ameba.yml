@@ -20,30 +20,36 @@ Naming/BlockParameterName:
 Lint/NotNil:
   Enabled: false
 
-# The parser and evaluator are flat dispatch tables: one `case` arm per token
-# or node kind. Splitting them for a complexity score would scatter the
-# grammar across helpers.
+# The parser and evaluator are flat dispatch tables: one `case` arm per token or
+# node kind, so a normal threshold flags the grammar itself. 40 leaves room for
+# ordinary code; the seven existing dispatchers that exceed it (lexer tokenizing,
+# parser `multiply`, filter `string_method`/`get_attr`, value equality/ordering)
+# each carry an inline `# ameba:disable Metrics/CyclomaticComplexity`, and new
+# code is still measured. One `while true` in the evaluator keeps an inline
+# `Style/WhileTrue` exception for the same reason: `loop do` would scope its
+# loop-local `parent` away.
 Metrics/CyclomaticComplexity:
-  Enabled: false
+  MaxComplexity: 40
 
 # `else nil` states the union a branch evaluates to; the alternatives read
 # worse in branches that return a value.
 Lint/ElseNil:
   Enabled: false
 
-# Bool-returning predicates are part of the shard's published surface, so
-# renaming them for this rule would break consumers.
+# Bool `property`/`getter` macros on the runtime value types (`Nodes`, `Context`,
+# `Lexer`, `Evaluator`, `AnyValue` helpers) name the accessors consumers call.
+# `property?` would rename them, breaking krikri-playbook and any other host, so
+# these files keep the plain form; new files are still checked.
 Naming/QueryBoolMethods:
-  Enabled: false
+  Excluded:
+  - src/krikri_jinja.cr
+  - src/krikri_jinja/context.cr
+  - src/krikri_jinja/evaluator.cr
+  - src/krikri_jinja/lexer.cr
+  - src/krikri_jinja/nodes.cr
 
 # Parentheses around long conditions are kept for grouping: the evaluator's
 # conditions mix `&&`, `||` and `is_a?` and read better with them.
 Style/ParenthesesAroundCondition:
   Enabled: false
 
-# The extends-chain loop declares `parent` inside its body and reads it after
-# the loop; `loop do` would scope that binding away, so this one keeps
-# `while true`.
-Style/WhileTrue:
-  Excluded:
-  - src/krikri_jinja/evaluator.cr

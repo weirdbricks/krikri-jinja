@@ -270,7 +270,7 @@ parsing, and the constant-folding precedence trap for negative-literal-base
 
 ```bash
 crystal spec        # run the unit/integration suite (340 specs)
-./compare/run.sh    # differential test against real Jinja2 (2,000 cases)
+./compare/run.sh    # differential test against real Jinja2 (2,052 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
@@ -279,4 +279,6 @@ just format         # crystal tool format over the sources
 Commits are gated locally: enable the tracked hook once per clone with
 `git config core.hooksPath .githooks`. It requires ameba to be clean and the
 compiler to report no warnings (deprecations included) before a commit that
-touches Crystal or shard files goes through.
+touches Crystal, shard or ameba config files goes through. The checks read the
+working tree, so unstaged changes are what they see. Linting needs Crystal
+1.19 or newer (ameba's own requirement), even though the shard runs on 1.10.

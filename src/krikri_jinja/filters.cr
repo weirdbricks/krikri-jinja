@@ -1070,7 +1070,7 @@ module KrikriJinja
   end
 
   # Bound string methods (Python str.*), callable from templates.
-  private def self.string_method(s : String, name : String) : AnyValue
+  private def self.string_method(s : String, name : String) : AnyValue # ameba:disable Metrics/CyclomaticComplexity
     impl = case name
            when "replace"
              ->(args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
@@ -1324,7 +1324,7 @@ module KrikriJinja
     AnyValue.new(KrikriJinja::SimpleCallable.new(name, &impl))
   end
 
-  def self.get_attr(obj : AnyValue, name : String?) : AnyValue?
+  def self.get_attr(obj : AnyValue, name : String?) : AnyValue? # ameba:disable Metrics/CyclomaticComplexity
     return unless name
     case raw = obj.raw
     when HostObject then raw.get_attr(name)
