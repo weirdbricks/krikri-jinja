@@ -25,3 +25,16 @@ build-spec:
 # Differential test vs real Jinja2 (2000+ cases); exits nonzero on divergence.
 compare:
     ./compare/run.sh
+
+# ameba lints the whole repo; `just lint` builds the binary first because
+# `shards install` only fetches ameba's source stub (its own shard.yml has no
+# postinstall), so lib/ameba/bin/ameba does not exist after installing.
+lint:
+    crystal build lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
+    lib/ameba/bin/ameba
+
+format:
+    crystal tool format
+
+format-check:
+    crystal tool format --check

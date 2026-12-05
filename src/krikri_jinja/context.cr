@@ -165,11 +165,11 @@ module KrikriJinja
     end
 
     def filter_names : Array(String)
-      @rwlock.read { @filters.keys.sort }
+      @rwlock.read { @filters.keys.sort! }
     end
 
     def test_names : Array(String)
-      @rwlock.read { @tests.keys.sort }
+      @rwlock.read { @tests.keys.sort! }
     end
   end
 
@@ -199,9 +199,9 @@ module KrikriJinja
     # repeated includes/imports of the same template do not re-read disk.
     def get_source(name : String) : String?
       path = File.expand_path(name, @root_path)
-      return nil unless path == @root_path || path.starts_with?(@root_path + File::SEPARATOR)
+      return unless path == @root_path || path.starts_with?(@root_path + File::SEPARATOR)
       info = File.info?(path)
-      return nil unless info
+      return unless info
       mtime = info.modification_time
       if (cached = @cache[name]?) && cached[0] == mtime
         return cached[1]

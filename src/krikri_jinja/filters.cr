@@ -57,7 +57,7 @@ module KrikriJinja
   end
   register_filter("forceescape") { |v, _a, _k, _c| AnyValue.new(Markup.new(escape_html(stringify(v)))) }
   register_filter("safe") do |v, _a, _k, _c|
-    case raw = v.raw
+    case v.raw
     when Markup then v
     else             AnyValue.new(Markup.new(stringify(v)))
     end
@@ -143,7 +143,7 @@ module KrikriJinja
 
   private def self.unique_hash_key(value : AnyValue) : AnyValue?
     raw = value.raw
-    return nil if raw.is_a?(Float64) && (raw.as(Float64).nan? || raw.as(Float64).infinite?)
+    return if raw.is_a?(Float64) && (raw.as(Float64).nan? || raw.as(Float64).infinite?)
     case raw
     when String, Int64, BigIntValue, Float64, Bool, Nil, Undefined
       value
@@ -197,7 +197,7 @@ module KrikriJinja
 
   private def self.extreme(items : Array(AnyValue), attr : String?, case_sensitive : Bool, choose_max : Bool,
                            undefined : Undefined = Undefined.new) : AnyValue?
-    return nil if items.empty?
+    return if items.empty?
     best = items[0]
     best_key = sort_key(attr ? (get_attr(best, attr) || AnyValue.new(undefined)) : best, case_sensitive)
     items.each_with_index do |item, index|
@@ -459,7 +459,7 @@ module KrikriJinja
     attr_s = attr ? (attr.raw.is_a?(String) ? attr.raw.as(String) : stringify(attr)) : nil
     result = if attr_s
                default = kwargs["default"]? || AnyValue.new(nil)
-               has_default = !default.raw.is_a?(Nil) && !default.raw.is_a?(Undefined)
+               has_default = !default.raw.nil? && !default.raw.is_a?(Undefined)
                to_iterable(v).map do |item|
                  found = get_attr(item, attr_s)
                  if found.nil? || found.raw.is_a?(Undefined)
@@ -676,7 +676,7 @@ module KrikriJinja
     AnyValue.new(result.join(wrapstring))
   end
 
-  register_filter("dictsort") do |v, args, kwargs, _c|
+  register_filter("dictsort") do |v, _args, kwargs, _c|
     raw = v.raw
     raise TemplateError.new("dictsort expects a mapping", 0) unless raw.is_a?(Hash)
     by = kwargs["by"]?.try(&.raw.as?(String)) || "key"
@@ -743,7 +743,7 @@ module KrikriJinja
     AnyValue.new(result)
   end
   register_filter("pprint") { |v, _a, _k, _c| AnyValue.new(stringify(v)) }
-  register_filter("urlize") do |v, args, kwargs, _c|
+  register_filter("urlize") do |v, _args, kwargs, _c|
     text = stringify(v)
     rel_arg = kwargs["rel"]?
     rel = if rel_arg
@@ -802,7 +802,7 @@ module KrikriJinja
     unless values.size.in?(1..3)
       raise TemplateError.new("random expects 1-3 range arguments", 0, kind: ErrorKind::Type)
     end
-    if unknown = kwargs.keys.find { |key| !%w(seed start step).includes?(key) }
+    if unknown = kwargs.keys.find { |key| !%w[seed start step].includes?(key) }
       raise TemplateError.new("random got an unexpected keyword argument '#{unknown}'", 0, kind: ErrorKind::Type)
     end
     if values.size >= 2 && kwargs.has_key?("start")
@@ -852,7 +852,7 @@ module KrikriJinja
   end
 
   register_filter("random") do |v, args, kwargs, c|
-    case raw = v.raw
+    case v.raw
     when Int64, Bool
       integer_kwargs = kwargs.dup
       values = if args.empty?
@@ -878,10 +878,10 @@ module KrikriJinja
 
   # Filters that accept keyword arguments in real Jinja2; map/filter passing
   # must raise for any others (Python raises TypeError instead).
-  KWARG_FILTERS = %w(default dictsort filesizeformat float indent int join map
+  KWARG_FILTERS = %w[default dictsort filesizeformat float indent int join map
     max min reject rejectattr replace round select selectattr
     slice sort sum tojson trim truncate unique urlencode
-    wordwrap groupby batch urlize wordcount format random)
+    wordwrap groupby batch urlize wordcount format random]
 
   # Strict positional arity for filters python raises on when over-called.
   MAX_POSITIONAL = {"center" => 1, "trim" => 1, "indent" => 2, "round" => 2,
@@ -1260,7 +1260,7 @@ module KrikriJinja
              end
            when "isalpha"
              ->(_args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
-               AnyValue.new(!s.empty? && s.chars.all? { |c| c.letter? })
+               AnyValue.new(!s.empty? && s.chars.all?(&.letter?))
              end
            when "format"
              ->(args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
@@ -1288,11 +1288,11 @@ module KrikriJinja
              end
            when "isupper"
              ->(_args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
-               AnyValue.new(s.chars.select(&.ascii_letter?).size > 0 && s.chars.select(&.ascii_letter?).all?(&.uppercase?))
+               AnyValue.new(s.chars.count(&.ascii_letter?) > 0 && s.chars.select(&.ascii_letter?).all?(&.uppercase?))
              end
            when "istitle"
              ->(_args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
-               AnyValue.new(!s.empty? && s.chars.select(&.ascii_letter?).size > 0 && istitle_check(s))
+               AnyValue.new(!s.empty? && s.chars.count(&.ascii_letter?) > 0 && istitle_check(s))
              end
            when "isspace"
              ->(_args : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) do
@@ -1325,7 +1325,7 @@ module KrikriJinja
   end
 
   def self.get_attr(obj : AnyValue, name : String?) : AnyValue?
-    return nil unless name
+    return unless name
     case raw = obj.raw
     when HostObject then raw.get_attr(name)
     when Hash

@@ -105,19 +105,19 @@ module KrikriJinja
       h
     end
 
-    def call(args : Array(AnyValue), _kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
+    def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       first = args[0]?
-      sub_items : Array(AnyValue) = if first.nil? || first.raw.is_a?(Undefined) || first.raw.is_a?(Nil)
-                                      raise TemplateError.new("loop() argument is not iterable", 0)
-                                    elsif first.raw.is_a?(Array)
-                                      first.raw.as(Array)
-                                    elsif first.raw.is_a?(String)
-                                      first.raw.as(String).chars.map { |c| AnyValue.new(c.to_s) }
-                                    else
-                                      args
-                                    end
+      sub_items : Array(AnyValue) = if first.nil? || first.raw.is_a?(Undefined) || first.raw.nil?
+        raise TemplateError.new("loop() argument is not iterable", 0)
+      elsif first.raw.is_a?(Array)
+        first.raw.as(Array)
+      elsif first.raw.is_a?(String)
+        first.raw.as(String).chars.map { |c| AnyValue.new(c.to_s) }
+      else
+        args
+      end
       sub = LoopCallable.new(sub_items,
-                             @body, ctx, @engine, @targets, self, @depth + 1, @sink, ctx.undefined)
+        @body, ctx, @engine, @targets, self, @depth + 1, @sink, ctx.undefined)
       old_loop = ctx["loop"]?
       sub_value = AnyValue.new(sub)
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
@@ -276,7 +276,7 @@ module KrikriJinja
     def initialize(@body : Array(Nodes::Node), @ctx : Context, @params : Array(String) = [] of String)
     end
 
-    def call(args : Array(AnyValue), _kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
+    def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       if args.size != @params.size
         raise TemplateError.new("macro takes not more than #{@params.size} argument(s)", 0)
       end
@@ -308,11 +308,11 @@ module KrikriJinja
       return
     end
     unpacked : Array(AnyValue) = case raw = value.raw
-                                 when Array then raw
-                                 when TupleValue then raw.items
-                                 when String then raw.chars.map { |c| AnyValue.new(c.to_s) }
-                                 else raise TemplateError.new("cannot unpack #{raw.class}", 0)
-                                 end
+    when Array      then raw
+    when TupleValue then raw.items
+    when String     then raw.chars.map { |c| AnyValue.new(c.to_s) }
+    else                 raise TemplateError.new("cannot unpack #{raw.class}", 0)
+    end
     kids = target.children.not_nil!
     raise TemplateError.new("too many values to unpack", 0) if unpacked.size != kids.size
     kids.each_with_index { |t, i| assign_one(ctx, t, unpacked[i]) }
@@ -461,7 +461,7 @@ module KrikriJinja
 
     def evaluate_json(source : String, variables : Hash(String, JSON::Any) = {} of String => JSON::Any) : JSON::Any?
       value = evaluate_expression_value(source, variables.transform_values { |item| KrikriJinja.from_json_any(item) })
-      return nil if value.raw.is_a?(Undefined) && !@undefined.strict?
+      return if value.raw.is_a?(Undefined) && !@undefined.strict?
       KrikriJinja.to_json_any(value)
     end
 
@@ -635,19 +635,19 @@ module KrikriJinja
 
     def render_template(node : Nodes::TemplateNode) : String
       collect_blocks(node.body)
-      has_extends = node.body.any? { |n| n.is_a?(Nodes::ExtendsNode) }
+      has_extends = node.body.any?(Nodes::ExtendsNode)
       if has_extends
         # follow the inheritance chain to the root parent
         chain_bodies = [node.body]
         current_body = node.body
         while true
-          parent_idx = current_body.index { |n| n.is_a?(Nodes::ExtendsNode) }.not_nil!
+          parent_idx = current_body.index! { |n| n.is_a?(Nodes::ExtendsNode) }
           extends_node = current_body[parent_idx].as(Nodes::ExtendsNode)
           parent_name = eval(extends_node.template).raw.as?(String) ||
                         raise TemplateError.new("extends expects a template name", extends_node.line)
           parent = @engine.load(parent_name)
           collect_blocks(parent.body)
-          break unless parent.body.any? { |n| n.is_a?(Nodes::ExtendsNode) }
+          break unless parent.body.any?(Nodes::ExtendsNode)
           current_body = parent.body
           chain_bodies << current_body
         end
@@ -827,21 +827,21 @@ module KrikriJinja
     private def render_for(node : Nodes::ForNode)
       iterable = eval(node.iter)
       items : Array(AnyValue) = case raw = iterable.raw
-                                when Array  then raw.dup
-                                when String then raw.chars.map { |c| AnyValue.new(c.to_s) }
-                                when Hash
-                                  if @engine.dict_pair_unpacking && pair_targets?(node.targets)
-                                    raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
-                                  else
-                                    raw.keys.map { |k| AnyValue.new(k) }
-                                  end
-                                when TupleValue then raw.items
-                                when Undefined
-                                  raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), node.line, kind: ErrorKind::Undefined) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
-                                  [] of AnyValue
-                                when GeneratorValue then raw.materialize
-                                else raise TemplateError.new("#{raw.class} is not iterable", node.line)
-                                end
+      when Array  then raw.dup
+      when String then raw.chars.map { |c| AnyValue.new(c.to_s) }
+      when Hash
+        if @engine.dict_pair_unpacking && pair_targets?(node.targets)
+          raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
+        else
+          raw.keys.map { |k| AnyValue.new(k) }
+        end
+      when TupleValue then raw.items
+      when Undefined
+        raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), node.line, kind: ErrorKind::Undefined) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
+        [] of AnyValue
+      when GeneratorValue then raw.materialize
+      else                     raise TemplateError.new("#{raw.class} is not iterable", node.line)
+      end
 
       if node.test
         items = items.select do |item|
@@ -1018,10 +1018,10 @@ module KrikriJinja
     private def render_include(node : Nodes::IncludeNode)
       chosen = eval(node.template)
       names : Array(String) = case raw = chosen.raw
-                              when String then [raw]
-                              when Array  then raw.compact_map { |n| n.raw.as?(String) }
-                              else raise TemplateError.new("include expects a template name", node.line)
-                              end
+      when String then [raw]
+      when Array  then raw.compact_map { |n| n.raw.as?(String) }
+      else             raise TemplateError.new("include expects a template name", node.line)
+      end
       source : String? = nil
       name = ""
       names.each do |candidate|
@@ -1148,7 +1148,7 @@ module KrikriJinja
           raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
           case raw
           when Int64, Float64, Bool then AnyValue.new(raw)
-          else raise TemplateError.new("bad operand type for unary +: #{raw.class}", expr.line)
+          else                           raise TemplateError.new("bad operand type for unary +: #{raw.class}", expr.line)
           end
         else eval(expr.operand)
         end
@@ -1225,10 +1225,10 @@ module KrikriJinja
         # String % value is %-formatting in python; big-int decimal strings
         # are numeric and use numeric modulo instead; Markup formats too
         fmt_left : String? = case left
-                            when Markup then left.as(Markup).value
-                            when String then left.as(String)
-                            else nil
-                            end
+        when Markup then left.as(Markup).value
+        when String then left.as(String)
+        else             nil
+        end
         if expr.op == "%" && (f = fmt_left)
           tuple_arg = right.is_a?(TupleValue)
           fmt_args = tuple_arg ? right.as(TupleValue).items : [AnyValue.new(right)]
@@ -1252,14 +1252,14 @@ module KrikriJinja
           raise undefined_operand_error(offending, expr.line)
         end
         result = case expr.op
-                 when "+" then add(left, right)
-                 when "-" then subtract(left, right)
-                 when "*" then multiply(left, right)
-                 when "/" then divide(left, right)
+                 when "+"  then add(left, right)
+                 when "-"  then subtract(left, right)
+                 when "*"  then multiply(left, right)
+                 when "/"  then divide(left, right)
                  when "//" then floor_divide(left, right)
-                 when "%" then modulo(left, right)
+                 when "%"  then modulo(left, right)
                  when "**" then power(left, right)
-                 else raise TemplateError.new("unknown operator #{expr.op}", expr.line)
+                 else           raise TemplateError.new("unknown operator #{expr.op}", expr.line)
                  end
         AnyValue.wrap(result)
       end
@@ -1268,8 +1268,8 @@ module KrikriJinja
     private def as_int(v : AnyV) : Int64?
       case v
       when Int64 then v
-      when Bool then v ? 1i64 : 0i64
-      else nil
+      when Bool  then v ? 1i64 : 0i64
+      else            nil
       end
     end
 
@@ -1280,19 +1280,19 @@ module KrikriJinja
 
     private def add(a : AnyV, b : AnyV) : AnyV
       case {a, b}
-      when {Float64, Float64} then a + b
-      when {Int64, Float64} then a.to_f64 + b
-      when {Float64, Int64} then a + b.to_f64
-      when {Markup, String} then a.value + b
-      when {String, Markup} then a + b.value
-      when {Markup, Markup} then a.value + b.value
-      when {String, String} then a + b
-      when {BigIntValue, Int64} then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.value, b.to_s))
-      when {Int64, BigIntValue} then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.to_s, b.value))
+      when {Float64, Float64}         then a + b
+      when {Int64, Float64}           then a.to_f64 + b
+      when {Float64, Int64}           then a + b.to_f64
+      when {Markup, String}           then a.value + b
+      when {String, Markup}           then a + b.value
+      when {Markup, Markup}           then a.value + b.value
+      when {String, String}           then a + b
+      when {BigIntValue, Int64}       then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.value, b.to_s))
+      when {Int64, BigIntValue}       then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.to_s, b.value))
       when {BigIntValue, BigIntValue} then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.value, b.value))
-      when {BigIntValue, Float64} then a.to_f64 + b
-      when {Float64, BigIntValue} then a + b.to_f64
-      when {Array, Array} then a + b
+      when {BigIntValue, Float64}     then a.to_f64 + b
+      when {Float64, BigIntValue}     then a + b.to_f64
+      when {Array, Array}             then a + b
       else
         x = as_int(a)
         y = as_int(b)
@@ -1499,14 +1499,13 @@ module KrikriJinja
       r
     end
 
-
     private def negate(v : AnyV) : AnyV
       case v
-      when Int64 then -v
-      when Float64 then -v
-      when Bool then v ? -1i64 : 0i64
+      when Int64       then -v
+      when Float64     then -v
+      when Bool        then v ? -1i64 : 0i64
       when BigIntValue then v.negated
-      else raise TemplateError.new("cannot negate #{v.class}", 0)
+      else                  raise TemplateError.new("cannot negate #{v.class}", 0)
       end
     end
 
@@ -1517,14 +1516,14 @@ module KrikriJinja
         ok = case op
              when "==" then values_equal(left, right)
              when "!=" then !values_equal(left, right)
-             when "<" then compare_values(left, right) < 0
-             when ">" then compare_values(left, right) > 0
+             when "<"  then compare_values(left, right) < 0
+             when ">"  then compare_values(left, right) > 0
              when "<=" then compare_values(left, right) <= 0
              when ">=" then compare_values(left, right) >= 0
-             # Python's `x in list` never raises for an undefined LEFT
-             # operand: membership simply reports False, which is what real
-             # Ansible's own `{{ undefined_var in some_list }}` does. A
-             # STRING container is the exception - Python raises there.
+               # Python's `x in list` never raises for an undefined LEFT
+               # operand: membership simply reports False, which is what real
+               # Ansible's own `{{ undefined_var in some_list }}` does. A
+               # STRING container is the exception - Python raises there.
              when "in"
                if left.raw.is_a?(Undefined)
                  # The STRING-container TypeError keeps its precedence

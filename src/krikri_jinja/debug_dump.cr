@@ -79,13 +79,11 @@ module KrikriJinja
     private def self.mapping_entry(variables : Hash(String, AnyValue)) : Entry
       entries = variables.map { |key, value| {KrikriJinja.decode_key(key), key, value} }
       entries.sort! do |a, b|
-        begin
-          KrikriJinja.compare_values(a[0], b[0])
-        rescue TemplateError
-          # Unorderable mixes (Python's TypeError): pprint falls back to a
-          # type-then-repr ordering; repr text is close enough here.
-          KrikriJinja.stringify_repr(a[0]) <=> KrikriJinja.stringify_repr(b[0])
-        end
+        KrikriJinja.compare_values(a[0], b[0])
+      rescue TemplateError
+        # Unorderable mixes (Python's TypeError): pprint falls back to a
+        # type-then-repr ordering; repr text is close enough here.
+        KrikriJinja.stringify_repr(a[0]) <=> KrikriJinja.stringify_repr(b[0])
       end
       Mapping.new(entries.map { |(_decoded, key, value)| {KrikriJinja.dict_key_repr(key), entry_for(value)} })
     end
@@ -125,7 +123,7 @@ module KrikriJinja
         indent = col + 1
         last = entry.items.size - 1
         body = String.build do |io|
-          if entry.items.all?(&.is_a?(Scalar))
+          if entry.items.all?(Scalar)
             # pprint packs as many short items per line as the width allows.
             column = indent
             entry.items.each_with_index do |item, i|

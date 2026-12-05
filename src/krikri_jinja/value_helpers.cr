@@ -234,7 +234,7 @@ module KrikriJinja
     when "n" then AnyValue.new(nil)
     when "u" then AnyValue.new(Undefined.new)
     when "t"
-      items = body[2..].split("\u0001").map { |k| decode_key(k) }
+      items = body[2..].split("\u0001").map { |item| decode_key(item) }
       AnyValue.new(TupleValue.new(items))
     else AnyValue.new(val)
     end
@@ -336,7 +336,7 @@ module KrikriJinja
       end
       return x.is_a?(Undefined) && y.is_a?(Undefined)
     end
-    if x.is_a?(Nil) && y.is_a?(Nil)
+    if x.nil? && y.nil?
       true
     elsif x.is_a?(BigIntValue) && y.is_a?(BigIntValue)
       x.value == y.value

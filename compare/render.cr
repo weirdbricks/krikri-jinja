@@ -33,7 +33,7 @@ cases.each do |case_json|
   begin
     loader = KrikriJinja::DictLoader.new(templates)
     engine = KrikriJinja::Engine.new(loader, options: opts, autoescape: autoescape,
-                                    undefined: strict_undefined ? KrikriJinja::StrictUndefined.new : KrikriJinja::Undefined.new)
+      undefined: strict_undefined ? KrikriJinja::StrictUndefined.new : KrikriJinja::Undefined.new)
     vars = {} of String => KrikriJinja::AnyValue
     data_json.as_h.each do |k, v|
       vars[k] = KrikriJinja.from_json_any(v)

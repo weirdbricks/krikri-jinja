@@ -51,14 +51,14 @@ module KrikriJinja
 
   private def self.same_as?(a : AnyV, b : AnyV) : Bool
     case {a, b}
-    when {Nil, Nil} then true
-    when {Bool, Bool} then a == b
-    when {Markup, Markup} then a.same?(b)
-    when {Callable, Callable} then a.same?(b)
-    when {Int64, Int64} then a == b
+    when {Nil, Nil}                 then true
+    when {Bool, Bool}               then a == b
+    when {Markup, Markup}           then a.same?(b)
+    when {Callable, Callable}       then a.same?(b)
+    when {Int64, Int64}             then a == b
     when {BigIntValue, BigIntValue} then a.value == b.value
-    when {String, String} then a.same?(b) || a == b
-    else false
+    when {String, String}           then a.same?(b) || a == b
+    else                                 false
     end
   end
 
@@ -111,12 +111,12 @@ module KrikriJinja
 
   private def self.int_of(v : AnyValue) : Int64 | BigIntValue
     case raw = v.raw
-    when Int64 then raw
+    when Int64       then raw
     when BigIntValue then raw
-    when Float64 then raw.to_i64
-    when Bool then raw ? 1i64 : 0i64
-    when String then raw.to_i64? || 0i64
-    else 0i64
+    when Float64     then raw.to_i64
+    when Bool        then raw ? 1i64 : 0i64
+    when String      then raw.to_i64? || 0i64
+    else                  0i64
     end
   end
 end

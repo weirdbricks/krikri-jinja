@@ -4,7 +4,7 @@ require "../../src/krikri_jinja"
 describe KrikriJinja::Engine do
   it "does not leak **kwargs into the parsed node across renders" do
     engine = KrikriJinja::Engine.new
-    engine.register_function("keys") { |_args, kwargs, _ctx| KrikriJinja::AnyValue.new(kwargs.keys.sort.join(",")) }
+    engine.register_function("keys") { |_args, kwargs, _ctx| KrikriJinja::AnyValue.new(kwargs.keys.sort!.join(",")) }
 
     node = KrikriJinja::Parser.parse("{{ keys(**d) }}", engine.options)
     vars = KrikriJinja.context({"d" => {"a" => 1}})

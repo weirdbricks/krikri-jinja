@@ -1,5 +1,9 @@
 version: 2.0
 shards:
+  ameba:
+    git: https://github.com/crystal-ameba/ameba.git
+    version: 1.7.0
+
   minitest:
     git: https://github.com/weirdbricks/minitest.cr.git
     version: 1.8.1+git.commit.770a4ee113ae649c8182e08b174b2b51c36c8834

@@ -28,7 +28,7 @@ module KrikriJinja
       key_index = 0
       624.times do
         @state[state_index] = (@state[state_index] ^ ((@state[state_index - 1] ^ (@state[state_index - 1] >> 30)) &* 1664525_u32)) &+
-          key[key_index].to_u32 &+ key_index.to_u32
+                              key[key_index].to_u32 &+ key_index.to_u32
         state_index += 1
         key_index += 1
         if state_index >= 624
@@ -41,7 +41,7 @@ module KrikriJinja
       end
       623.times do
         @state[state_index] = (@state[state_index] ^ ((@state[state_index - 1] ^ (@state[state_index - 1] >> 30)) &* 1566083941_u32)) &-
-          state_index.to_u32
+                              state_index.to_u32
         state_index += 1
         if state_index >= 624
           @state[0] = @state[623]

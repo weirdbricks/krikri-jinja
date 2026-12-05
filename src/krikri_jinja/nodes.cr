@@ -177,7 +177,7 @@ module KrikriJinja
   end
 
   # Anything a filter/test/global function may return.
-  alias AnyV = Nil | Bool | Int64 | Float64 | String | BigIntValue | Array(AnyValue) |
+  alias AnyV = Bool? | Int64 | Float64 | String | BigIntValue | Array(AnyValue) |
                Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | Undefined | TupleValue | GeneratorValue |
                HostObject
 
@@ -292,7 +292,7 @@ module KrikriJinja
     class SetNode < Node
       property targets : Array(String)
       property expr : ExprNode
-      property attr_target : ExprNode? # {% set ns.attr = x %}
+      property attr_target : ExprNode?    # {% set ns.attr = x %}
       property body : Array(Nodes::Node)? # {% set x %}...{% endset %}
       property filter_name : String?
       property filter_args : Array(ExprNode)

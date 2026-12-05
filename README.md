@@ -269,7 +269,14 @@ parsing, and the constant-folding precedence trap for negative-literal-base
 ## Development
 
 ```bash
-crystal spec        # run the unit/integration suite (199 specs)
+crystal spec        # run the unit/integration suite (340 specs)
 ./compare/run.sh    # differential test against real Jinja2 (2,000 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
+just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
+just format         # crystal tool format over the sources
 ```
+
+Commits are gated locally: enable the tracked hook once per clone with
+`git config core.hooksPath .githooks`. It requires ameba to be clean and the
+compiler to report no warnings (deprecations included) before a commit that
+touches Crystal or shard files goes through.

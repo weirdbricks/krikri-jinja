@@ -1,0 +1,49 @@
+# Ameba configuration for krikri-jinja.
+#
+# The goal is a clean `just lint` over the whole repo so the pre-commit hook
+# can gate on it. Rules are disabled only where the codebase's deliberate
+# style conflicts with the rule, and every entry says why. Individual
+# offenders are fixed rather than silenced with per-file exclusions, so a new
+# offense is a real finding. For a rule's details:
+# `lib/ameba/bin/ameba --only RuleName`.
+
+Version: "1.7.0"
+
+# Short block parameters (|v|, |k|, |x|) are the house style in the parser,
+# evaluator and filter tables; renaming 70+ sites would not help readability.
+Naming/BlockParameterName:
+  Enabled: false
+
+# `.not_nil!` marks invariants established earlier (a node kind guaranteed by
+# a `case` branch, a compiled literal). The rule cannot see those invariants
+# and the only alternative is dead defensive code.
+Lint/NotNil:
+  Enabled: false
+
+# The parser and evaluator are flat dispatch tables: one `case` arm per token
+# or node kind. Splitting them for a complexity score would scatter the
+# grammar across helpers.
+Metrics/CyclomaticComplexity:
+  Enabled: false
+
+# `else nil` states the union a branch evaluates to; the alternatives read
+# worse in branches that return a value.
+Lint/ElseNil:
+  Enabled: false
+
+# Bool-returning predicates are part of the shard's published surface, so
+# renaming them for this rule would break consumers.
+Naming/QueryBoolMethods:
+  Enabled: false
+
+# Parentheses around long conditions are kept for grouping: the evaluator's
+# conditions mix `&&`, `||` and `is_a?` and read better with them.
+Style/ParenthesesAroundCondition:
+  Enabled: false
+
+# The extends-chain loop declares `parent` inside its body and reads it after
+# the loop; `loop do` would scope that binding away, so this one keeps
+# `while true`.
+Style/WhileTrue:
+  Excluded:
+  - src/krikri_jinja/evaluator.cr

@@ -8,7 +8,7 @@ module KrikriJinja
     def initialize(@data = {} of String => AnyValue)
     end
 
-    def call(_args, _kwargs, _ctx) : AnyValue
+    def call(args, kwargs, ctx) : AnyValue
       raise TemplateError.new("namespace object is not callable", 0)
     end
   end
@@ -45,11 +45,11 @@ module KrikriJinja
       @items[@pos]
     end
 
-    def call(args : Array(AnyValue), _kwargs : Hash(String, AnyValue), _ctx : Context) : AnyValue
+    def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       method = (args[0]? || AnyValue.new("")).raw.as?(String) || ""
       case method
-      when "next" then next_item
-      when "reset" then reset
+      when "next"    then next_item
+      when "reset"   then reset
       when "current" then current_value
       else
         raise TemplateError.new("unknown cycler method #{method.inspect}", 0)
@@ -63,7 +63,7 @@ module KrikriJinja
       @first = true
     end
 
-    def call(_args : Array(AnyValue), _kwargs : Hash(String, AnyValue), _ctx : Context) : AnyValue
+    def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       if @first
         @first = false
         AnyValue.new("")
@@ -80,7 +80,7 @@ module KrikriJinja
     values = args.map do |arg|
       case raw = arg.raw
       when Int64 then raw
-      when Bool then raw ? 1i64 : 0i64
+      when Bool  then raw ? 1i64 : 0i64
       else
         raise TemplateError.new("'#{raw.class}' object cannot be interpreted as an integer", 0)
       end
@@ -111,7 +111,7 @@ module KrikriJinja
   BUILTIN_GLOBALS["random"] = AnyValue.new(SimpleCallable.new("random") do |args, kwargs, ctx|
     sequence = args[0]?.try(&.raw)
     is_sequence = sequence.is_a?(Array) || sequence.is_a?(String) || sequence.is_a?(Hash) ||
-      sequence.is_a?(TupleValue) || sequence.is_a?(GeneratorValue)
+                  sequence.is_a?(TupleValue) || sequence.is_a?(GeneratorValue)
     if args.size == 1 && is_sequence
       random_sequence(args[0], kwargs, ctx)
     else

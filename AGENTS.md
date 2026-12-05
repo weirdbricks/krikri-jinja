@@ -11,6 +11,8 @@ The primary consumer is the krikri-playbook project.
 ```bash
 just test             # unit/integration suite (340 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
+just lint             # build ameba and lint the whole repo (must stay clean)
+just format           # crystal tool format over src/, spec/, bench/, compare/
 ./compare/run.sh      # differential test vs real Jinja2 (2052 cases); exits nonzero on divergence
 ```
 
@@ -18,7 +20,8 @@ just test-serial       # same suite, single-threaded (bisect: real bug vs. paral
 - Because specs run on real OS threads under `-Dpreview_mt`, any module-level mutable singleton (like `KrikriJinja.default_engine`) needs explicit synchronization — see the `RWLock`/`Mutex` usage in `src/krikri_jinja/evaluator.cr`, `src/krikri_jinja/context.cr`, and `src/krikri_jinja.cr`. A spec that mutates such a singleton (`reset_default_engine`, `register_default_*`) must be serialized against the others that touch it, the way `spec/krikri_jinja/default_engine_spec.cr` does with its own `Mutex` — minitest.cr has no built-in per-test serial tag.
 - `./compare/run.sh` requires **python3 with the `jinja2` package installed** and regenerates `compare/cases.json` from `compare/gen_cases.py` on every run (so `cases.json` shows up as modified whenever `gen_cases.py` changes — that's expected, commit both together or as appropriate).
 - The harness writes intermediate JSONL to `/tmp/krikri-jinja-{py,cr}.jsonl`.
-- No CI config, no linter config. `crystal tool format` is not enforced by any config.
+- No CI config; enforcement is the local pre-commit hook. **ameba must always be clean and the compiler warning-free (deprecations included), no exceptions.** The tracked `.githooks/pre-commit` runs `lib/ameba/bin/ameba` over the whole repo plus a `crystal build --no-codegen --warnings all --exclude-warnings lib --error-on-warnings` type check of the spec entry points; enable it once per clone with `git config core.hooksPath .githooks`. Commits that touch no Crystal or shard files skip it. `shards install` only fetches ameba's source stub, so `just lint` builds `lib/ameba/bin/ameba` first.
+- `.ameba.yml` disables a few rules on purpose (short block parameter names, `.not_nil!`, dispatch-table complexity, `else nil`, Bool-returning predicate names, parentheses around conditions) and excludes `Style/WhileTrue` for `src/krikri_jinja/evaluator.cr`; every entry carries its reason. Add rule exceptions there with a comment rather than rewriting working code, and keep `Lint/Formatting` clean by running `just format`.
 
 ## Architecture / Data Flow
 

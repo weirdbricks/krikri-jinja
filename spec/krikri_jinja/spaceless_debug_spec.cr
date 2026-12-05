@@ -57,7 +57,7 @@ describe "{% debug %}" do
 
   it "wraps every line at 80 columns" do
     dump = KrikriJinja.render("{% debug %}")
-    dump.lines.each { |line| assert(line.size <= 80, "#{line.size}: #{line}") }
+    dump.each_line { |line| assert(line.size <= 80, "#{line.size}: #{line}") }
   end
 
   it "is deterministic" do
@@ -74,7 +74,7 @@ describe "{% debug %}" do
     tuple = KrikriJinja::AnyValue.new(KrikriJinja::TupleValue.new([KrikriJinja::AnyValue.new(items)]))
     dump = KrikriJinja::DebugDump.render({"t" => tuple}, [] of String, [] of String)
     assert(dump.includes?("],)"), dump)
-    dump.lines.each { |line| assert(line.size <= 80, "#{line.size}: #{line}") }
+    dump.each_line { |line| assert(line.size <= 80, "#{line.size}: #{line}") }
   end
 
   it "keeps engine-internal bindings out of the dump" do

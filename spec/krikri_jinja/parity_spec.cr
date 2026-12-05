@@ -575,8 +575,7 @@ describe KrikriJinja do
     end
 
     it "leaves strings unchanged for non-positive indent" do
-      assert_equal("a
-b|", KrikriJinja.render("{{ 'a\nb' | indent(-1) }}|"))
+      assert_equal("a\nb|", KrikriJinja.render("{{ 'a\nb' | indent(-1) }}|"))
     end
   end
 
@@ -596,8 +595,7 @@ b|", KrikriJinja.render("{{ 'a\nb' | indent(-1) }}|"))
 
     it "keeps whitespace-only lines under lstrip_blocks" do
       assert_equal("x\n   \ny", render_env("x\n   \n{% if true %}y{% endif %}", lstrip_blocks: true))
-      assert_equal("x
-y", render_env("x\n  {% if true %}y{% endif %}", lstrip_blocks: true))
+      assert_equal("x\ny", render_env("x\n  {% if true %}y{% endif %}", lstrip_blocks: true))
     end
 
     it "requires single-character fill for ljust/rjust/center" do

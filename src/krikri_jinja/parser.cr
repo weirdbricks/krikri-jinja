@@ -33,7 +33,7 @@ module KrikriJinja
     # consumed and its name returned), or EOF when `end_tags` is nil.
     private def parse_until(end_tags : Array(String)?) : Tuple(Array(Nodes::Node), String, Int32)
       body = [] of Nodes::Node
-      while true
+      loop do
         tok = current
         case tok.type
         when TokenType::Eof
@@ -81,21 +81,21 @@ module KrikriJinja
       advance
 
       case tag
-      when "if"        then parse_if(line)
-      when "for"       then parse_for(line)
-      when "set"       then parse_set(line)
-      when "block"     then parse_block(line)
-      when "macro"     then parse_macro(line)
-      when "call"      then parse_call(line)
-      when "filter"    then parse_filter_block(line)
-      when "spaceless" then parse_spaceless(line)
-      when "debug"     then parse_debug(line)
-      when "with"      then parse_with(line)
-      when "include"   then parse_include(line)
-      when "extends"   then parse_extends(line)
+      when "if"             then parse_if(line)
+      when "for"            then parse_for(line)
+      when "set"            then parse_set(line)
+      when "block"          then parse_block(line)
+      when "macro"          then parse_macro(line)
+      when "call"           then parse_call(line)
+      when "filter"         then parse_filter_block(line)
+      when "spaceless"      then parse_spaceless(line)
+      when "debug"          then parse_debug(line)
+      when "with"           then parse_with(line)
+      when "include"        then parse_include(line)
+      when "extends"        then parse_extends(line)
       when "import", "from" then parse_import(tag, line)
-      when "do"        then parse_do(line)
-      when "autoescape" then parse_autoescape(line)
+      when "do"             then parse_do(line)
+      when "autoescape"     then parse_autoescape(line)
       when "raw"
         raise TemplateError.new("raw should have been handled by the lexer", line)
       else
@@ -575,7 +575,6 @@ module KrikriJinja
       comparators = [] of ExprNode
       loop do
         tok = current
-        op = nil
         if tok.type == TokenType::Op && {"==", "!=", "<", ">", "<=", ">="}.includes?(tok.value)
           op = tok.value
           advance
@@ -600,7 +599,7 @@ module KrikriJinja
           break
         end
         comparators << parse_concat
-        ops << op.not_nil!
+        ops << op
       end
       return left if ops.empty?
       Nodes::CompareNode.new(left, ops, comparators, left.line)
@@ -629,7 +628,7 @@ module KrikriJinja
       kwargs = [] of Tuple(String, ExprNode)
       # a single trailing argument without parens is allowed: `is divisibleby 3`;
       # it binds as a primary/postfix chain, so `1 is eq 1 + 1` is (1 is eq 1) + 1
-      if !at_block_or_var_end && !at_filter_or_paren_end && is_test_arg_start
+      if !at_block_or_var_end && !at_filter_or_paren_end && test_arg_start?
         args << parse_postfix_no_filter
       end
       if accept_op("(")
@@ -654,7 +653,7 @@ module KrikriJinja
       Nodes::TestNode.new(name, args, kwargs, left, negated, left.line)
     end
 
-    private def is_test_arg_start : Bool
+    private def test_arg_start? : Bool
       tok = current
       case tok.type
       when TokenType::Int, TokenType::Float, TokenType::String
@@ -692,7 +691,7 @@ module KrikriJinja
 
     private def parse_add : Nodes::ExprNode
       expr = parse_sub_is_add_really
-      while true
+      loop do
         tok = current
         if tok.type == TokenType::Op && (tok.value == "+" || tok.value == "-")
           advance
@@ -710,7 +709,7 @@ module KrikriJinja
 
     private def parse_mul : Nodes::ExprNode
       expr = parse_pow
-      while true
+      loop do
         tok = current
         if tok.type == TokenType::Op && {"*", "/", "//", "%"}.includes?(tok.value)
           advance
@@ -754,10 +753,10 @@ module KrikriJinja
 
     private def expr_constant?(node : Nodes::ExprNode) : Bool
       case node
-      when Nodes::ConstNode then true
-      when Nodes::UnaryOpNode then expr_constant?(node.operand)
-      when Nodes::BinOpNode then expr_constant?(node.left) && expr_constant?(node.right)
-      when Nodes::ListExprNode then node.items.all? { |i| expr_constant?(i) }
+      when Nodes::ConstNode     then true
+      when Nodes::UnaryOpNode   then expr_constant?(node.operand)
+      when Nodes::BinOpNode     then expr_constant?(node.left) && expr_constant?(node.right)
+      when Nodes::ListExprNode  then node.items.all? { |i| expr_constant?(i) }
       when Nodes::TupleExprNode then node.items.all? { |i| expr_constant?(i) }
       when Nodes::DictExprNode
         node.keys.all? { |k| expr_constant?(k) } && node.values.all? { |v| expr_constant?(v) }

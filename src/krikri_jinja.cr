@@ -515,14 +515,18 @@ module KrikriJinja
   def self.render(source : String, variables : Hash(String, V) = {} of String => String,
                   loader : Loader? = nil, host_context : HostContext? = nil) : String forall V
     engine = loader ? Engine.new(loader) : default_engine
-    host_context ? (engine = engine.with_host_context(host_context)) : engine
+    if host_context
+      engine = engine.with_host_context(host_context)
+    end
     engine.render_string(source, context(variables))
   end
 
   def self.render(source : String, variables : Hash(String, AnyValue),
                   loader : Loader? = nil, host_context : HostContext? = nil) : String
     engine = loader ? Engine.new(loader) : default_engine
-    host_context ? (engine = engine.with_host_context(host_context)) : engine
+    if host_context
+      engine = engine.with_host_context(host_context)
+    end
     engine.render_string(source, variables)
   end
 end

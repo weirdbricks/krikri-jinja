@@ -110,8 +110,8 @@ module KrikriJinja
 
   # The reserved words that are tokenized as idents but mean something
   # to the parser.
-  KEYWORDS = %w(and or not in is if else true false True False none None
-                recursive ignore missing context macro)
+  KEYWORDS = %w[and or not in is if else true false True False none None
+    recursive ignore missing context macro]
 
   class Lexer
     @source : String
@@ -169,7 +169,7 @@ module KrikriJinja
       p = src.to_unsafe
       src_size = src.bytesize
       i = src.char_index_to_byte_index(pos)
-      return nil unless i.is_a?(Int32)
+      return unless i.is_a?(Int32)
       while i < src_size
         b = p[i]
         if b == vp[0] && bytes_match?(p, src_size, i, vp, vsize)
@@ -221,7 +221,6 @@ module KrikriJinja
       end
       i = byte_start
       balance = d0 == '}'.ord
-      right_strip = false
       while i < src_size
         c = p[i]
         if c == '\''.ord || c == '"'.ord
@@ -294,9 +293,9 @@ module KrikriJinja
         end
 
         delim_end = case opening
-                    when opts.var_start then opts.var_end
+                    when opts.var_start   then opts.var_end
                     when opts.block_start then opts.block_end
-                    else opts.comment_end
+                    else                       opts.comment_end
                     end
 
         content_start = next_delim + 2
@@ -335,11 +334,9 @@ module KrikriJinja
             unless end_idx
               raise TemplateError.new("unclosed raw block", line)
             end
-            end_content = src[end_idx + opts.block_start.size...]
             # find the {% endraw %} block: scan block tags until one whose
             # content (ignoring - markers) is exactly "endraw"
             end_idx = nil
-            end_content_start = 0
             end_inner = 0
             end_left_strip = false
             end_right_strip = false
@@ -353,7 +350,6 @@ module KrikriJinja
                 i2_eff = r2 ? i2 - 1 : i2
                 if src[c2...i2_eff].strip.gsub(/[-\s]/, "") == "endraw"
                   end_idx = idx2
-                  end_content_start = c2
                   end_inner = i2_eff
                   end_left_strip = l2
                   end_right_strip = r2
@@ -500,7 +496,7 @@ module KrikriJinja
         end
 
         case ch
-        when '(' , ')' , '[' , ']' , '{' , '}' , ',' , ':' , '.' , ';' , '%', '~'
+        when '(', ')', '[', ']', '{', '}', ',', ':', '.', ';', '%', '~'
           toks << Token.new(TokenType::Op, ch.to_s, line)
           i += 1
           prev_was_dot = ch == '.'
@@ -591,11 +587,11 @@ module KrikriJinja
           i += 1
           if i < src.size
             case src[i]
-            when 'n' then buf << '\n'
-            when 't' then buf << '\t'
-            when 'r' then buf << '\r'
+            when 'n'  then buf << '\n'
+            when 't'  then buf << '\t'
+            when 'r'  then buf << '\r'
             when '\\' then buf << '\\'
-            when '"' then buf << '"'
+            when '"'  then buf << '"'
             when '\'' then buf << '\''
             when 'u'
               if i + 4 < src.size && (hex = src[(i + 1)..(i + 4)])
@@ -640,7 +636,7 @@ module KrikriJinja
       i
     end
 
-    private def read_number(src, i, toks, line, hex_mode = false, after_dot = false) : Int32
+    private def read_number(src, i, toks, line, after_dot = false) : Int32
       start = i
       # After a `.` operator the literal is always an integer subscript
       # target, never a float - `a.0.0` is two subscripts, not `a.0.0`
@@ -653,7 +649,7 @@ module KrikriJinja
                   when "o" then "01234567"
                   else          "01"
                   end
-                while i < src.size && allowed.includes?(src[i])
+        while i < src.size && allowed.includes?(src[i])
           i += 1
         end
         text = src[start...i]
@@ -665,7 +661,6 @@ module KrikriJinja
         toks << Token.new(TokenType::Int, value.to_s, line)
         return i
       end
-      hex_mode = false
       while i < src.size && (src[i].number? || src[i] == '_')
         i += 1
       end
@@ -674,7 +669,7 @@ module KrikriJinja
       # syntax error, while `0`, `00` and `0_0` are all plain zero. Only
       # enforced on the integer path below - a leading zero is fine in
       # the float forms (`01.5`, `01e2`).
-      if !after_dot && i < src.size && (src[i] == 'e' || src[i] == 'E') && !hex_mode
+      if !after_dot && i < src.size && (src[i] == 'e' || src[i] == 'E')
         j = i + 1
         j += 1 if j < src.size && (src[j] == '+' || src[j] == '-')
         if j < src.size && src[j].number?
