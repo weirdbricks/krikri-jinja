@@ -80,8 +80,14 @@ Additional compatibility features:
   2.11, off by default). The debug dump is pprint-shaped and deterministic,
   so its bytes differ from real Jinja2's, which embeds object addresses and
   its own builtin inventory
+- `{% trans %}` / `{% pluralize %}` from the documented i18n extension,
+  including the `trimmed`/`notrimmed` modifiers, bare-name bindings and the
+  `pgettext` context string. No gettext backend is installed, so a block
+  renders its own text (and picks the plural form by the same count rule
+  `ngettext` applies)
 
-Known gaps: `{% trans %}` / i18n (out of scope),
+Known gaps: translation backends and the `gettext`/`ngettext`/`_` globals
+(out of scope),
 `truncate` `nowrap`, `groupby` secondary sort guarantees,
 `wordwrap` `break_long_words` tuning, and complex results from negative
 fractional powers such as `-5 ** 2.5`. Lazy filter generators are iterated by

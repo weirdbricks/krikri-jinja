@@ -96,6 +96,7 @@ module KrikriJinja
       when "import", "from" then parse_import(tag, line)
       when "do"             then parse_do(line)
       when "autoescape"     then parse_autoescape(line)
+      when "trans"          then parse_trans(line)
       when "raw"
         raise TemplateError.new("raw should have been handled by the lexer", line)
       else
@@ -431,6 +432,122 @@ module KrikriJinja
       expect_block_end
       body, _tag, _ = parse_until(["endautoescape"])
       Nodes::AutoescapeNode.new(enabled, body, line)
+    end
+
+    # `{% trans %}` from the documented i18n extension: an optional pgettext
+    # context string, the `trimmed`/`notrimmed` whitespace modifiers, then
+    # the substitution map of `name=expr` bindings, where a bare `name`
+    # binds the variable of that name from the surrounding context.
+    private def parse_trans(line : Int32) : Nodes::TransNode
+      context = nil.as(ExprNode?)
+      if current.type == TokenType::String
+        context = Nodes::ConstNode.new(current.value, current.line)
+        advance
+      end
+      trimmed = nil.as(Bool?)
+      loop do
+        if accept_ident("trimmed")
+          trimmed = true
+        elsif accept_ident("notrimmed")
+          trimmed = false
+        else
+          break
+        end
+      end
+      args = [] of Tuple(String, ExprNode)
+      unless current.type == TokenType::BlockEnd
+        loop do
+          name_tok = current
+          unless name_tok.type == TokenType::Ident
+            raise TemplateError.new("expected a variable name in trans", name_tok.line)
+          end
+          advance
+          expr = accept_op("=") ? parse_expression : Nodes::NameNode.new(name_tok.value, name_tok.line)
+          if args.any? { |(existing, _expr)| existing == name_tok.value }
+            raise TemplateError.new("translatable variable #{name_tok.value.inspect} defined twice", name_tok.line)
+          end
+          args << {name_tok.value, expr}
+          break unless accept_op(",")
+        end
+      end
+      expect_block_end
+
+      body, terminator = parse_trans_body
+      plural = nil.as(Array(Nodes::Node)?)
+      plural_count = nil.as(String?)
+      if terminator == "pluralize"
+        if current.type == TokenType::Ident
+          plural_count = current.value
+          advance
+        end
+        expect_block_end
+        plural, terminator = parse_trans_body
+        if terminator == "pluralize"
+          raise TemplateError.new("a translatable section can have only one pluralize section", line)
+        end
+      end
+      expect_block_end
+
+      # The plural selector defaults to the block's first variable: the tag's
+      # own bindings first, then the names the singular body substitutes.
+      vars = [] of String
+      args.each { |(name, _expr)| vars << name }
+      trans_body_vars(body).each { |name| vars << name unless vars.includes?(name) }
+      plural_count = plural_count.try do |name|
+        unless vars.includes?(name)
+          raise TemplateError.new("unknown variable #{name.inspect} for pluralization", line)
+        end
+        name
+      end
+      if plural && vars.empty?
+        raise TemplateError.new("pluralize without variables", line)
+      end
+
+      Nodes::TransNode.new(context, args, body, plural, plural_count, vars.first?, trimmed, line)
+    end
+
+    # A `trans` body holds only text and `{{ name }}` substitutions; it ends
+    # at `pluralize` or `endtrans`, whose tag name is consumed here.
+    private def parse_trans_body : Tuple(Array(Nodes::Node), String)
+      body = [] of Nodes::Node
+      loop do
+        tok = current
+        case tok.type
+        when TokenType::Eof
+          raise TemplateError.new("unexpected end of template, expected one of \"pluralize\", \"endtrans\"", tok.line)
+        when TokenType::Text
+          body << Nodes::TextNode.new(tok.value, tok.line)
+          advance
+        when TokenType::VarStart
+          var_line = tok.line
+          advance
+          expr = parse_expression
+          expect_var_end
+          unless expr.is_a?(Nodes::NameNode)
+            raise TemplateError.new("trans blocks may only substitute variable names", var_line)
+          end
+          body << Nodes::OutputNode.new(expr, var_line)
+        when TokenType::BlockStart
+          name_tok = peek(1)
+          name = name_tok.type == TokenType::Ident ? name_tok.value : ""
+          if name == "pluralize" || name == "endtrans"
+            advance
+            advance
+            return body, name
+          end
+          raise TemplateError.new("trans blocks cannot contain statements", tok.line)
+        else
+          raise TemplateError.new("unexpected #{tok.type} in trans block", tok.line)
+        end
+      end
+    end
+
+    # The names a `trans` body substitutes, in document order; the body only
+    # ever holds text and `{{ name }}`, so each output node names a variable.
+    private def trans_body_vars(body : Array(Nodes::Node)) : Array(String)
+      body.compact_map do |node|
+        node.is_a?(Nodes::OutputNode) ? node.expr.as(Nodes::NameNode).name : nil
+      end
     end
 
     # --- targets --------------------------------------------------------------

@@ -12467,5 +12467,381 @@
   "name": "spaceless around loop",
   "template": "{% spaceless %}<ul> {% for i in [1, 2] %} <li>{{ i }}</li> {% endfor %} </ul>{% endspaceless %}",
   "data": {}
+ },
+ {
+  "name": "trans plain",
+  "template": "{% trans %}Hello{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans empty",
+  "template": "{% trans %}{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans substitution binding",
+  "template": "{% trans user=u %}Hi {{ user }}!{% endtrans %}",
+  "data": {
+   "u": "bob"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans substitution from context",
+  "template": "{% trans %}Hi {{ u }}!{% endtrans %}",
+  "data": {
+   "u": "bob"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans bare binding",
+  "template": "{% trans u %}Hi {{ u }}!{% endtrans %}",
+  "data": {
+   "u": "bob"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans several bindings",
+  "template": "{% trans b=book, a=author %}This is {{ b }} by {{ a }}{% endtrans %}",
+  "data": {
+   "book": "Dune",
+   "author": "Herbert"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans binding evaluated in outer scope",
+  "template": "{% trans a=1, b=a %}{{ a }}{{ b }}{% endtrans %}",
+  "data": {
+   "a": 9
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans singular",
+  "template": "{% trans count=n %}There is {{ count }}.{% pluralize %}There are {{ count }}.{% endtrans %}",
+  "data": {
+   "n": 1
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural",
+  "template": "{% trans count=n %}There is {{ count }}.{% pluralize %}There are {{ count }}.{% endtrans %}",
+  "data": {
+   "n": 5
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural zero",
+  "template": "{% trans count=n %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "n": 0
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural float one",
+  "template": "{% trans count=n %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "n": 1.0
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural string one",
+  "template": "{% trans count=n %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "n": "1"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural from filter length",
+  "template": "{% trans count=items | length %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "items": [
+    1,
+    2
+   ]
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural explicit count overrides first",
+  "template": "{% trans a=2, n=1 %}one{% pluralize n %}many{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural explicit count",
+  "template": "{% trans a=1, n=2 %}one{% pluralize n %}many{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural first variable",
+  "template": "{% trans a=n %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "n": 2
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural undefined count",
+  "template": "{% trans n=missing %}one{% pluralize %}many{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans undefined substitution",
+  "template": "{% trans %}a {{ missing }}{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans context string",
+  "template": "{% trans 'fruit' %}apple{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed",
+  "template": "{% trans trimmed %}\n    This is {{ w }}.\n    You should read it!\n{% endtrans %}",
+  "data": {
+   "w": "Dune"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed keeps substituted newlines",
+  "template": "{% trans trimmed %}a {{ w }} b{% endtrans %}",
+  "data": {
+   "w": "x\ny"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed plural",
+  "template": "{% trans trimmed n=c -%}\n  1 apple\n{%- pluralize -%}\n  {{ n }} apples\n{%- endtrans %}",
+  "data": {
+   "c": 2
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans notrimmed",
+  "template": "{% trans notrimmed %}\n    a\n{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trim markers",
+  "template": "x\n  {%- trans %} a {% endtrans -%}\n  y",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans linebreaks untrimmed",
+  "template": "{% trans %}a\nb{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans percent literal",
+  "template": "{% trans %}100%% sure{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans percent with binding",
+  "template": "{% trans c=1 %}100%%{{ c }}{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans autoescape",
+  "template": "{% trans x=v %}hi {{ x }}{% endtrans %}",
+  "data": {
+   "v": "<b>"
+  },
+  "env": {
+   "i18n": true,
+   "autoescape": true
+  }
+ },
+ {
+  "name": "trans trimmed with trim_blocks",
+  "template": "{% trans trimmed %}\n  a\n  b\n{% endtrans %}\n",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "trim_blocks": true
+  }
+ },
+ {
+  "name": "trans with lstrip_blocks",
+  "template": "x\n  {% trans %} a {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "lstrip_blocks": true
+  }
+ },
+ {
+  "name": "trans with keep_trailing_newline",
+  "template": "{% trans %}a\n{% endtrans %}\n",
+  "data": {},
+  "env": {
+   "i18n": true,
+   "keep_trailing_newline": true
+  }
+ },
+ {
+  "name": "trans inside for",
+  "template": "{% for i in [1, 2] %}{% trans %}n={{ i }}{% endtrans %}{% endfor %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans statement rejected",
+  "template": "{% trans %}a {% if x %}y{% endif %}{% endtrans %}",
+  "data": {
+   "x": 1
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans attribute rejected",
+  "template": "{% trans %}a {{ b.c }}{% endtrans %}",
+  "data": {
+   "b": {
+    "c": 1
+   }
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans filter rejected",
+  "template": "{% trans %}a {{ b | upper }}{% endtrans %}",
+  "data": {
+   "b": "x"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans pluralize without variables",
+  "template": "{% trans %}a{% pluralize %}b{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans pluralize unknown variable",
+  "template": "{% trans b=1 %}a{% pluralize nope %}b{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans duplicate binding",
+  "template": "{% trans a=1, a=2 %}{{ a }}{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans unclosed",
+  "template": "{% trans %}a",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "endtrans outside trans",
+  "template": "{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "pluralize outside trans",
+  "template": "{% pluralize %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
  }
 ]

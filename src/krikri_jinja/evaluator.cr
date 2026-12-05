@@ -779,6 +779,8 @@ module KrikriJinja
         ensure
           @ctx.autoescape = old
         end
+      when Nodes::TransNode
+        render_trans(node)
       else
         raise TemplateError.new("cannot render #{node.class}", node.line)
       end
@@ -1008,6 +1010,52 @@ module KrikriJinja
 
     private def render_spaceless(node : Nodes::SpacelessNode)
       @out << render_nodes_to_string(node.body).gsub(/>\s+</, "><")
+    end
+
+    # With no translation backend installed a `trans` block renders its own
+    # text: the singular form, or the plural one when the count variable is
+    # not 1, which is the rule gettext's ngettext applies.
+    private def render_trans(node : Nodes::TransNode)
+      # Bindings resolve in the surrounding context, before the block's own
+      # scope exists, so a binding expression never sees another binding.
+      bound = node.args.map { |(name, expr)| {name, eval(expr)} }
+      @ctx.push_scope
+      begin
+        bound.each { |(name, value)| @ctx[name] = value }
+        render_nodes(trans_body(node))
+      ensure
+        @ctx.pop_scope
+      end
+    end
+
+    private def trans_body(node : Nodes::TransNode) : Array(Nodes::Node)
+      body = node.body
+      if (plural = node.plural) && (count_var = node.plural_count || node.count_var)
+        count = @ctx[count_var]
+        body = plural unless KrikriJinja.values_equal(count, AnyValue.new(1_i64))
+      end
+      node.trimmed ? trimmed_trans_body(body) : body
+    end
+
+    # A trimmed `trans` block replaces each linebreak and the whitespace
+    # around it with one space, then drops the message's own leading and
+    # trailing whitespace. Substituted values keep their whitespace, so the
+    # rewrite touches text nodes only.
+    private def trimmed_trans_body(body : Array(Nodes::Node)) : Array(Nodes::Node)
+      parts = body.map do |node|
+        if node.is_a?(Nodes::TextNode)
+          Nodes::TextNode.new(node.text.gsub(/\s*\n\s*/, " "), node.line)
+        else
+          node
+        end
+      end
+      if (first = parts.first?) && first.is_a?(Nodes::TextNode)
+        parts[0] = Nodes::TextNode.new(first.text.sub(/\A\s+/, ""), first.line)
+      end
+      if (last = parts.last?) && last.is_a?(Nodes::TextNode)
+        parts[-1] = Nodes::TextNode.new(last.text.sub(/\s+\Z/, ""), last.line)
+      end
+      parts
     end
 
     private def render_debug(node : Nodes::DebugNode)

@@ -62,7 +62,7 @@ Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.
 
 ## Known Gaps (don't file as bugs)
 
-Not implemented, intentionally: `{% trans %}`/i18n, `StrictUndefined` semantics, `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
+Not implemented, intentionally: translation backends for `{% trans %}`/i18n (the tags parse and render their own text), `StrictUndefined` semantics, `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
 
 `{% spaceless %}` and `{% debug %}` exist but are second-class in the harness. No Jinja2 release ships `spaceless` (it is Django's tag), so `compare/render.py` shims the documented rule to keep trim-marker/autoescape interaction under diff; `debug` is Jinja2's optional `jinja2.ext.debug` extension and has no differential case because its dump is inherently non-reproducible (object addresses, builtin inventory). Both are covered by `spec/krikri_jinja/spaceless_debug_spec.cr`; keep the dump deterministic (`src/krikri_jinja/debug_dump.cr`) rather than chasing byte parity.
 

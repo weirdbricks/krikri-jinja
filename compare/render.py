@@ -35,15 +35,22 @@ with open(cases_path) as f:
 for case in cases:
     name = case["name"]
     env_opts = case.get("env", {})
+    extensions = ["jinja2.ext.do", SpacelessExtension]
+    # `{% trans %}` only exists once the documented i18n extension is on.
+    if env_opts.get("i18n"):
+        extensions.append("jinja2.ext.i18n")
     env = Environment(
         loader=DictLoader(case.get("templates", {})),
-        extensions=["jinja2.ext.do", SpacelessExtension],
+        extensions=extensions,
         trim_blocks=env_opts.get("trim_blocks", False),
         lstrip_blocks=env_opts.get("lstrip_blocks", False),
         keep_trailing_newline=env_opts.get("keep_trailing_newline", False),
         autoescape=env_opts.get("autoescape", False),
         undefined=StrictUndefined if env_opts.get("undefined") == "strict" else Undefined,
     )
+    if env_opts.get("i18n"):
+        # documented no-op gettext backend, so a trans block renders its body
+        env.install_null_translations()
     try:
         template = env.from_string(case["template"])
         output = template.render(case["data"])

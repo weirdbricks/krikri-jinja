@@ -2755,6 +2755,61 @@ add("spaceless nested", "{% spaceless %}<a> {% spaceless %} <b> <c></c> </b> {% 
 add("spaceless autoescape", "{% spaceless %}<div> {{ x }} <p></p> </div>{% endspaceless %}", {"x": "<i>"}, autoescape=True)
 add("spaceless around loop", "{% spaceless %}<ul> {% for i in [1, 2] %} <li>{{ i }}</li> {% endfor %} </ul>{% endspaceless %}")
 
+# --- i18n: `{% trans %}` blocks ------------------------------------------
+# Real Jinja2 only parses `{% trans %}` with the documented i18n extension
+# on; `i18n=True` makes compare/render.py enable it and install no-op gettext
+# translations, so the block renders its own text. krikri-jinja parses the
+# tag unconditionally and, with no translation backend, does the same.
+add("trans plain", "{% trans %}Hello{% endtrans %}", i18n=True)
+add("trans empty", "{% trans %}{% endtrans %}", i18n=True)
+add("trans substitution binding", "{% trans user=u %}Hi {{ user }}!{% endtrans %}", {"u": "bob"}, i18n=True)
+add("trans substitution from context", "{% trans %}Hi {{ u }}!{% endtrans %}", {"u": "bob"}, i18n=True)
+add("trans bare binding", "{% trans u %}Hi {{ u }}!{% endtrans %}", {"u": "bob"}, i18n=True)
+add("trans several bindings", "{% trans b=book, a=author %}This is {{ b }} by {{ a }}{% endtrans %}",
+    {"book": "Dune", "author": "Herbert"}, i18n=True)
+add("trans binding evaluated in outer scope", "{% trans a=1, b=a %}{{ a }}{{ b }}{% endtrans %}", {"a": 9}, i18n=True)
+add("trans singular", "{% trans count=n %}There is {{ count }}.{% pluralize %}There are {{ count }}.{% endtrans %}",
+    {"n": 1}, i18n=True)
+add("trans plural", "{% trans count=n %}There is {{ count }}.{% pluralize %}There are {{ count }}.{% endtrans %}",
+    {"n": 5}, i18n=True)
+add("trans plural zero", "{% trans count=n %}one{% pluralize %}many{% endtrans %}", {"n": 0}, i18n=True)
+add("trans plural float one", "{% trans count=n %}one{% pluralize %}many{% endtrans %}", {"n": 1.0}, i18n=True)
+add("trans plural string one", "{% trans count=n %}one{% pluralize %}many{% endtrans %}", {"n": "1"}, i18n=True)
+add("trans plural from filter length", "{% trans count=items | length %}one{% pluralize %}many{% endtrans %}",
+    {"items": [1, 2]}, i18n=True)
+add("trans plural explicit count overrides first", "{% trans a=2, n=1 %}one{% pluralize n %}many{% endtrans %}", i18n=True)
+add("trans plural explicit count", "{% trans a=1, n=2 %}one{% pluralize n %}many{% endtrans %}", i18n=True)
+add("trans plural first variable", "{% trans a=n %}one{% pluralize %}many{% endtrans %}", {"n": 2}, i18n=True)
+add("trans plural undefined count", "{% trans n=missing %}one{% pluralize %}many{% endtrans %}", i18n=True)
+add("trans undefined substitution", "{% trans %}a {{ missing }}{% endtrans %}", i18n=True)
+add("trans context string", "{% trans 'fruit' %}apple{% endtrans %}", i18n=True)
+add("trans trimmed", "{% trans trimmed %}\n    This is {{ w }}.\n    You should read it!\n{% endtrans %}",
+    {"w": "Dune"}, i18n=True)
+add("trans trimmed keeps substituted newlines", "{% trans trimmed %}a {{ w }} b{% endtrans %}", {"w": "x\ny"},
+    i18n=True)
+add("trans trimmed plural", "{% trans trimmed n=c -%}\n  1 apple\n{%- pluralize -%}\n  {{ n }} apples\n{%- endtrans %}",
+    {"c": 2}, i18n=True)
+add("trans notrimmed", "{% trans notrimmed %}\n    a\n{% endtrans %}", i18n=True)
+add("trans trim markers", "x\n  {%- trans %} a {% endtrans -%}\n  y", i18n=True)
+add("trans linebreaks untrimmed", "{% trans %}a\nb{% endtrans %}", i18n=True)
+add("trans percent literal", "{% trans %}100%% sure{% endtrans %}", i18n=True)
+add("trans percent with binding", "{% trans c=1 %}100%%{{ c }}{% endtrans %}", i18n=True)
+add("trans autoescape", "{% trans x=v %}hi {{ x }}{% endtrans %}", {"v": "<b>"}, i18n=True, autoescape=True)
+add("trans trimmed with trim_blocks", "{% trans trimmed %}\n  a\n  b\n{% endtrans %}\n", i18n=True, trim_blocks=True)
+add("trans with lstrip_blocks", "x\n  {% trans %} a {% endtrans %}", i18n=True, lstrip_blocks=True)
+add("trans with keep_trailing_newline", "{% trans %}a\n{% endtrans %}\n", i18n=True, keep_trailing_newline=True)
+add("trans inside for", "{% for i in [1, 2] %}{% trans %}n={{ i }}{% endtrans %}{% endfor %}", i18n=True)
+# both engines reject these, which compare.py counts as compatible
+add("trans statement rejected", "{% trans %}a {% if x %}y{% endif %}{% endtrans %}", {"x": 1}, i18n=True)
+add("trans attribute rejected", "{% trans %}a {{ b.c }}{% endtrans %}", {"b": {"c": 1}}, i18n=True)
+add("trans filter rejected", "{% trans %}a {{ b | upper }}{% endtrans %}", {"b": "x"}, i18n=True)
+add("trans pluralize without variables", "{% trans %}a{% pluralize %}b{% endtrans %}", i18n=True)
+add("trans pluralize unknown variable", "{% trans b=1 %}a{% pluralize nope %}b{% endtrans %}", i18n=True)
+add("trans duplicate binding", "{% trans a=1, a=2 %}{{ a }}{% endtrans %}", i18n=True)
+add("trans unclosed", "{% trans %}a", i18n=True)
+add("endtrans outside trans", "{% endtrans %}", i18n=True)
+add("pluralize outside trans", "{% pluralize %}", i18n=True)
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

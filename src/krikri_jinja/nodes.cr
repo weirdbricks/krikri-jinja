@@ -419,6 +419,24 @@ module KrikriJinja
       end
     end
 
+    # `{% trans %}...{% pluralize %}...{% endtrans %}` from the documented
+    # i18n extension. With no translation backend installed the block renders
+    # its own body, so the tag parses and renders without gettext.
+    class TransNode < Node
+      property context : ExprNode?                   # {% trans "fruit" %}
+      property args : Array(Tuple(String, ExprNode)) # {% trans name=expr %}
+      property body : Array(Node)                    # singular form
+      property plural : Array(Node)?                 # after {% pluralize %}
+      property plural_count : String?                # {% pluralize count %}
+      property count_var : String?                   # default plural selector
+      property trimmed : Bool?                       # trimmed/notrimmed
+
+      def initialize(@context, @args, @body, @plural, @plural_count, @count_var,
+                     @trimmed, line : Int32)
+        super(line)
+      end
+    end
+
     # --- expression nodes ------------------------------------------------------
 
     abstract class ExprNode < Node
