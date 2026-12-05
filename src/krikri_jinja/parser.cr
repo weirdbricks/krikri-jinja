@@ -88,6 +88,8 @@ module KrikriJinja
       when "macro"     then parse_macro(line)
       when "call"      then parse_call(line)
       when "filter"    then parse_filter_block(line)
+      when "spaceless" then parse_spaceless(line)
+      when "debug"     then parse_debug(line)
       when "with"      then parse_with(line)
       when "include"   then parse_include(line)
       when "extends"   then parse_extends(line)
@@ -313,6 +315,17 @@ module KrikriJinja
       expect_block_end
       body, _tag, _ = parse_until(["endfilter"])
       Nodes::FilterBlockNode.new(filter, body, line)
+    end
+
+    private def parse_spaceless(line : Int32) : Nodes::SpacelessNode
+      expect_block_end
+      body, _tag, _ = parse_until(["endspaceless"])
+      Nodes::SpacelessNode.new(body, line)
+    end
+
+    private def parse_debug(line : Int32) : Nodes::DebugNode
+      expect_block_end
+      Nodes::DebugNode.new(line)
     end
 
     private def parse_with(line : Int32) : Nodes::WithNode

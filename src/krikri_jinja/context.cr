@@ -145,6 +145,32 @@ module KrikriJinja
     def register_block(name : String, node : Nodes::BlockNode)
       (@blocks[name] ||= [] of Nodes::BlockNode) << node
     end
+
+    # What a template can name right now: the globals shadowed by the scope
+    # stack (innermost wins), with the same hiding `[]?` applies so a block or
+    # an import does not leak locals into the dump. Engine-internal bindings
+    # (`__caller__` and the like) stay out too. Variables a VariableResolver
+    # would supply cannot be enumerated, so they are absent.
+    def visible_vars : Hash(String, AnyValue)
+      merged = {} of String => AnyValue
+      @rwlock.read { @globals.each { |name, value| merged[name] = value } }
+      @scopes.each_with_index do |scope, i|
+        next if @hide_locals && i < @hide_from && @scope_is_local[i]?
+        scope.each { |name, value| merged[name] = value }
+      end
+      merged.delete("loop") if @hide_loop_var
+      merged.delete("super") if @hide_super
+      merged.reject! { |name, _value| name.starts_with?("__") }
+      merged
+    end
+
+    def filter_names : Array(String)
+      @rwlock.read { @filters.keys.sort }
+    end
+
+    def test_names : Array(String)
+      @rwlock.read { @tests.keys.sort }
+    end
   end
 
   # Template source providers.

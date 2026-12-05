@@ -687,6 +687,8 @@ module KrikriJinja
         when Nodes::ForNode
           collect_blocks(n.body)
           collect_blocks(n.orelse || [] of Nodes::Node)
+        when Nodes::SpacelessNode
+          collect_blocks(n.body)
         end
       end
     end
@@ -749,6 +751,10 @@ module KrikriJinja
         render_call(node)
       when Nodes::FilterBlockNode
         render_filter_block(node)
+      when Nodes::SpacelessNode
+        render_spaceless(node)
+      when Nodes::DebugNode
+        render_debug(node)
       when Nodes::WithNode
         @ctx.push_scope
         node.bindings.each { |name, expr| @ctx[name] = eval(expr) }
@@ -998,6 +1004,15 @@ module KrikriJinja
       ensure
         @ctx.pop_scope
       end
+    end
+
+    private def render_spaceless(node : Nodes::SpacelessNode)
+      @out << render_nodes_to_string(node.body).gsub(/>\s+</, "><")
+    end
+
+    private def render_debug(node : Nodes::DebugNode)
+      dump = DebugDump.render(@ctx.visible_vars, @ctx.filter_names, @ctx.test_names)
+      @out << (@ctx.autoescape ? KrikriJinja.escape_html(dump) : dump)
     end
 
     private def render_include(node : Nodes::IncludeNode)

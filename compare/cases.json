@@ -12422,5 +12422,50 @@
   "name": "undefined string percent survives",
   "template": "{{ 'x%s' % missing }}",
   "data": {}
+ },
+ {
+  "name": "spaceless basic",
+  "template": "{% spaceless %}<div>  <p>a</p>\n\n  <span>b</span>  </div>{% endspaceless %}",
+  "data": {}
+ },
+ {
+  "name": "spaceless keeps text whitespace",
+  "template": "{% spaceless %}<div>  a b  </div>{% endspaceless %}",
+  "data": {}
+ },
+ {
+  "name": "spaceless keeps outside whitespace",
+  "template": "a{% spaceless %} <b>x</b> {% endspaceless %}c",
+  "data": {}
+ },
+ {
+  "name": "spaceless around output",
+  "template": "{% spaceless %}<div> {{ '>' }} <p></p> </div>{% endspaceless %}",
+  "data": {}
+ },
+ {
+  "name": "spaceless trim markers",
+  "template": "x\n  {%- spaceless -%}\n<div> <p>a</p> </div>{%- endspaceless -%}\n  ",
+  "data": {}
+ },
+ {
+  "name": "spaceless nested",
+  "template": "{% spaceless %}<a> {% spaceless %} <b> <c></c> </b> {% endspaceless %} </a>{% endspaceless %}",
+  "data": {}
+ },
+ {
+  "name": "spaceless autoescape",
+  "template": "{% spaceless %}<div> {{ x }} <p></p> </div>{% endspaceless %}",
+  "data": {
+   "x": "<i>"
+  },
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "spaceless around loop",
+  "template": "{% spaceless %}<ul> {% for i in [1, 2] %} <li>{{ i }}</li> {% endfor %} </ul>{% endspaceless %}",
+  "data": {}
  }
 ]

@@ -22,6 +22,6 @@ build-spec:
     mkdir -p .crystal-build-cache
     crystal build -Dpreview_mt spec/krikri_jinja/*.cr -o {{abs_spec_bin}}
 
-# Differential test vs real Jinja2 (140+ cases); exits nonzero on divergence.
+# Differential test vs real Jinja2 (2000+ cases); exits nonzero on divergence.
 compare:
     ./compare/run.sh

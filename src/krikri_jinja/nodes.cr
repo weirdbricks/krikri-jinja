@@ -346,6 +346,24 @@ module KrikriJinja
       end
     end
 
+    # The legacy `{% spaceless %}` tag: renders its body, then drops the
+    # whitespace that sits between adjacent HTML tags.
+    class SpacelessNode < Node
+      property body : Array(Node)
+
+      def initialize(@body, line : Int32)
+        super(line)
+      end
+    end
+
+    # `{% debug %}`: dumps the variables in scope plus the filter and test
+    # inventory available to the template.
+    class DebugNode < Node
+      def initialize(line : Int32)
+        super(line)
+      end
+    end
+
     class WithNode < Node
       property bindings : Array(Tuple(String, ExprNode))
       property body : Array(Node)

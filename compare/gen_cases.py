@@ -2738,6 +2738,23 @@ add("undefined unary plus", "{{ +missing }}")
 add("undefined concat survives", "{{ 'a' ~ missing }} {{ missing ~ 'a' }}")
 add("undefined string percent survives", "{{ 'x%s' % missing }}")
 
+# --- spaceless: not a Jinja2 tag ----------------------------------------
+# `{% spaceless %}` is Django's tag; no Jinja2 release parses it, so
+# compare/render.py shims the documented "remove whitespace between HTML tags"
+# rule. That keeps the tag's interaction with trim markers, loops and
+# autoescaping under differential test against real Jinja2's lexer and
+# renderer. `{% debug %}` is deliberately absent: it is an optional Jinja2
+# extension whose dump embeds object addresses and the whole builtin
+# inventory, so no two runs are byte-identical (specs only).
+add("spaceless basic", "{% spaceless %}<div>  <p>a</p>\n\n  <span>b</span>  </div>{% endspaceless %}")
+add("spaceless keeps text whitespace", "{% spaceless %}<div>  a b  </div>{% endspaceless %}")
+add("spaceless keeps outside whitespace", "a{% spaceless %} <b>x</b> {% endspaceless %}c")
+add("spaceless around output", "{% spaceless %}<div> {{ '>' }} <p></p> </div>{% endspaceless %}")
+add("spaceless trim markers", "x\n  {%- spaceless -%}\n<div> <p>a</p> </div>{%- endspaceless -%}\n  ")
+add("spaceless nested", "{% spaceless %}<a> {% spaceless %} <b> <c></c> </b> {% endspaceless %} </a>{% endspaceless %}")
+add("spaceless autoescape", "{% spaceless %}<div> {{ x }} <p></p> </div>{% endspaceless %}", {"x": "<i>"}, autoescape=True)
+add("spaceless around loop", "{% spaceless %}<ul> {% for i in [1, 2] %} <li>{{ i }}</li> {% endfor %} </ul>{% endspaceless %}")
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

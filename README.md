@@ -73,9 +73,16 @@ Additional compatibility features:
 - `Engine#render(name)` for loader-based rendering, engine-level
   `autoescape`, `StrictUndefined`, structured expression evaluation, and
   engine-local filter/test/global/function registration
+- `{% spaceless %}` and `{% debug %}`. Neither is plain Jinja2: `spaceless`
+  is Django's documented "remove the whitespace between HTML tags" rule (no
+  Jinja2 release ships the tag, so `compare/render.py` shims the same rule),
+  while `debug` is Jinja2's optional `jinja2.ext.debug` extension (added in
+  2.11, off by default). The debug dump is pprint-shaped and deterministic,
+  so its bytes differ from real Jinja2's, which embeds object addresses and
+  its own builtin inventory
 
-Known gaps: `{% trans %}` / i18n (out of scope), `spaceless`,
-`debug` tag, `truncate` `nowrap`, `groupby` secondary sort guarantees,
+Known gaps: `{% trans %}` / i18n (out of scope),
+`truncate` `nowrap`, `groupby` secondary sort guarantees,
 `wordwrap` `break_long_words` tuning, and complex results from negative
 fractional powers such as `-5 ** 2.5`. Lazy filter generators are iterated by
 templates but do not reproduce Python's process-specific `<generator ... at

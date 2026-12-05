@@ -3,8 +3,30 @@
 {"name": ..., "output": ..., "error": ...}
 """
 import json
+import re
 import sys
 from jinja2 import Environment, DictLoader, StrictUndefined, Undefined
+from jinja2 import nodes
+from jinja2.ext import Extension
+from markupsafe import Markup
+
+
+class SpacelessExtension(Extension):
+    """Adds the `{% spaceless %}` tag, which Jinja2 itself never shipped (it is
+    Django's), so the corpus can still diff the documented behavior ("remove
+    the whitespace between HTML tags") against krikri-jinja.
+    """
+
+    tags = {"spaceless"}
+
+    def parse(self, parser):
+        lineno = next(parser.stream).lineno
+        body = parser.parse_statements(("name:endspaceless",), drop_needle=True)
+        return nodes.CallBlock(self.call_method("_render"), [], [], body).set_lineno(lineno)
+
+    def _render(self, caller=None):
+        return Markup(re.sub(r">\s+<", "><", caller()))
+
 
 cases_path = sys.argv[1] if len(sys.argv) > 1 else "compare/cases.json"
 with open(cases_path) as f:
@@ -15,7 +37,7 @@ for case in cases:
     env_opts = case.get("env", {})
     env = Environment(
         loader=DictLoader(case.get("templates", {})),
-        extensions=["jinja2.ext.do"],
+        extensions=["jinja2.ext.do", SpacelessExtension],
         trim_blocks=env_opts.get("trim_blocks", False),
         lstrip_blocks=env_opts.get("lstrip_blocks", False),
         keep_trailing_newline=env_opts.get("keep_trailing_newline", False),

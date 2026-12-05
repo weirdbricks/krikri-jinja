@@ -9,9 +9,9 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (257 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (340 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
-./compare/run.sh      # differential test vs real Jinja2 (140 cases); exits nonzero on divergence
+./compare/run.sh      # differential test vs real Jinja2 (2052 cases); exits nonzero on divergence
 ```
 
 - The suite runs on **minitest.cr**, not Crystal's built-in Spec (migrated 2026-09-27). `just test` builds with `-Dpreview_mt` and runs `CRYSTAL_WORKERS=4 ... --parallel 4`; see the `justfile` for the raw commands if you need to run outside `just`.
@@ -55,11 +55,13 @@ Two complementary layers:
    - `compare.py` diffs: both-error counts as compatible (different exception vocabularies between engines); one-ok-one-error or any output byte difference is a divergence.
    - `cases.json` case shape: `{"name", "template", "data", optional "templates" (DictLoader map), optional "env" overrides}`.
 
-Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.sh`, fix the engine until 140+/140+ pass, and keep the spec suite green too. Past divergences fixed this way are listed in the README — check it to avoid re-deriving known traps (e.g. filters bind tighter than unary minus, `map('name')` dispatch, `slice` pads to longest column).
+Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.sh`, fix the engine until every case passes, and keep the spec suite green too. Past divergences fixed this way are listed in the README — check it to avoid re-deriving known traps (e.g. filters bind tighter than unary minus, `map('name')` dispatch, `slice` pads to longest column).
 
 ## Known Gaps (don't file as bugs)
 
-Not implemented, intentionally: `{% trans %}`/i18n, `spaceless`, `debug` tag, `StrictUndefined` semantics, `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
+Not implemented, intentionally: `{% trans %}`/i18n, `StrictUndefined` semantics, `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
+
+`{% spaceless %}` and `{% debug %}` exist but are second-class in the harness. No Jinja2 release ships `spaceless` (it is Django's tag), so `compare/render.py` shims the documented rule to keep trim-marker/autoescape interaction under diff; `debug` is Jinja2's optional `jinja2.ext.debug` extension and has no differential case because its dump is inherently non-reproducible (object addresses, builtin inventory). Both are covered by `spec/krikri_jinja/spaceless_debug_spec.cr`; keep the dump deterministic (`src/krikri_jinja/debug_dump.cr`) rather than chasing byte parity.
 
 ## Gotchas
 
