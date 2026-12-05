@@ -80,13 +80,15 @@ Additional compatibility features:
   2.11, off by default). The debug dump is pprint-shaped and deterministic,
   so its bytes differ from real Jinja2's, which embeds object addresses and
   its own builtin inventory
-- `{% trans %}` / `{% pluralize %}` from the documented i18n extension,
+- `{% trans %}` / `{% pluralize %}`, the documented i18n extension tag
+  (parsed unconditionally, where real Jinja2 needs the extension enabled),
   including the `trimmed`/`notrimmed` modifiers, bare-name bindings and the
   `pgettext` context string. No gettext backend is installed, so a block
   renders its own text (and picks the plural form by the same count rule
   `ngettext` applies). `Engine#i18n_trimmed` turns on the documented
   `ext.i18n.trimmed` policy, which trims every block unless it is marked
-  `notrimmed`
+  `notrimmed`. A configured `finalize` runs once over the composed message,
+  not over its substitutions
 
 Known gaps: translation backends and the `gettext`/`ngettext`/`_` globals
 (out of scope),

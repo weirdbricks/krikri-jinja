@@ -12757,6 +12757,115 @@
   }
  },
  {
+  "name": "trans trimmed as binding",
+  "template": "{% trans trimmed=x %}{{ trimmed }}{% endtrans %}",
+  "data": {
+   "x": 7
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans notrimmed as binding",
+  "template": "{% trans notrimmed=x %}\n  a  \n{% endtrans %}",
+  "data": {
+   "x": 7
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans context then trimmed binding",
+  "template": "{% trans 'fruit' trimmed=x %}S{% endtrans %}",
+  "data": {
+   "x": 7
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans modifier then binding",
+  "template": "{% trans trimmed x=1 %}  a  {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed across comment",
+  "template": "{% trans trimmed %}a {# c #}\n b{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed across two comments",
+  "template": "{% trans trimmed %}a\n{# c #}\n\nb{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed raw leading",
+  "template": "{% trans trimmed %}{% raw %} {% endraw %} a {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed raw trailing",
+  "template": "{% trans trimmed %} a {% raw %} {% endraw %}{% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans trimmed plural across comment",
+  "template": "{% trans trimmed n=2 %} s {# c #}\n s {% pluralize %} p {# c #}\n p {% endtrans %}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans plural bool count",
+  "template": "{% trans count=n %}one{% pluralize %}many{% endtrans %}",
+  "data": {
+   "n": true
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans in macro",
+  "template": "{% macro m(v) %}{% trans %}hi {{ v }}{% endtrans %}{% endmacro %}{{ m('x') }}",
+  "data": {},
+  "env": {
+   "i18n": true
+  }
+ },
+ {
+  "name": "trans in block override",
+  "template": "{% extends 'b.html' %}{% block c %}{% trans %}hi {{ v }}{% endtrans %}{% endblock %}",
+  "data": {
+   "v": "x"
+  },
+  "templates": {
+   "b.html": "{% block c %}{% endblock %}"
+  },
+  "env": {
+   "i18n": true
+  }
+ },
+ {
   "name": "trans trimmed policy",
   "template": "{% trans %}\n  a\n  b\n{% endtrans %}",
   "data": {},

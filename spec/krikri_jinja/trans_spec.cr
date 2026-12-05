@@ -37,6 +37,12 @@ describe "{% trans %}" do
     assert_equal("apple", KrikriJinja.render(%({% trans 'fruit' %}apple{% endtrans %})))
   end
 
+  it "treats a modifier name followed by = as an ordinary binding" do
+    assert_equal("7", KrikriJinja.render("{% trans trimmed=x %}{{ trimmed }}{% endtrans %}", {"x" => 7}))
+    assert_equal("\n  a  \n", KrikriJinja.render("{% trans notrimmed=x %}\n  a  \n{% endtrans %}", {"x" => 7}))
+    assert_equal("S", KrikriJinja.render(%({% trans 'fruit' trimmed=x %}S{% endtrans %})))
+  end
+
   it "leaves percent signs alone" do
     assert_equal("100%% sure", KrikriJinja.render("{% trans %}100%% sure{% endtrans %}"))
     assert_equal("100%%1", KrikriJinja.render("{% trans c=1 %}100%%{{ c }}{% endtrans %}"))
@@ -57,6 +63,7 @@ describe "{% trans %}" do
       plural = "{% trans count=n %}one{% pluralize %}many{% endtrans %}"
       assert_equal("one", KrikriJinja.render(plural, {"n" => 1}))
       assert_equal("one", KrikriJinja.render(plural, {"n" => 1.0}))
+      assert_equal("one", KrikriJinja.render(plural, {"n" => true}))
       assert_equal("many", KrikriJinja.render(plural, {"n" => 5}))
       assert_equal("many", KrikriJinja.render(plural, {"n" => 0}))
       assert_equal("many", KrikriJinja.render(plural, {"n" => "1"}))
@@ -121,12 +128,47 @@ describe "{% trans %}" do
       assert_equal("\n  a\n  b\n", engine.render_string("{% trans notrimmed %}\n  a\n  b\n{% endtrans %}"))
     end
 
+    it "trims across comments and raw blocks in the body" do
+      assert_equal("a b", KrikriJinja.render("{% trans trimmed %}a {# c #}\n b{% endtrans %}"))
+      assert_equal("a", KrikriJinja.render("{% trans trimmed %}{% raw %} {% endraw %} a {% endtrans %}"))
+      assert_equal("a", KrikriJinja.render("{% trans trimmed %} a {% raw %} {% endraw %}{% endtrans %}"))
+      assert_equal("p p",
+        KrikriJinja.render("{% trans trimmed n=2 %} s {# c #}\n s {% pluralize %} p {# c #}\n p {% endtrans %}"))
+    end
+
     it "reads only the first whitespace modifier" do
       engine = KrikriJinja::Engine.new
       engine.i18n_trimmed = true
       assert_equal("a", engine.render_string("{% trans trimmed notrimmed %}  a  {% endtrans %}"))
       off = KrikriJinja::Engine.new
       assert_equal("  a  ", off.render_string("{% trans notrimmed trimmed %}  a  {% endtrans %}"))
+    end
+  end
+
+  describe "finalize" do
+    it "runs once over the whole message, not over each substitution" do
+      assert_equal("[<b>hi a</b>]", wrap_engine.render_string("[{% trans %}hi {{ x }}{% endtrans %}]",
+        KrikriJinja.context({"x" => "a"})))
+      assert_equal("[<b>hi</b>]", wrap_engine.render_string("[{% trans %}hi{% endtrans %}]"))
+      assert_equal("<b>b 2</b>",
+        wrap_engine.render_string("{% trans %}a {{ x }}{% pluralize %}b {{ x }}{% endtrans %}",
+          KrikriJinja.context({"x" => 2})))
+    end
+
+    it "escapes the finalized message under autoescape" do
+      assert_equal("[&lt;b&gt;hi &amp;lt;i&amp;gt;&lt;/b&gt;]",
+        autoescaping_wrap_engine.render_string("[{% trans %}hi {{ x }}{% endtrans %}]",
+          KrikriJinja.context({"x" => "<i>"})))
+      assert_equal("[<b>hi &lt;i&gt;</b>]", markup_wrap_engine.render_string("[{% trans %}hi {{ x }}{% endtrans %}]",
+        KrikriJinja.context({"x" => "<i>"})))
+    end
+
+    it "leaves the message alone when the engine has no finalize" do
+      engine = KrikriJinja::Engine.new(nil, autoescape: true)
+      assert_equal("[hi &lt;i&gt;]", engine.render_string("[{% trans %}hi {{ x }}{% endtrans %}]",
+        KrikriJinja.context({"x" => "<i>"})))
+      assert_equal("[<i>&lt;</i>]", engine.render_string("[{% trans %}<i>{{ x }}</i>{% endtrans %}]",
+        KrikriJinja.context({"x" => "<"})))
     end
   end
 
@@ -170,4 +212,24 @@ describe "{% trans %}" do
       assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{% pluralize %}") }
     end
   end
+end
+
+private def wrap_engine : KrikriJinja::Engine
+  engine = KrikriJinja::Engine.new
+  engine.finalize = ->(value : KrikriJinja::AnyValue) { KrikriJinja::AnyValue.new("<b>#{value.raw}</b>") }
+  engine
+end
+
+private def autoescaping_wrap_engine : KrikriJinja::Engine
+  engine = KrikriJinja::Engine.new(nil, autoescape: true)
+  engine.finalize = ->(value : KrikriJinja::AnyValue) { KrikriJinja::AnyValue.new("<b>#{value.raw}</b>") }
+  engine
+end
+
+private def markup_wrap_engine : KrikriJinja::Engine
+  engine = KrikriJinja::Engine.new(nil, autoescape: true)
+  engine.finalize = ->(value : KrikriJinja::AnyValue) do
+    KrikriJinja::AnyValue.new(KrikriJinja::Markup.new("<b>#{value.raw}</b>"))
+  end
+  engine
 end

@@ -2798,6 +2798,23 @@ add("trans autoescape", "{% trans x=v %}hi {{ x }}{% endtrans %}", {"v": "<b>"},
 add("trans trimmed with trim_blocks", "{% trans trimmed %}\n  a\n  b\n{% endtrans %}\n", i18n=True, trim_blocks=True)
 add("trans with lstrip_blocks", "x\n  {% trans %} a {% endtrans %}", i18n=True, lstrip_blocks=True)
 add("trans with keep_trailing_newline", "{% trans %}a\n{% endtrans %}\n", i18n=True, keep_trailing_newline=True)
+# `trimmed=x`/`notrimmed=x` bind the marker name instead of setting the mode
+add("trans trimmed as binding", "{% trans trimmed=x %}{{ trimmed }}{% endtrans %}", {"x": 7}, i18n=True)
+add("trans notrimmed as binding", "{% trans notrimmed=x %}\n  a  \n{% endtrans %}", {"x": 7}, i18n=True)
+add("trans context then trimmed binding", "{% trans 'fruit' trimmed=x %}S{% endtrans %}", {"x": 7}, i18n=True)
+add("trans modifier then binding", "{% trans trimmed x=1 %}  a  {% endtrans %}", i18n=True)
+# comments and raw blocks split the literal; trimming must see the whole message
+add("trans trimmed across comment", "{% trans trimmed %}a {# c #}\n b{% endtrans %}", i18n=True)
+add("trans trimmed across two comments", "{% trans trimmed %}a\n{# c #}\n\nb{% endtrans %}", i18n=True)
+add("trans trimmed raw leading", "{% trans trimmed %}{% raw %} {% endraw %} a {% endtrans %}", i18n=True)
+add("trans trimmed raw trailing", "{% trans trimmed %} a {% raw %} {% endraw %}{% endtrans %}", i18n=True)
+add("trans trimmed plural across comment",
+    "{% trans trimmed n=2 %} s {# c #}\n s {% pluralize %} p {# c #}\n p {% endtrans %}", i18n=True)
+# plural selection by a truthy non-number, and trans inside nested constructs
+add("trans plural bool count", "{% trans count=n %}one{% pluralize %}many{% endtrans %}", {"n": True}, i18n=True)
+add("trans in macro", "{% macro m(v) %}{% trans %}hi {{ v }}{% endtrans %}{% endmacro %}{{ m('x') }}", i18n=True)
+add("trans in block override", "{% extends 'b.html' %}{% block c %}{% trans %}hi {{ v }}{% endtrans %}{% endblock %}",
+    {"v": "x"}, templates={"b.html": "{% block c %}{% endblock %}"}, i18n=True)
 # `ext.i18n.trimmed` is the documented policy that trims every trans block
 # unless the block itself marks `notrimmed`.
 add("trans trimmed policy", "{% trans %}\n  a\n  b\n{% endtrans %}", i18n=True, i18n_trimmed=True)

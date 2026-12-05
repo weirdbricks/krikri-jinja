@@ -444,13 +444,16 @@ module KrikriJinja
         context = Nodes::ConstNode.new(current.value, current.line)
         advance
       end
-      # At most one whitespace modifier: a second `trimmed`/`notrimmed` is a
-      # bare binding, the way Jinja2's parser reads it.
-      trimmed = if accept_ident("trimmed")
-                  true
-                elsif accept_ident("notrimmed")
-                  false
-                end
+      # `trimmed`/`notrimmed` is the whitespace modifier only when it is not
+      # being bound; `trimmed=x` is an ordinary substitution. At most one
+      # marker is read: a second one is a bare binding, as Jinja2 reads it.
+      trimmed = nil.as(Bool?)
+      if current.type == TokenType::Ident &&
+         (current.value == "trimmed" || current.value == "notrimmed") &&
+         !(peek(1).type == TokenType::Op && peek(1).value == "=")
+        trimmed = current.value == "trimmed"
+        advance
+      end
       args = [] of Tuple(String, ExprNode)
       unless current.type == TokenType::BlockEnd
         loop do
@@ -513,7 +516,13 @@ module KrikriJinja
         when TokenType::Eof
           raise TemplateError.new("unexpected end of template, expected one of \"pluralize\", \"endtrans\"", tok.line)
         when TokenType::Text
-          body << Nodes::TextNode.new(tok.value, tok.line)
+          # Comments and raw blocks split the literal into adjacent text
+          # tokens; keep one run of text so trimming sees the whole message.
+          if (prev = body.last?) && prev.is_a?(Nodes::TextNode)
+            body[-1] = Nodes::TextNode.new(prev.text + tok.value, prev.line)
+          else
+            body << Nodes::TextNode.new(tok.value, tok.line)
+          end
           advance
         when TokenType::VarStart
           var_line = tok.line

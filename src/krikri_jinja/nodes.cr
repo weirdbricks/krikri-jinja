@@ -423,7 +423,9 @@ module KrikriJinja
     # i18n extension. With no translation backend installed the block renders
     # its own body, so the tag parses and renders without gettext.
     class TransNode < Node
-      property context : ExprNode?                   # {% trans "fruit" %}
+      # The pgettext context string, `{% trans "fruit" %}`. Parsed and kept
+      # for a translation backend; with none installed it changes nothing.
+      property context : ExprNode?
       property args : Array(Tuple(String, ExprNode)) # {% trans name=expr %}
       property body : Array(Node)                    # singular form
       property plural : Array(Node)?                 # after {% pluralize %}

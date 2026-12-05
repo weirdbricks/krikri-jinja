@@ -601,6 +601,9 @@ module KrikriJinja
     @engine : Engine
     @out : ::IO
     @macro_frames : Array(Hash(String, AnyValue)) = [] of Hash(String, AnyValue)
+    # Set while composing a `trans` message, whose substitutions are escaped
+    # individually and whose finalize runs once over the whole message.
+    @suppress_finalize = false
 
     def initialize(@ctx, engine : Engine? = nil, buf : ::IO? = nil)
       @engine = engine || Engine.new
@@ -814,8 +817,10 @@ module KrikriJinja
 
     private def render_output(node : Nodes::OutputNode)
       value = eval(node.expr)
-      if finalize = @engine.finalize
-        value = finalize.call(value)
+      unless @suppress_finalize
+        if finalize = @engine.finalize
+          value = finalize.call(value)
+        end
       end
       s = if value.raw.is_a?(Markup)
             value.raw.as(Markup).value
@@ -1026,10 +1031,36 @@ module KrikriJinja
       @ctx.push_scope
       begin
         bound.each { |(name, value)| @ctx[name] = value }
-        render_nodes(trans_body(node))
+        message = render_trans_message(trans_body(node))
+        if finalize = @engine.finalize
+          # A translation is one message, so finalize runs once over the
+          # substituted text, then the result is escaped like any output
+          # unless finalize returned markup.
+          value = finalize.call(AnyValue.new(message))
+          @out << (value.raw.is_a?(Markup) ? value.raw.as(Markup).value : stringify(value, @ctx.autoescape))
+        else
+          @out << message
+        end
       ensure
         @ctx.pop_scope
       end
+    end
+
+    # Substitutions are escaped as they render, but not finalized: the whole
+    # message is what a translator returns, so it is finalized as one string.
+    private def render_trans_message(body : Array(Nodes::Node)) : String
+      buf = IO::Memory.new
+      old_out = @out
+      old_suppress = @suppress_finalize
+      @out = buf
+      @suppress_finalize = true
+      begin
+        render_nodes(body)
+      ensure
+        @out = old_out
+        @suppress_finalize = old_suppress
+      end
+      buf.to_s
     end
 
     private def trans_body(node : Nodes::TransNode) : Array(Nodes::Node)
