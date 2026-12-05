@@ -1,5 +1,5 @@
 name: krikri-jinja
-version: 1.1.0
+version: 1.2.0
 
 description: |
   Clean-room Jinja2 template engine in Crystal.
