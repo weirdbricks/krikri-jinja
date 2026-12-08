@@ -173,6 +173,18 @@ describe KrikriJinja do
       assert_equal("0 31", KrikriJinja.render("{{ '0x1f' | int }} {{ '0x1f' | int(0, base=16) }}"))
     end
 
+    # Python's int(str, base) spelling rules, its int(float(value)) fallback,
+    # arbitrary precision, and the default returned verbatim (live-verified
+    # against jinja2 3.1.6 / CPython).
+    it "int filter follows Python's int()" do
+      assert_equal("31 5 15", KrikriJinja.render("{{ '0x1f' | int(base=16) }} {{ '0b101' | int(base=2) }} {{ '0o17' | int(base=8) }}"))
+      assert_equal("10 31", KrikriJinja.render("{{ '1_0' | int }} {{ '1_f' | int(base=16) }}"))
+      assert_equal("42 42", KrikriJinja.render("{{ '42.5' | int }} {{ 42.9 | int }}"))
+      assert_equal("0 0", KrikriJinja.render("{{ 'inf' | int }} {{ 'x' | int }}"))
+      assert_equal("nope 2.7", KrikriJinja.render("{{ 'x' | int(default='nope') }} {{ 'x' | int(default=2.7) }}"))
+      assert_equal("9223372036854775808", KrikriJinja.render("{{ '9223372036854775808' | int }}"))
+    end
+
     # ansible-core 2.19 materializes filter outputs at the call boundary
     # (live-verified: `{{ items | unique(attribute='k') | length }}` renders
     # 2 in real), so unique results no longer behave as bare generators here.

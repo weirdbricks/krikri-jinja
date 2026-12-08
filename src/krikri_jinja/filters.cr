@@ -1,4 +1,5 @@
 require "uri"
+require "big"
 require "json"
 
 module KrikriJinja
@@ -70,9 +71,13 @@ module KrikriJinja
     elsif raw.is_a?(String) && big_int_string?(raw)
       AnyValue.new(BigIntValue.parse(raw))
     else
-      default = (kwargs["default"]? || args[0]? || AnyValue.new(0i64)).raw.as?(Int64) || 0i64
-      base = (kwargs["base"]? || AnyValue.new(10i64)).raw.as?(Int64) || 10i64
-      AnyValue.new(to_int(raw, base) || default)
+      # Python's do_int(value, default=0, base=10) returns the default
+      # VERBATIM, whatever its type: `'x' | int(default='nope')` is the
+      # string, not 0.
+      default = kwargs["default"]? || args[0]? || AnyValue.new(0i64)
+      base = (kwargs["base"]? || args[1]? || AnyValue.new(10i64)).raw.as?(Int64) || 10i64
+      parsed = to_int(raw, base)
+      parsed ? AnyValue.new(parsed) : default
     end
   end
   register_filter("float") do |v, args, kwargs, _c|
@@ -994,29 +999,71 @@ module KrikriJinja
     case v
     when Int64       then v
     when BigIntValue then v
-    when Float64     then v.to_i64
+    when Float64     then v.nan? || v.infinite? ? nil : v.to_i64
     when Bool        then v ? 1i64 : 0i64
     when String
       s = v.strip
-      if s.empty?
-        nil
-      elsif base == 10
-        if big_int_string?(s)
-          BigIntValue.parse(s)
-        else
-          s.to_i64? || s.to_f64?.try(&.to_i64)
+      return if s.empty? || !(base == 0 || (2..36).includes?(base))
+      if spelled = int_digits(s, base)
+        digits, radix = spelled
+        negative = digits.starts_with?('-')
+        unsigned = negative ? digits[1..] : digits
+        if parsed = unsigned.to_i64?(radix)
+          return negative ? -parsed : parsed
+        elsif unsigned.each_char.all? { |c| digit_value(c) < radix }
+          big = unsigned.to_big_i(radix).to_s
+          return BigIntValue.new(negative ? "-#{big}" : big)
         end
-      elsif s.starts_with?("0x") || s.starts_with?("0X")
-        s[2..].to_i64?(16)
-      elsif s.starts_with?("0o") || s.starts_with?("0O")
-        s[2..].to_i64?(8)
-      elsif s.starts_with?("0b") || s.starts_with?("0B")
-        s[2..].to_i64?(2)
-      else
-        s.to_i64?(base)
       end
+      # Python falls back to int(float(value)) (base ignored, and an
+      # infinity/nan raises OverflowError, answered with the default).
+      f = s.to_f64?
+      return unless f
+      return if f.nan? || f.infinite?
+      f.to_i64
     else nil
     end
+  end
+
+  # A character's value as a base-36 digit (Python's int() digit set).
+  private def self.digit_value(c : Char) : Int32
+    if c >= '0' && c <= '9'
+      (c - '0').to_i32
+    elsif c >= 'a' && c <= 'z'
+      10 + (c - 'a').to_i32
+    elsif c >= 'A' && c <= 'Z'
+      10 + (c - 'A').to_i32
+    else
+      36
+    end
+  end
+
+  # The digits Python's int(str, base) would parse and the radix it uses, or
+  # nil when the spelling is not an integer in *base*: optional sign, the
+  # radix prefix only for the matching base (base 0 asks the prefix to
+  # decide), underscores allowed between digits (PEP 515).
+  private def self.int_digits(text : String, base : Int64) : Tuple(String, Int32)?
+    body = text
+    negative = false
+    if body.starts_with?('-') || body.starts_with?('+')
+      negative = body.starts_with?('-')
+      body = body[1..]
+    end
+    lowered = body.downcase
+    radix = if base == 0
+              lowered.starts_with?("0x") ? 16 : lowered.starts_with?("0o") ? 8 : lowered.starts_with?("0b") ? 2 : 10
+            else
+              base.to_i32
+            end
+    if (radix == 16 && lowered.starts_with?("0x")) ||
+       (radix == 8 && lowered.starts_with?("0o")) ||
+       (radix == 2 && lowered.starts_with?("0b"))
+      body = body[2..]
+    end
+    return if body.empty?
+    return unless body.matches?(/\A[0-9A-Za-z]+(?:_[0-9A-Za-z]+)*\z/)
+    body = body.delete('_')
+    {negative ? "-#{body}" : body, radix}
   end
 
   private def self.to_float(v : AnyV) : Float64?
