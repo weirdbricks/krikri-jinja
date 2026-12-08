@@ -39,6 +39,17 @@ describe KrikriJinja do
       assert_equal("a1True", KrikriJinja.render("{{ 'a' ~ 1 ~ true }}"))
     end
 
+    it "binds ~ tighter than + and - (looser than * / // %)" do
+      # jinja2's parse_math1 (add/sub) calls parse_concat (~), which calls
+      # parse_math2 (* etc): `a ~ b + c` is `(a ~ b) + c`. The old
+      # concat-under-add order parsed `1 + 2 ~ 3` as `(1 + 2) ~ 3` == "33";
+      # correctly it is `1 + (2 ~ 3)`, a TypeError (int + str).
+      assert_equal("a12", KrikriJinja.render("{{ 'a' ~ 3 * 4 }}"))
+      assert_equal("12a", KrikriJinja.render("{{ 3 * 4 ~ 'a' }}"))
+      assert_equal("1234", KrikriJinja.render("{{ 1 ~ 2 + 3 ~ 4 }}"))
+      assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{{ 1 + 2 ~ 3 }}") }
+    end
+
     it "compares" do
       assert_equal("True True True True 1", KrikriJinja.render("{{ 1 < 2 }} {{ 'a' == 'a' }} {{ 1 != 2 }} {{ 3 >= 3 }} {{ 1 if true else 2 }}"))
     end

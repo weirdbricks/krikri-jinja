@@ -613,8 +613,8 @@ module KrikriJinja
     #   and
     #   not
     #   comparisons (==, !=, <, >, <=, >=, in, not in, is, is not)
-    #   ~ (concat)
     #   + -
+    #   ~ (concat)
     #   * / // %
     #   unary + - not is not applicable here
     #   **
@@ -693,7 +693,7 @@ module KrikriJinja
     end
 
     private def parse_compare : Nodes::ExprNode
-      left = parse_concat
+      left = parse_add
       ops = [] of String
       comparators = [] of ExprNode
       loop do
@@ -721,7 +721,7 @@ module KrikriJinja
         else
           break
         end
-        comparators << parse_concat
+        comparators << parse_add
         ops << op
       end
       return left if ops.empty?
@@ -801,11 +801,11 @@ module KrikriJinja
     end
 
     private def parse_concat : Nodes::ExprNode
-      first = parse_add
+      first = parse_mul
       if current.type == TokenType::Op && current.value == "~"
         parts = [first]
         while accept_op("~")
-          parts << parse_add
+          parts << parse_mul
         end
         return Nodes::ConcatNode.new(parts, first.line)
       end
@@ -813,21 +813,17 @@ module KrikriJinja
     end
 
     private def parse_add : Nodes::ExprNode
-      expr = parse_sub_is_add_really
+      expr = parse_concat
       loop do
         tok = current
         if tok.type == TokenType::Op && (tok.value == "+" || tok.value == "-")
           advance
-          expr = Nodes::BinOpNode.new(tok.value, expr, parse_mul, tok.line)
+          expr = Nodes::BinOpNode.new(tok.value, expr, parse_concat, tok.line)
         else
           break
         end
       end
       expr
-    end
-
-    private def parse_sub_is_add_really : Nodes::ExprNode
-      parse_mul
     end
 
     private def parse_mul : Nodes::ExprNode
