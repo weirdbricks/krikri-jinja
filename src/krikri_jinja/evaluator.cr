@@ -1147,31 +1147,79 @@ module KrikriJinja
       end
     end
 
+    # Templates whose exports are still being collected further up the
+    # import chain. Real Jinja2 executes an imported template's body on
+    # every import, so a cyclic import recurses until Python's own limit
+    # stops it; here the re-entry binds an empty namespace instead, since
+    # an import cycle has no finished module to hand back yet.
+    property imports_in_progress : Set(String) = Set(String).new
+
     private def render_import(node : Nodes::ImportNode)
-      name = eval(node.template).raw.as?(String) ||
+      bind_import(node, @ctx, @ctx)
+    end
+
+    # Binds an import's aliases into `target_ctx`, evaluating the template
+    # name in `name_ctx` and, for `with context`, copying the visible
+    # variables of `context_ctx` into the imported module's context.
+    # The three contexts coincide for a top-level import; they differ when
+    # an imported template imports in turn, where the aliases land in the
+    # enclosing module's context and `with context` sees that module's
+    # variables rather than the main template's.
+    private def bind_import(node : Nodes::ImportNode, target_ctx : Context, context_ctx : Context, name_ctx : Context? = nil)
+      name_ctx ||= target_ctx
+      name = Evaluator.new(name_ctx, @engine).eval(node.template).raw.as?(String) ||
              raise TemplateError.new("import expects a template name", node.line)
-      source = @ctx.loader.try(&.get_source(name))
+      source = context_ctx.loader.try(&.get_source(name)) || target_ctx.loader.try(&.get_source(name))
       raise TemplateError.new("template #{name.inspect} not found", node.line, kind: ErrorKind::Loader, template_name: name) unless source
-      sub_ctx = Context.new(@ctx.globals, @ctx.loader, @ctx.autoescape, @ctx.undefined, @ctx.filters, @ctx.tests, @ctx.rwlock)
-      sub_ctx.host_context = @ctx.host_context
+      if imports_in_progress.includes?(name)
+        bind_empty_import(node, target_ctx)
+        return
+      end
+      sub_ctx = Context.new(context_ctx.globals, context_ctx.loader, context_ctx.autoescape, context_ctx.undefined, context_ctx.filters, context_ctx.tests, context_ctx.rwlock)
+      sub_ctx.host_context = context_ctx.host_context
       if node.context
-        sub_ctx.resolver = @ctx.resolver
+        sub_ctx.resolver = context_ctx.resolver
         # {% import ... with context %}: the imported module resolves names
         # against the importing template's visible (non-loop) variables.
-        @ctx.scopes.reverse_each do |scope|
+        # The copy is a snapshot at the import point, matching Jinja2: a
+        # later {% set %} in the importing body stays invisible to the
+        # imported macros.
+        context_ctx.scopes.reverse_each do |scope|
           scope.each { |k, v| sub_ctx.scopes[0][k] = v unless sub_ctx.scopes[0].has_key?(k) }
         end
       end
       sub_node = @engine.parsed_template(source)
-      collect_module_exports(sub_node.body, sub_ctx)
+      imports_in_progress << name
+      begin
+        collect_module_exports(sub_node.body, sub_ctx)
+      ensure
+        imports_in_progress.delete(name)
+      end
       mod = sub_ctx.scopes[0].dup
       if node.from_import
-        node.names.each { |(src, alias_name)| @ctx[alias_name] = mod[src]? || AnyValue.new(nil) }
+        node.names.each { |(src, alias_name)| target_ctx[alias_name] = mod[src]? || AnyValue.new(nil) }
       else
-        node.names.each { |(_src, alias_name)| @ctx[alias_name] = AnyValue.new(mod) }
+        node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new(mod) }
       end
     end
 
+    # A cyclic import has no completed module to expose yet, so the alias
+    # binds an empty namespace (or nil for a from-import) rather than
+    # recursing into the import that is still being collected.
+    private def bind_empty_import(node : Nodes::ImportNode, target_ctx : Context)
+      if node.from_import
+        node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new(nil) }
+      else
+        node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new({} of String => AnyValue) }
+      end
+    end
+
+    # An imported template's body still executes, so its own top-level
+    # imports bind in body order alongside its macros and sets: a macro
+    # closing over the module context must find the alias there, and a
+    # {% set %} after the import may already reference it. Real Jinja2
+    # keeps one namespace per imported template, so a set in the module
+    # body also stays visible to the module's macros.
     private def collect_module_exports(body : Array(Nodes::Node), ctx : Context)
       body.each do |n|
         case n
@@ -1181,6 +1229,8 @@ module KrikriJinja
           if n.targets.size == 1
             ctx[n.targets.first] = Evaluator.new(ctx, @engine).eval(n.expr)
           end
+        when Nodes::ImportNode
+          bind_import(n, ctx, ctx)
         end
       end
     end
