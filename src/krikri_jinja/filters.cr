@@ -128,12 +128,26 @@ module KrikriJinja
     end
   end
   register_filter("d") { |v, args, kwargs, c| c.filter("default").not_nil!.call(v, args, kwargs, c) }
+
+  # An aggregate over an empty sequence yields an undefined carrying the
+  # reason Jinja itself attaches ("No aggregated item, sequence was
+  # empty." / "No first|last item, sequence was empty."), not a bare one:
+  # under Ansible's strict undefined that hint is the text the task failure
+  # names, while a non-strict engine still renders "" and `| default` still
+  # catches it (verified empirically vs Jinja2 3.1.6 + ansible-core 2.21.6).
+  private def self.empty_sequence_undefined(c : Context, hint : String) : AnyValue
+    base = c.undefined
+    value = base.strict? ? StrictUndefined.new(nil, base.chainable) : Undefined.new(nil, base.chainable)
+    value.hint = hint
+    AnyValue.new(value)
+  end
+
   register_filter("first") do |v, _a, _k, c|
-    to_iterable(v).first? || AnyValue.new(c.undefined)
+    to_iterable(v).first? || empty_sequence_undefined(c, "No first item, sequence was empty.")
   end
   register_filter("last") do |v, _a, _k, c|
     raise TemplateError.new("'generator' object is not reversible", 0) if v.raw.is_a?(GeneratorValue)
-    to_iterable(v).last? || AnyValue.new(c.undefined)
+    to_iterable(v).last? || empty_sequence_undefined(c, "No last item, sequence was empty.")
   end
   register_filter("reverse") do |v, _a, _k, _c|
     case raw = v.raw
@@ -192,12 +206,14 @@ module KrikriJinja
   register_filter("min") do |v, _args, kwargs, c|
     attr = kwargs["attribute"]?.try(&.raw.as?(String))
     case_sensitive = (kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
-    extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) || AnyValue.new(c.undefined)
+    extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) ||
+      empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
   register_filter("max") do |v, _args, kwargs, c|
     attr = kwargs["attribute"]?.try(&.raw.as?(String))
     case_sensitive = (kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
-    extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) || AnyValue.new(c.undefined)
+    extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) ||
+      empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
 
   private def self.extreme(items : Array(AnyValue), attr : String?, case_sensitive : Bool, choose_max : Bool,
