@@ -1305,7 +1305,9 @@ module KrikriJinja
           # a failed variable lookup does. Base Undefined is NOT chainable:
           # attribute/item access on it raises, like Jinja2's own base
           # Undefined (_fail_with_undefined_error).
-          AnyValue.new(Undefined.new)
+          undef = CondExprUndefined.new
+          undef.hint = "the inline if-expression on line #{expr.line} evaluated to false and no else section was defined."
+          AnyValue.new(undef)
         end
       when Nodes::FilterNode
         eval_filter(expr)

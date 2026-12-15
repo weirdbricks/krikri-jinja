@@ -85,6 +85,11 @@ module KrikriJinja
     end
   end
 
+  # The base Undefined an else-less inline conditional yields; a distinct
+  # class so a host can tell it from an unresolved name's marker.
+  class CondExprUndefined < Undefined
+  end
+
   class StrictUndefined < Undefined
     def initialize(@name : String? = nil, @chainable : Bool = false)
       super(@name, @chainable)
