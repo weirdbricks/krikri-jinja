@@ -104,7 +104,7 @@ module KrikriJinja
               [] of AnyValue
             when String      then raw.chars.map { |c| AnyValue.new(c.to_s) }
             when BigIntValue then raise TemplateError.new("'int' object is not iterable", 0)
-            when Hash        then raw.keys.map { |k| AnyValue.new(k) }
+            when Hash        then raw.keys.map { |k| KrikriJinja.decode_key(k) }
             else
               raise TemplateError.new("cannot convert #{raw.class} to list", 0)
             end
@@ -112,7 +112,7 @@ module KrikriJinja
   end
   register_filter("join") do |v, args, kwargs, c|
     sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
-    attr = kwargs["attribute"]?.try(&.raw.as?(String))
+    attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
     parts = to_iterable(v).map do |item|
       item = get_attr(item, attr) || AnyValue.new(c.undefined) if attr && !item.raw.nil?
       stringify(item)
@@ -120,11 +120,11 @@ module KrikriJinja
     AnyValue.new(parts.join(sep))
   end
   register_filter("default") do |v, args, kwargs, _c|
-    boolean_default = (kwargs["boolean"]? || AnyValue.new(false)).raw == true || args[1]?.try(&.raw) == true
+    boolean_default = (kwargs["boolean"]? || args[1]? || AnyValue.new(false)).raw == true
     if !v.raw.is_a?(Undefined) && !(boolean_default && !truthy?(v))
       v
     else
-      args[0]? || AnyValue.new("")
+      args[0]? || kwargs["default_value"]? || AnyValue.new("")
     end
   end
   register_filter("d") { |v, args, kwargs, c| c.filter("default").not_nil!.call(v, args, kwargs, c) }
@@ -330,21 +330,27 @@ module KrikriJinja
   end
   register_filter("replace") do |v, args, kwargs, _c|
     s = stringify(v)
-    old_raw = if old_arg = args[0]?
-                old_arg.raw
-              elsif old_kwarg = kwargs["old"]?
-                old_kwarg.raw
-              else
-                raise TemplateError.new("replace requires 'old'", 0)
-              end
-    new_raw = if new_arg = args[1]?
-                new_arg.raw
-              elsif new_kwarg = kwargs["new"]?
-                new_kwarg.raw
-              end
-    old = stringify(AnyValue.new(old_raw))
-    new = new_raw.nil? ? "" : stringify(AnyValue.new(new_raw))
-    count = (args[2]?.try(&.raw.as?(Int64)) || kwargs["count"]?.try(&.raw.as?(Int64)) || Int64::MAX)
+    old_arg = args[0]? || kwargs["old"]?
+    raise TemplateError.new("do_replace() missing 1 required positional argument: 'old'", 0, kind: ErrorKind::Type) unless old_arg
+    new_arg = args[1]? || kwargs["new"]?
+    raise TemplateError.new("do_replace() missing 1 required positional argument: 'new'", 0, kind: ErrorKind::Type) unless new_arg
+    old = stringify(old_arg)
+    new = stringify(new_arg)
+    count = Int64::MAX
+    if count_arg = args[2]? || kwargs["count"]?
+      case raw_count = count_arg.raw
+      when Nil
+        count = Int64::MAX
+      when Bool
+        count = raw_count ? 1i64 : 0i64
+      when Int64
+        count = raw_count < 0 ? Int64::MAX : raw_count
+      when BigIntValue
+        count = raw_count.negative? ? Int64::MAX : (raw_count.value.to_i64? || Int64::MAX)
+      else
+        raise TemplateError.new("'#{KrikriJinja.type_label(count_arg)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
+      end
+    end
     AnyValue.new(replace_limited(s, old, new, count))
   end
   register_filter("truncate") do |v, args, kwargs, _c|
@@ -703,7 +709,7 @@ module KrikriJinja
     by = kwargs["by"]?.try(&.raw.as?(String)) || "key"
     reverse = (kwargs["reverse"]? || AnyValue.new(false)).raw == true
     case_sensitive = (kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
-    entries = raw.map { |k, x| AnyValue.new(TupleValue.new([AnyValue.new(k), x])) }
+    entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
     entries.sort! do |a, b|
       ka = a.raw.as(TupleValue).items[0]
       kb = b.raw.as(TupleValue).items[0]
@@ -1003,7 +1009,7 @@ module KrikriJinja
     when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0)
     when Markup         then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
     when TupleValue     then raw.items
-    when Hash           then raw.keys.map { |k| AnyValue.new(k) }
+    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
     when Undefined
       raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
       [] of AnyValue
@@ -1419,7 +1425,7 @@ module KrikriJinja
               other_raw.each do |pair|
                 items = KrikriJinja.to_iterable(pair)
                 raise TemplateError.new("dictionary update sequence element has length #{items.size}; 2 is required", 0) unless items.size == 2
-                raw[KrikriJinja.dict_key(items[0])] = items[1]
+                raw[KrikriJinja.dict_assign_key(raw, items[0])] = items[1]
               end
             else raise TemplateError.new("#{other_raw.class} object is not iterable", 0)
             end
@@ -1446,9 +1452,10 @@ module KrikriJinja
           raise TemplateError.new("pop expected at least 1 argument, got 0", 0) if args.empty?
           raise TemplateError.new("pop expected at most 2 arguments, got #{args.size}", 0) if args.size > 2
           key = args[0]
-          found = KrikriJinja.dict_lookup(raw, key)
+          found_key = KrikriJinja.dict_lookup_key(raw, key)
+          found = found_key ? raw[found_key]? : nil
           if found
-            raw.delete(KrikriJinja.dict_key(key))
+            raw.delete(found_key.not_nil!)
             found
           elsif (default = args[1]?)
             default

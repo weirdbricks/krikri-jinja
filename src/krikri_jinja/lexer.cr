@@ -82,6 +82,20 @@ module KrikriJinja
     end
   end
 
+  # Raised when template rendering nests past the clean abort limit: a
+  # recursive include/import cycle, mutually recursive macros, or deeply
+  # nested blocks. Real Jinja2's Python recursion guard surfaces as a
+  # RecursionError that ansible words "Recursive loop detected in template:
+  # maximum recursion depth exceeded"; the engine raises this clean error
+  # instead of exhausting the Crystal stack or silently truncating.
+  class TemplateRecursionError < TemplateError
+    MESSAGE = "Recursive loop detected in template: maximum recursion depth exceeded"
+
+    def initialize(line : Int32 = 0)
+      super(MESSAGE, line)
+    end
+  end
+
   # Lexer configuration, matching the documented environment options.
   struct LexerOptions
     property block_start : String

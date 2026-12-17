@@ -70,6 +70,27 @@ Additional compatibility features:
   `urlize`, `int(base=)`, `unique(attribute=)`, `format` with full
   %-conversion support, `Markup`-aware `safe`/`escape` under autoescape
 - Tests: `escaped`, `filter`, `test`, `sameas`
+- Recursion/cycle guard: self and mutual `{% include %}` / `{% import %}`
+  cycles and infinitely recursive macros abort with a clean
+  `TemplateRecursionError` ("Recursive loop detected in template: maximum
+  recursion depth exceeded"), matching ansible/Jinja2 instead of silently
+  truncating or overflowing the stack. Finite recursion keeps working; a
+  missing required macro parameter fails with ansible's "parameter 'x' was
+  not provided".
+- Python-equivalent argument validation for built-in filters and tests:
+  unknown keywords, extra positional arguments, missing required arguments
+  and non-integer counts raise the matching `TypeError` wording (e.g.
+  `sync_do_join() got an unexpected keyword argument 'sep'`) instead of
+  silently ignoring them.
+- Native block rendering: `Engine#render_value` / `render_parsed_value`
+  return the native container/scalar when a template emits exactly one
+  output chunk with no literal text, and `{% set x %}...{% endset %}` stores
+  that chunk natively (ansible's native_concat typing). The string render
+  API still returns text and `Engine#finalize` still receives each
+  pre-stringify output value.
+- Literal dict keys that look numeric are stored distinctly from integer
+  keys, so `{'1': 'x'}[1]` misses instead of matching the string key `"1"`;
+  the plain-string fallback for host JSON-round-trip YAML keys still works.
 - `Engine#render(name)` for loader-based rendering, engine-level
   `autoescape`, `StrictUndefined`, structured expression evaluation, and
   engine-local filter/test/global/function registration

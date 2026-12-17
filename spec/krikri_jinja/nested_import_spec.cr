@@ -4,8 +4,8 @@ require "../../src/krikri_jinja"
 # An imported template is a module whose body executes like any other
 # template body, so its own top-level imports must bind in the module
 # namespace the macros close over. Cases where real Jinja2 3.1.6 was
-# probed directly say so; the cyclic case diverges on purpose because
-# real Jinja2 recurses until RecursionError there.
+# probed directly say so; cyclic imports abort with the recursion error,
+# matching real Jinja2's RecursionError outcome.
 describe "nested template imports" do
   describe "an imported template importing in turn" do
     let(loader) do
@@ -65,15 +65,21 @@ describe "nested template imports" do
       assert_equal(KrikriJinja::ErrorKind::Loader, error.kind)
     end
 
-    it "does not hang on a cyclic import" do
-      # Real Jinja2 recurses to RecursionError here; the empty namespace
-      # bound for the in-progress re-entry (b's view of a) keeps this
-      # terminating instead, while a still sees b's completed exports.
-      assert_equal("AB", engine.render_string("{% import 'cyc_a.j2' as a %}{{ a.hello() }}"))
+    it "aborts a cyclic import with the recursion error" do
+      # Real Jinja2/ansible abort with "Recursive loop detected in
+      # template: maximum recursion depth exceeded"; the old empty-namespace
+      # carve-out silently truncated the cycle instead.
+      error = assert_raises(KrikriJinja::TemplateRecursionError) do
+        engine.render_string("{% import 'cyc_a.j2' as a %}{{ a.hello() }}")
+      end
+      assert_equal(KrikriJinja::TemplateRecursionError::MESSAGE, error.raw_message)
     end
 
-    it "does not hang on a self-import" do
-      assert_equal("S", engine.render_string("{% import 'self.j2' as s %}{{ s.hello() }}"))
+    it "aborts a self-import with the recursion error" do
+      error = assert_raises(KrikriJinja::TemplateRecursionError) do
+        engine.render_string("{% import 'self.j2' as s %}{{ s.hello() }}")
+      end
+      assert_equal(KrikriJinja::TemplateRecursionError::MESSAGE, error.raw_message)
     end
 
     it "still imports the same template again after a completed import" do

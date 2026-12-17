@@ -5,6 +5,7 @@ require "./krikri_jinja/nodes"
 require "./krikri_jinja/parser"
 require "./krikri_jinja/context"
 require "./krikri_jinja/value_helpers"
+require "./krikri_jinja/arg_validation"
 require "./krikri_jinja/debug_dump"
 require "./krikri_jinja/filters"
 require "./krikri_jinja/tests"
@@ -12,7 +13,7 @@ require "./krikri_jinja/evaluator"
 require "./krikri_jinja/globals"
 
 module KrikriJinja
-  VERSION = "1.2.0"
+  VERSION = "1.3.0"
 
   # Prefix marking a string as the decimal text of an integer too wide
   # for Int64 (RSA moduli, EC coordinates, big certificate serial
@@ -334,7 +335,7 @@ module KrikriJinja
     when Array          then JSON::Any.new(raw.map { |item| to_json_any(item) })
     when Hash
       object = {} of String => JSON::Any
-      raw.each { |key, item| object[key] = to_json_any(item) }
+      raw.each { |key, item| object[KrikriJinja.dict_key_wire(key)] = to_json_any(item) }
       JSON::Any.new(object)
     when BigIntValue                       then JSON::Any.new(BIGINT_SENTINEL_PREFIX + raw.value)
     when HostObject                        then raw.to_json_any
