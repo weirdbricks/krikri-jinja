@@ -123,11 +123,13 @@ module KrikriJinja
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
       ctx.push_scope
       begin
-        sub.items.each_with_index do |item, i|
-          sub.index = i
-          KrikriJinja.assign_targets(ctx, @targets, item)
-          ctx["loop"] = sub_value
-          sub_evaluator.render_nodes(@body)
+        KrikriJinja.with_call_depth(ctx) do
+          sub.items.each_with_index do |item, i|
+            sub.index = i
+            KrikriJinja.assign_targets(ctx, @targets, item)
+            ctx["loop"] = sub_value
+            sub_evaluator.render_nodes(@body)
+          end
         end
       ensure
         ctx.pop_scope
@@ -245,6 +247,14 @@ module KrikriJinja
           raise TemplateError.new("macro #{@name} takes no keyword argument '#{remaining_kwargs.first_key}'", 0)
         end
         work["kwargs"] = AnyValue.new(remaining_kwargs)
+        # Ansible validates the macro's required parameters before running
+        # its body and fails the task with "parameter '<name>' was not
+        # provided" (live-verified vs ansible-core 2.21.6; plain Jinja2
+        # leaves the parameter undefined instead).
+        @params.each_with_index do |(pname, default), i|
+          next if i < args.size || kwargs.has_key?(pname) || default
+          raise TemplateError.new("parameter '#{pname}' was not provided", 0)
+        end
         @params.each_with_index do |(pname, default), i|
           if i < args.size && kwargs.has_key?(pname)
             raise TemplateError.new("macro #{@name} takes no keyword argument '#{pname}'", 0)
@@ -263,7 +273,9 @@ module KrikriJinja
         if (caller_val = ctx["__caller__"]?) && !work.has_key?("caller")
           work["caller"] = caller_val
         end
-        rendered = Evaluator.new(work).render_nodes_to_string(@body)
+        rendered = KrikriJinja.with_call_depth(work) do
+          Evaluator.new(work).render_nodes_to_string(@body)
+        end
         work.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
       ensure
         work.pop_scope
@@ -528,6 +540,42 @@ module KrikriJinja
       Evaluator.new(ctx, self).render_template(node)
     end
 
+    # Renders an already-parsed template and returns its NATIVE value when
+    # the render emitted exactly one `{{ }}` output chunk with no literal
+    # text (Ansible's native_concat rule, so `{% set x = [1, 2] %}{{ x }}`
+    # is the list, not its repr string); otherwise returns the rendered text
+    # as a String AnyValue. Finalize runs per output node as usual, so a
+    # host's finalize hook still sees every value.
+    def render_parsed_value(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
+                            resolver : VariableResolver? = nil,
+                            undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
+      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
+      ctx.host_context = host_context
+      ctx.resolver = resolver
+      variables.each { |key, value| ctx[key] = value }
+      Evaluator.new(ctx, self).render_template_value(node)
+    end
+
+    # `render_parsed_value` for a source string: see the native-typing note
+    # there. Useful for hosts that render block-tag templates (e.g.
+    # lookup('template', ...)) and need the container/scalar value rather
+    # than its text rendering.
+    def render_value(source : String, variables : Hash(String, AnyV) = {} of String => AnyV) : AnyValue
+      render_source_value(source, KrikriJinja.context(variables))
+    end
+
+    def render_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
+      render_source_value(source, variables)
+    end
+
+    private def render_source_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
+      ctx = Context.new(@globals, @loader, @autoescape, @undefined, @filters, @tests, @rwlock)
+      ctx.host_context = @host_context
+      ctx.autoescape = @autoescape
+      variables.each { |key, value| ctx[key] = value }
+      Evaluator.new(ctx, self).render_template_value(parsed_template(source))
+    end
+
     def render_string(source : String, variables : Hash(String, AnyValue)) : String
       render_variables(source, variables)
     end
@@ -604,6 +652,10 @@ module KrikriJinja
     # Set while composing a `trans` message, whose substitutions are escaped
     # individually and whose finalize runs once over the whole message.
     @suppress_finalize = false
+    # Optional capture of `{{ }}` output values for native block/set/template
+    # typing; nil during an ordinary text render.
+    @capture_chunks : Array(AnyValue)? = nil
+    @saw_literal_text : Bool = false
 
     def initialize(@ctx, engine : Engine? = nil, buf : ::IO? = nil)
       @engine = engine || Engine.new
@@ -680,6 +732,63 @@ module KrikriJinja
       @out.to_s
     end
 
+    # Renders the template and returns the native value when the runtime
+    # output was exactly one `{{ }}` chunk with no literal text (ansible's
+    # native_concat rule); otherwise returns the rendered string. Finalize is
+    # applied per output node exactly as in render_template.
+    def render_template_value(node : Nodes::TemplateNode) : AnyValue
+      old_chunks = @capture_chunks
+      old_literal = @saw_literal_text
+      chunks = [] of AnyValue
+      @capture_chunks = chunks
+      @saw_literal_text = false
+      begin
+        text = render_template(node)
+        literal = @saw_literal_text
+        if native = native_captured_value(chunks, literal)
+          return native
+        end
+        AnyValue.new(text)
+      ensure
+        @capture_chunks = old_chunks
+        @saw_literal_text = old_literal
+      end
+    end
+
+    private def render_nodes_captured(body : Array(Nodes::Node)) : Tuple(String, Array(AnyValue), Bool)
+      old_chunks = @capture_chunks
+      old_literal = @saw_literal_text
+      chunks = [] of AnyValue
+      @capture_chunks = chunks
+      @saw_literal_text = false
+      buf = IO::Memory.new
+      old_out = @out
+      @out = buf
+      begin
+        render_nodes(body)
+        text = buf.to_s
+        literal = @saw_literal_text
+      ensure
+        @out = old_out
+        @capture_chunks = old_chunks
+        @saw_literal_text = old_literal
+      end
+      {text, chunks, literal}
+    end
+
+    # One output chunk's native value, or nil when the chunk is textual or
+    # shares the render with literal text (then the result is a plain str).
+    private def native_captured_value(chunks : Array(AnyValue), saw_literal : Bool) : AnyValue?
+      return if saw_literal || chunks.size != 1
+      value = chunks[0]
+      case value.raw
+      when Array, Hash, TupleValue, Int64, Float64, Bool, Nil, BigIntValue
+        value
+      else
+        nil
+      end
+    end
+
     private def collect_blocks(body : Array(Nodes::Node), seen : Set(String)? = nil)
       names = seen || Set(String).new
       body.each do |n|
@@ -719,6 +828,7 @@ module KrikriJinja
     def render_node(node : Nodes::Node)
       case node
       when Nodes::TextNode
+        @saw_literal_text = true unless node.text.empty?
         @out << node.text
       when Nodes::OutputNode
         render_output(node)
@@ -822,6 +932,9 @@ module KrikriJinja
           value = finalize.call(value)
         end
       end
+      if chunks = @capture_chunks
+        chunks << value
+      end
       s = if value.raw.is_a?(Markup)
             value.raw.as(Markup).value
           else
@@ -844,7 +957,7 @@ module KrikriJinja
         if @engine.dict_pair_unpacking && pair_targets?(node.targets)
           raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
         else
-          raw.keys.map { |k| AnyValue.new(k) }
+          raw.keys.map { |k| KrikriJinja.decode_key(k) }
         end
       when TupleValue then raw.items
       when Undefined
@@ -946,14 +1059,21 @@ module KrikriJinja
 
     private def render_set(node : Nodes::SetNode)
       if body = node.body
-        rendered = render_nodes_to_string(body)
+        rendered, chunks, saw_literal = render_nodes_captured(body)
         if fname = node.filter_name
           f = @ctx.filter(fname) ||
               raise TemplateError.new("unknown filter #{fname.inspect}", node.line)
           args, kwargs = eval_call_arguments(node.filter_args, node.filter_kwargs)
           rendered = stringify(f.call(AnyValue.new(Markup.new(rendered)), args, kwargs, @ctx))
+          @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
+        elsif native = native_captured_value(chunks, saw_literal)
+          # ansible's native typing: a set block whose body is a single
+          # output chunk (`{% set x %}{{ [1, 2] }}{% endset %}`) stores that
+          # chunk's value, not its string rendering.
+          @ctx[node.targets.first] = native
+        else
+          @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
         end
-        @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
         return
       end
       value = eval(node.expr)
@@ -970,7 +1090,8 @@ module KrikriJinja
           obj = eval(target.obj)
           key = eval(target.key)
           if obj.raw.is_a?(Hash)
-            obj.raw.as(Hash)[stringify(key)] = value
+            hash = obj.raw.as(Hash)
+            hash[KrikriJinja.dict_assign_key(hash, key)] = value
           elsif obj.raw.is_a?(Array) && key.raw.is_a?(Int64)
             obj.raw.as(Array)[key.raw.as(Int64)] = value
           else
@@ -1130,7 +1251,9 @@ module KrikriJinja
         @ctx.blocks = {} of String => Array(Nodes::BlockNode)
         begin
           sub_eval = Evaluator.new(@ctx, @engine)
-          sub_eval.render_template(sub_node)
+          KrikriJinja.with_call_depth(@ctx, node.line) do
+            sub_eval.render_template(sub_node)
+          end
           @out << sub_eval.output.to_s
         ensure
           @ctx.hide_loop_var = old_noloop
@@ -1141,17 +1264,20 @@ module KrikriJinja
       else
         sub_ctx = Context.new(@ctx.globals, @ctx.loader, @ctx.autoescape, @ctx.undefined, @ctx.filters, @ctx.tests, @ctx.rwlock)
         sub_ctx.host_context = @ctx.host_context
+        sub_ctx.call_depth = @ctx.call_depth
         sub_eval = Evaluator.new(sub_ctx, @engine)
-        sub_eval.render_template(sub_node)
+        KrikriJinja.with_call_depth(@ctx, node.line) do
+          sub_eval.render_template(sub_node)
+        end
         @out << sub_eval.output.to_s
       end
     end
 
     # Templates whose exports are still being collected further up the
     # import chain. Real Jinja2 executes an imported template's body on
-    # every import, so a cyclic import recurses until Python's own limit
-    # stops it; here the re-entry binds an empty namespace instead, since
-    # an import cycle has no finished module to hand back yet.
+    # every import, so a cyclic import recurses until its recursion guard
+    # stops it; we raise the same clean recursion error instead of binding
+    # an empty namespace or exhausting the stack.
     property imports_in_progress : Set(String) = Set(String).new
 
     private def render_import(node : Nodes::ImportNode)
@@ -1172,11 +1298,11 @@ module KrikriJinja
       source = context_ctx.loader.try(&.get_source(name)) || target_ctx.loader.try(&.get_source(name))
       raise TemplateError.new("template #{name.inspect} not found", node.line, kind: ErrorKind::Loader, template_name: name) unless source
       if imports_in_progress.includes?(name)
-        bind_empty_import(node, target_ctx)
-        return
+        raise TemplateRecursionError.new(node.line)
       end
       sub_ctx = Context.new(context_ctx.globals, context_ctx.loader, context_ctx.autoescape, context_ctx.undefined, context_ctx.filters, context_ctx.tests, context_ctx.rwlock)
       sub_ctx.host_context = context_ctx.host_context
+      sub_ctx.call_depth = context_ctx.call_depth
       if node.context
         sub_ctx.resolver = context_ctx.resolver
         # {% import ... with context %}: the imported module resolves names
@@ -1191,7 +1317,9 @@ module KrikriJinja
       sub_node = @engine.parsed_template(source)
       imports_in_progress << name
       begin
-        collect_module_exports(sub_node.body, sub_ctx)
+        KrikriJinja.with_call_depth(context_ctx, node.line) do
+          collect_module_exports(sub_node.body, sub_ctx)
+        end
       ensure
         imports_in_progress.delete(name)
       end
@@ -1200,17 +1328,6 @@ module KrikriJinja
         node.names.each { |(src, alias_name)| target_ctx[alias_name] = mod[src]? || AnyValue.new(nil) }
       else
         node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new(mod) }
-      end
-    end
-
-    # A cyclic import has no completed module to expose yet, so the alias
-    # binds an empty namespace (or nil for a from-import) rather than
-    # recursing into the import that is still being collected.
-    private def bind_empty_import(node : Nodes::ImportNode, target_ctx : Context)
-      if node.from_import
-        node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new(nil) }
-      else
-        node.names.each { |(_src, alias_name)| target_ctx[alias_name] = AnyValue.new({} of String => AnyValue) }
       end
     end
 
@@ -1256,7 +1373,7 @@ module KrikriJinja
         h = {} of String => AnyValue
         expr.keys.each_with_index do |k, i|
           key_v = eval(k)
-          enc = KrikriJinja.dict_key(key_v)
+          enc = KrikriJinja.dict_key_literal(key_v)
           alt = KrikriJinja.dict_key_alt(key_v)
           # python: 1 and True are the same dict key; first key form wins
           if alt && h.has_key?(alt)
@@ -1702,6 +1819,7 @@ module KrikriJinja
       f = @ctx.filter(expr.name) ||
           raise TemplateError.new("unknown filter #{expr.name.inspect}", expr.line)
       args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
+      ArgValidation.validate_filter(expr.name, args, kwargs)
       result = f.call(value, args, kwargs, @ctx)
       # ansible-core 2.19 consumes the iterator/generator result of every
       # filter call at the call boundary (_wrap_plugin_output in
@@ -1747,6 +1865,7 @@ module KrikriJinja
         v.raw.is_a?(TupleValue) ? v.raw.as(TupleValue).items : [v]
       end
       kwargs = eval_kwargs(expr.kwargs)
+      ArgValidation.validate_test(expr.name, args, kwargs)
       result = t.call(value, args, kwargs, @ctx)
       expr.negated ? !result : result
     end
@@ -1801,8 +1920,7 @@ module KrikriJinja
                  # Shared lookup so the JSON-round-trip plain-string
                  # fallback (value_helpers.cr) stays in sync with the
                  # type-preserving encodings here.
-                 found = KrikriJinja.dict_lookup(raw, key)
-                 found || @ctx.missing_attribute(obj, key.raw.as?(String) || stringify(key))
+                 KrikriJinja.dict_lookup(raw, key) || dict_subscript_miss(obj, raw, key)
                when Array
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  return @ctx.undefined_any unless k.is_a?(Int64)
@@ -1867,6 +1985,28 @@ module KrikriJinja
                  get_attr(obj, key.raw.as?(String) || stringify(key)) || @ctx.undefined_any
                end
       result || @ctx.undefined_any
+    end
+
+    # The miss for a dict subscript that found no entry. A string key
+    # keeps Jinja's lenient missing attribute wording; an integer/numeric
+    # key that collides with a string key "1" held by the dict (a literal
+    # numeric-looking key is stored under the s: marker, a JSON-round-trip
+    # one under its plain form) is a strict attribute-style failure like
+    # real Jinja2/ansible ("object of type 'dict' has no attribute 1").
+    private def dict_subscript_miss(obj : AnyValue, raw : Hash(String, AnyValue), key : AnyValue) : AnyValue
+      unless key.raw.is_a?(String) || key.raw.is_a?(Markup)
+        string_key = KrikriJinja.dict_key_string_alt(key)
+        plain_key = KrikriJinja.dict_key_plain(key)
+        marker_key = plain_key ? "#{KrikriJinja::KEY_MARKER}s:#{plain_key}" : nil
+        if (string_key && raw.has_key?(string_key)) ||
+           (plain_key && raw.has_key?(plain_key)) ||
+           (marker_key && raw.has_key?(marker_key))
+          missing = StrictUndefined.new(nil, chainable: true)
+          missing.hint = "'#{KrikriJinja.type_label(obj)} object' has no attribute #{KrikriJinja.stringify(key)}"
+          return AnyValue.new(missing)
+        end
+      end
+      @ctx.missing_attribute(obj, key.raw.as?(String) || stringify(key))
     end
 
     private def eval_slice(expr : Nodes::SliceNode) : AnyValue

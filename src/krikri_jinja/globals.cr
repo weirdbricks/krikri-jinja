@@ -128,14 +128,14 @@ module KrikriJinja
         raw.each do |pair|
           ppair = pair.raw.as?(Array) || pair.raw.as?(TupleValue).try(&.items)
           if ppair && ppair.size == 2
-            h[KrikriJinja.stringify(ppair[0])] = ppair[1]
+            h[KrikriJinja.dict_key_literal(ppair[0])] = ppair[1]
           end
         end
       when TupleValue
         raw.items.each do |pair|
           ppair = pair.raw.as?(Array) || pair.raw.as?(TupleValue).try(&.items)
           if ppair && ppair.size == 2
-            h[KrikriJinja.stringify(ppair[0])] = ppair[1]
+            h[KrikriJinja.dict_key_literal(ppair[0])] = ppair[1]
           end
         end
       end

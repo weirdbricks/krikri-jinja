@@ -1,6 +1,33 @@
 require "sync/rw_lock"
 
 module KrikriJinja
+  # Shared per-render nesting counter: include/import sub-contexts and macro
+  # closures all point at the same state so a cycle across templates or
+  # macros trips the guard instead of overflowing the stack.
+  class CallDepth
+    property depth : Int32 = 0
+  end
+
+  # Maximum nested template calls before a recursive cycle aborts. Real
+  # ansible/Jinja2's Python recursion limit allows ~50 levels of recursive
+  # macro comfortably (RC-007) while cycles trip long before a Crystal stack
+  # overflow.
+  MAX_TEMPLATE_NESTING = 100
+
+  def self.with_call_depth(ctx : Context, line : Int32 = 0, & : -> T) : T forall T
+    state = ctx.call_depth
+    state.depth += 1
+    if state.depth > MAX_TEMPLATE_NESTING
+      state.depth -= 1
+      raise TemplateRecursionError.new(line)
+    end
+    begin
+      yield
+    ensure
+      state.depth -= 1
+    end
+  end
+
   class Context
     getter scopes : Array(Hash(String, AnyValue))
     getter globals : Hash(String, AnyValue)
@@ -29,6 +56,7 @@ module KrikriJinja
     # register_*, so reads here must take the same lock the engine's writes
     # take, not a private one.
     getter rwlock : Sync::RWLock
+    property call_depth : CallDepth
 
     def initialize(@globals : Hash(String, AnyValue) = {} of String => AnyValue,
                    @loader : Loader? = nil,
@@ -38,6 +66,7 @@ module KrikriJinja
                    @tests : Hash(String, TestFn) = BUILTIN_TESTS.dup,
                    rwlock : Sync::RWLock? = nil)
       @rwlock = rwlock || Sync::RWLock.new
+      @call_depth = CallDepth.new
       @scopes = [{} of String => AnyValue]
       @blocks = {} of String => Array(Nodes::BlockNode)
       @scope_is_local = [false]

@@ -151,6 +151,32 @@ module KrikriJinja
     end
   end
 
+  # A dict LITERAL's string key that looks numeric must not be stored as the
+  # plain string "1": the JSON-round-trip plain-string fallback below would
+  # then let an integer subscript `d[1]` silently hit it, while Python keeps
+  # the string key "1" and int key 1 distinct. Literal keys use the s:
+  # encoding (already used for Markup keys) so they stay separate from host
+  # JSON keys, which arrive as ordinary strings.
+  def self.numeric_string_key?(s : String) : Bool
+    s.matches?(/\A-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\z/)
+  end
+
+  def self.dict_key_literal(v : AnyValue) : String
+    if (str = v.raw.as?(String)) && numeric_string_key?(str)
+      "#{KEY_MARKER}s:#{str}"
+    else
+      dict_key(v)
+    end
+  end
+
+  # The encoded form a dict literal stored for a numeric-looking string key,
+  # tried when this key is itself a string.
+  def self.dict_key_string_alt(v : AnyValue) : String?
+    if (str = v.raw.as?(String)) && numeric_string_key?(str)
+      "#{KEY_MARKER}s:#{str}"
+    end
+  end
+
   # Alternate encoding for python's 1 == True key equivalence, or nil.
   def self.dict_key_alt(v : AnyValue) : String?
     case k = v.raw
@@ -202,25 +228,47 @@ module KrikriJinja
     end
   end
 
+  # The stored key one lookup resolves to, in precedence order: the
+  # type-preserving encoding, the literal-string encoding, the True/1
+  # equivalence alternate, then the host-JSON plain string fallbacks.
+  def self.dict_lookup_key(raw : Hash(String, AnyValue), key : AnyValue) : String?
+    candidates = [dict_key(key)]
+    if alternate = dict_key_alt(key)
+      candidates << alternate
+    end
+    if string_alt = dict_key_string_alt(key)
+      candidates << string_alt
+    end
+    if plain = dict_key_plain(key)
+      candidates << plain
+    end
+    if integral = dict_key_plain_integral(key)
+      candidates << integral
+    end
+    candidates.find { |candidate| raw.has_key?(candidate) }
+  end
+
   # One dict lookup for every call site: the type-preserving encoding,
   # then the True/1 equivalence alternate, then the plain string form,
   # then the integral-truncation form.
   def self.dict_lookup(raw : Hash(String, AnyValue), key : AnyValue) : AnyValue?
-    encoded = dict_key(key)
-    found = raw[encoded]?
-    unless found
-      alternate = dict_key_alt(key)
-      found = raw[alternate]? if alternate
+    if stored = dict_lookup_key(raw, key)
+      raw[stored]?
     end
-    unless found
-      plain = dict_key_plain(key)
-      found = raw[plain]? if plain
-    end
-    unless found
-      integral = dict_key_plain_integral(key)
-      found = raw[integral]? if integral
-    end
-    found
+  end
+
+  # The key to store when assigning into a hash: overwrite the existing
+  # stored form when the key is already present, otherwise use the literal
+  # encoding (so `d['1'] = x` on a fresh dict stays distinct from d[1]).
+  def self.dict_assign_key(raw : Hash(String, AnyValue), key : AnyValue) : String
+    dict_lookup_key(raw, key) || dict_key_literal(key)
+  end
+
+  # Keys crossing into JSON::Any: the literal-string marker is an internal
+  # storage detail and must not leak into the wire object.
+  def self.dict_key_wire(k : String) : String
+    prefix = "#{KEY_MARKER}s:"
+    k.starts_with?(prefix) ? k[prefix.size..] : k
   end
 
   def self.decode_key(k : String) : AnyValue
@@ -555,7 +603,14 @@ module KrikriJinja
     when TupleValue
       c.items.any? { |x| values_equal(x, item) }
     when Hash
-      c.has_key?(dict_key(item))
+      return true if c.has_key?(dict_key(item))
+      if alternate = dict_key_alt(item)
+        return true if c.has_key?(alternate)
+      end
+      if string_alt = dict_key_string_alt(item)
+        return true if c.has_key?(string_alt)
+      end
+      false
     when Undefined
       raise TemplateError.new(KrikriJinja.undefined_message(c), 0, kind: ErrorKind::Undefined) if c.strict?
       false
