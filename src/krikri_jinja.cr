@@ -13,7 +13,7 @@ require "./krikri_jinja/evaluator"
 require "./krikri_jinja/globals"
 
 module KrikriJinja
-  VERSION = "1.3.0"
+  VERSION = "1.3.1"
 
   # Prefix marking a string as the decimal text of an integer too wide
   # for Int64 (RSA moduli, EC coordinates, big certificate serial

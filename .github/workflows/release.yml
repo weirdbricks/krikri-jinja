@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out full history for release notes
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          previous_tag="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+          notes="$(mktemp)"
+          if [ -n "${previous_tag}" ]; then
+            {
+              echo "## Changes since ${previous_tag}"
+              echo
+              git log --no-merges --pretty=format:'- %s (%h)' "${previous_tag}..${tag}"
+              echo
+              echo
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${previous_tag}...${tag}"
+            } > "${notes}"
+          else
+            git log --no-merges --pretty=format:'- %s (%h)' "${tag}" > "${notes}"
+            echo >> "${notes}"
+          fi
+          gh release create "${tag}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${tag#v}" \
+            --notes-file "${notes}" \
+            --verify-tag

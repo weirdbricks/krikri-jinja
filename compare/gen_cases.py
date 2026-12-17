@@ -1918,6 +1918,13 @@ add("include missing no ignore", "{% include 'nope.html' %}")
 add("import missing error", "{% import 'nope.html' as m %}")
 add("div by zero error", "{{ 1 / 0 }}")
 add("mod by zero error", "{{ 1 % 0 }}")
+add("float literal div zero", "{{ 1.0 / 0 }}")
+add("float floor div zero", "{{ 1.0 // 0 }}")
+add("float literal mod zero", "{{ 1.0 % 0 }}")
+add("filter subscript syntax error", "{{ foo | default({})['bar'] | default('d') }}")
+add("filter attribute syntax error", "{{ foo | default({}).bar }}")
+add("test subscript syntax error", "{{ 1 is eq(1)['a'] }}")
+add("parenthesized filter subscript", "{{ (foo | default({}))['bar'] | default('d') }}")
 
 # --- misc: round 7 ------------------------------------------------------------------------------
 add("self reference in set", "{% set x = 1 %}{% set x = x + 1 %}{{ x }}")
