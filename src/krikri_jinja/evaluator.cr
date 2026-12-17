@@ -1672,11 +1672,20 @@ module KrikriJinja
       v.as?(Float64) || as_int(v).try(&.to_f64) || v.as?(BigIntValue).try(&.to_f64)
     end
 
+    # CPython's ZeroDivisionError wording depends on the operand types:
+    # int true division says "division by zero", a float operand says
+    # "float division by zero"; `//` keeps "integer division or modulo by
+    # zero" for ints and uses "float floor division by zero" with a float;
+    # `%` uses "integer modulo by zero" for ints and "float modulo by zero"
+    # with a float. Big-int values count as ints.
     private def divide(a : AnyV, b : AnyV) : AnyV
       x = numish(a)
       y = numish(b)
       raise TemplateError.new("unsupported operand for /", 0) unless x && y
-      raise TemplateError.new("division by zero", 0) if y == 0.0
+      if y == 0.0
+        float_operand = a.is_a?(Float64) || b.is_a?(Float64)
+        raise TemplateError.new(float_operand ? "float division by zero" : "division by zero", 0)
+      end
       x / y
     end
 
@@ -1691,7 +1700,7 @@ module KrikriJinja
       else
         x = numish(a) || raise TemplateError.new("unsupported operand", 0)
         y = numish(b) || raise TemplateError.new("unsupported operand", 0)
-        raise TemplateError.new("division by zero", 0) if y == 0.0
+        raise TemplateError.new("float floor division by zero", 0) if y == 0.0
         r = PyLibM.fmod(x, y)
         q = ((x - r) / y).floor
         q -= 1.0 if r != 0.0 && (r < 0.0) != (y < 0.0)
@@ -1702,18 +1711,18 @@ module KrikriJinja
 
     private def modulo(a : AnyV, b : AnyV) : AnyV
       if (x = as_int(a)) && (y = as_int(b))
-        raise TemplateError.new("integer division or modulo by zero", 0) if y == 0
+        raise TemplateError.new("integer modulo by zero", 0) if y == 0
         r = x % y
         r = r + y.abs if r != 0 && (r < 0) != (y < 0)
         r
       elsif (s1 = big_dec_str(a)) && (s2 = big_dec_str(b))
-        raise TemplateError.new("integer division or modulo by zero", 0) if s2 == "0" || s2 == "-0"
+        raise TemplateError.new("integer modulo by zero", 0) if s2 == "0" || s2 == "-0"
         _, r = KrikriJinja.big_divmod(s1, s2)
         KrikriJinja.norm_decimal(r)
       else
         x = numish(a) || raise TemplateError.new("unsupported operand", 0)
         y = numish(b) || raise TemplateError.new("unsupported operand", 0)
-        raise TemplateError.new("division by zero", 0) if y == 0.0
+        raise TemplateError.new("float modulo by zero", 0) if y == 0.0
         r = PyLibM.fmod(x, y)
         r = r + y if r != 0 && (r < 0) != (y < 0)
         r = 0.0 if r == 0

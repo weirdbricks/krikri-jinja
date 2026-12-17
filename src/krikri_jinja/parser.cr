@@ -923,9 +923,20 @@ module KrikriJinja
     end
 
     private def parse_postfix_from(expr : ExprNode, line : Int32, allow_filter = true, allow_test = true) : ExprNode
+      # Jinja2 parses filters and `is` tests in a layer above postfix
+      # attribute/subscript access. Once a bare expression has been filtered
+      # or tested, a following `[...]` or `.attr` is a syntax error ("expected
+      # token 'end of print statement', got '['"), while a trailing call
+      # `(...)` and further filters/tests are still accepted. Parenthesizing
+      # the filtered value `(a | f)['b']` starts a fresh primary, so its
+      # postfix access is valid again.
+      filtered_reason : String? = nil
       loop do
         tok = current
         if tok.type == TokenType::Op && tok.value == "."
+          if filtered_reason
+            raise TemplateError.new("unexpected token #{tok.value.inspect} after #{filtered_reason}", tok.line)
+          end
           advance
           attr = current
           case attr.type
@@ -943,6 +954,9 @@ module KrikriJinja
             raise TemplateError.new("expected name or number after '.'", attr.line)
           end
         elsif tok.type == TokenType::Op && tok.value == "["
+          if filtered_reason
+            raise TemplateError.new("unexpected token #{tok.value.inspect} after #{filtered_reason}", tok.line)
+          end
           advance
           start, stop, step, is_slice = parse_slice_parts
           if is_slice
@@ -956,6 +970,7 @@ module KrikriJinja
         elsif tok.type == TokenType::Ident && tok.value == "is" && allow_test
           advance
           expr = parse_test(expr)
+          filtered_reason = "test expression"
         elsif tok.type == TokenType::Op && tok.value == "|" && allow_filter
           advance
           name_tok = current
@@ -978,6 +993,7 @@ module KrikriJinja
             args, kwargs = parse_call_args_until_close
           end
           expr = Nodes::FilterNode.new(fname, args, kwargs, expr, line)
+          filtered_reason = "filter expression"
         else
           break
         end

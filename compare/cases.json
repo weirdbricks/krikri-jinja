@@ -8805,6 +8805,41 @@
   "data": {}
  },
  {
+  "name": "float literal div zero",
+  "template": "{{ 1.0 / 0 }}",
+  "data": {}
+ },
+ {
+  "name": "float floor div zero",
+  "template": "{{ 1.0 // 0 }}",
+  "data": {}
+ },
+ {
+  "name": "float literal mod zero",
+  "template": "{{ 1.0 % 0 }}",
+  "data": {}
+ },
+ {
+  "name": "filter subscript syntax error",
+  "template": "{{ foo | default({})['bar'] | default('d') }}",
+  "data": {}
+ },
+ {
+  "name": "filter attribute syntax error",
+  "template": "{{ foo | default({}).bar }}",
+  "data": {}
+ },
+ {
+  "name": "test subscript syntax error",
+  "template": "{{ 1 is eq(1)['a'] }}",
+  "data": {}
+ },
+ {
+  "name": "parenthesized filter subscript",
+  "template": "{{ (foo | default({}))['bar'] | default('d') }}",
+  "data": {}
+ },
+ {
   "name": "self reference in set",
   "template": "{% set x = 1 %}{% set x = x + 1 %}{{ x }}",
   "data": {}
