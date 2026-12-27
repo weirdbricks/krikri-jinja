@@ -2950,6 +2950,131 @@ for i, template in enumerate(['{{ a, b }}', '{{ a, }}', "{{ 1, 'x', [1] }}", '{{
     add(f"parser parity {i}", template,
         {"a": 1, "b": "q", "c": [7, 8], "d": 4, "noexec": "n", "item": {"opts": "o"}})
 
+
+# --- built-in filter/test/global parity sweep ------------------------------
+# Representative cases from the systematic builtins comparison (every filter,
+# test and global against real Jinja2 3.1.6).
+
+# range values are Python range objects, not lists
+add("range repr", "{{ range(3) }}|{{ range(1, 5, 2) }}|{{ range(0) }}|{{ range(5, 0, -1) }}")
+add("range ops", "{{ range(3) | length }}|{{ range(3)[0] }}|{{ range(3)[-1] }}|{{ range(3) is sequence }}|{{ range(3) | upper }}")
+add("range tojson error", "{{ range(3) | tojson }}")
+add("range urlencode error", "{{ range(3) | urlencode }}")
+add("range truncate", "{{ range(3) | truncate }}")
+add("range kw error", "{{ range(stop=3) | list }}")
+
+# pprint formats python repr with sorted mapping keys
+add("pprint strings", "{{ '' | pprint }}|{{ 'a\\nb' | pprint }}|{{ missing | pprint }}")
+add("pprint containers", "{{ {'b': 1, 'a': 2} | pprint }}|{{ [{'name': 'a', 'age': 30}] | pprint }}")
+add("pprint range tuple", "{{ range(3) | pprint }}|{{ (1,) | pprint }}|{{ {'a': 1.5, 'b': [1, 2]} | pprint }}")
+
+# tojson: Markup return, indent positional/keyword, key sorting
+add("tojson indent positional", "{{ [1, 2] | tojson(2) }}")
+add("tojson indent string", "{{ [1, 2] | tojson('x') }}")
+add("tojson indent false", "{{ [1, 2] | tojson(false) }}")
+add("tojson sorted keys", "{{ {'b': 2, 'a': 1} | tojson }}|{{ {none: 'z'} | tojson }}")
+add("tojson mixed keys error", "{{ {'a': 1, none: 'z'} | tojson }}")
+add("tojson escaped markup", "{{ {'a': '<b>'} | tojson }}", autoescape=True)
+
+# urlize: positional options, rel ordering, domains, markup input, autoescape
+add("urlize positional options", "{{ 'visit http://example.com/a?b=c and www.example.com, mail a@b.com now' | urlize(10, true, '_blank', 'nofollow') }}")
+add("urlize rel ordering", "{{ 'http://x.com' | urlize(rel='nofollow') }}|{{ 'http://x.com' | urlize(rel='x') }}")
+add("urlize bare domain", "{{ 'example.com' | urlize }}|{{ 'HTTP://X.COM' | urlize }}")
+add("urlize mailto no target", "{{ 'a@b.com' | urlize(target='_blank') }}")
+add("urlize markup input", "{{ '<b> http://x.com hi</b>' | safe | urlize }}")
+add("urlize markup escape", "{{ '<b>hi</b>' | safe | urlize | escape }}")
+add("urlize escaped flag", "{{ '<b>' | urlize is escaped }}|{{ '<b>' | safe | urlize is escaped }}", autoescape=True)
+add("urlize extra schemes", "{{ 'ftp://files.com' | urlize(extra_schemes=['ftp://']) }}|{{ 'ftp://files.com' | urlize }}")
+add("urlize invalid scheme", "{{ 'ftp://files.com' | urlize(extra_schemes=['bad']) }}")
+
+# xmlattr: valid attributes, autospace, skipping none/undefined, escaping
+add("xmlattr basic", "{{ {'a': 1, 'b': 2} | xmlattr }}")
+add("xmlattr autospace", "{{ {'a': 1, 'b': 2} | xmlattr(false) }}|{{ {} | xmlattr }}")
+add("xmlattr skip values", "{{ {'a': none, 'b': 1, 'c': missing} | xmlattr }}")
+add("xmlattr escaping", "{{ {'a': '<b>', 'b': 'x\"y'} | xmlattr }}")
+add("xmlattr escaped markup", "{{ {'a': '<b>'} | xmlattr }}", autoescape=True)
+add("xmlattr bad key", "{{ {'a b': 1} | xmlattr }}")
+add("xmlattr int key", "{{ {1: 'x'} | xmlattr }}")
+
+# wordwrap: whitespace chunks, hyphenation, positional arguments, type errors
+add("wordwrap spaces", "{{ '  a   b  ' | wordwrap }}|{{ '  a   b  ' | wordwrap(2) }}|{{ ' -12 ' | wordwrap(2) }}")
+add("wordwrap hyphen", "{{ 'well-known super-long-hyphenated-word' | wordwrap(10) }}")
+add("wordwrap hyphen off", "{{ 'well-known super-long-hyphenated-word' | wordwrap(10, break_on_hyphens=false) }}")
+add("wordwrap break off hyphen", "{{ 'well-known super-long-hyphenated-word' | wordwrap(10, break_long_words=false) }}")
+add("wordwrap wrapstring positional", "{{ 'hello world' | wordwrap(5, true, '<br>') }}")
+add("wordwrap nonstring error", "{{ 42 | wordwrap(5) }}")
+add("wordwrap empty bad width", "{{ '' | wordwrap('x') }}")
+add("wordwrap bad width error", "{{ 'hello' | wordwrap('x') }}")
+
+# positional/keyword argument binding
+add("sort positional args", "{{ ['B', 'a'] | sort(true) | join(',') }}|{{ ['B', 'a'] | sort(false, true) | join(',') }}")
+add("sort positional attr", "{{ [{'x': 'B'}, {'x': 'a'}] | sort(false, false, 'x') | map(attribute='x') | join(',') }}")
+add("sort missing attr", "{{ [3, 1, 2] | sort(attribute='missing') | join(',') }}")
+add("unique positional args", "{{ ['A', 'a', 'B'] | unique(true) | list }}|{{ [{'x': 'A'}, {'x': 'a'}] | unique(false, 'x') | map(attribute='x') | list }}")
+add("min max positional", "{{ ['B', 'a'] | min(true) }}|{{ ['B', 'a'] | max(false) }}|{{ [3, 1, 2] | min(attribute='missing') }}")
+add("sum positional attr", "{{ [{'a': 1}, {'a': 2}] | sum('a', 10) }}")
+add("groupby positional args", "{{ [{'k': 'B'}, {'k': 'a'}, {'k': 'b'}] | groupby('k') | map('first') | list }}")
+add("groupby case sensitive", "{{ [{'k': 'B'}, {'k': 'a'}] | groupby('k', none, true) | map('first') | list }}")
+add("batch keyword args", "{{ [1, 2, 3, 4, 5] | batch(linecount=2, fill_with=0) | list }}")
+add("slice keyword args", "{{ [1, 2, 3, 4, 5] | slice(slices=2, fill_with='-') | list }}")
+add("attr keyword name", "{{ {'a': 1} | attr(name='a') }}|{{ [1, 2, 3] | attr('first') }}")
+add("attr undefined error", "{{ missing | attr('a') }}")
+add("dictsort positional args", "{{ {'b': 1, 'a': 2} | dictsort(false, 'value') }}|{{ {'b': 1, 'a': 2} | dictsort(false, 'key', true) }}")
+add("dictsort mixed keys error", "{{ {1: 'x', none: 'z'} | dictsort }}")
+add("indent string width", "{{ 'a\\nb' | indent('> ') }}|{{ 'a\\nb' | indent(width='> ', first=true) }}")
+add("round methods", "{{ 42 | round(1, 'ceil') }}|{{ 42 | round(0, method='floor') }}|{{ -7 | round(1, 'ceil') }}")
+add("round bad method error", "{{ 42 | round(1, 'bogus') }}")
+add("float default verbatim", "{{ 'x' | float('d') }}|{{ none | float(default=none) }}")
+add("indent negative", "{{ 'a\\nb' | indent(-1) }}")
+
+# select/map family and items on falsy/non-mapping values
+add("select falsy input", "{{ none | select('odd') | list }}|{{ 0 | map('string') | list }}|{{ false | reject('odd') | list }}")
+add("items undefined and error", "{{ missing | items | list }}|{{ none | items | list }}")
+add("items decoded keys", "{{ {1: 'x', 2: 'y'} | items | list }}")
+add("unique unhashable error", "{{ [{'a': 1}] | unique | list }}")
+add("unique tuple keys", "{{ [(1, 2), (1, 2), (2, 1)] | unique | list }}")
+
+# urlencode key decoding and pair iteration
+add("urlencode nonstring keys", "{{ {1: 'x', none: 'z'} | urlencode }}")
+add("urlencode dict pairs", "{{ [{'a': 1, 'b': 2}] | urlencode }}|{{ [('a', 1), ('b', 2)] | urlencode }}")
+add("urlencode tuple error", "{{ ('a', 'b') | urlencode }}")
+
+# globals: dict/namespace validation, namespace repr, cycler/joiner args
+add("dict invalid args", "{{ dict(1) }}|{{ dict('ab') }}|{{ dict({'a': 1}, {'b': 2}) }}|{{ dict(missing) }}")
+add("dict pair args", "{{ dict([('a', 1)], b=2) }}")
+add("namespace repr", "{{ namespace() }}|{{ namespace(a=1, b=2) }}|{{ namespace({'a': 1}, b=2) }}")
+add("namespace invalid args", "{{ namespace(1) }}|{{ namespace('x') }}|{{ namespace(none) }}|{{ namespace(missing) }}")
+add("cycler validation", "{{ cycler() }}|{{ cycler('a').next(1) }}")
+add("joiner sep keyword", "{% set j = joiner(sep='-') %}{{ j() }}{{ j() }}{{ j() }}")
+add("joiner validation", "{{ joiner('a', 'b') }}|{{ joiner(bogus=1) }}")
+
+# tests: lower/upper, in, filter/test hashability, keyword arguments
+add("test lower upper", "{{ '' is lower }}|{{ '123' is lower }}|{{ 'a1' is lower }}|{{ [1, 2, 3] is lower }}|{{ '' is upper }}")
+add("test in keyword", "{{ 42 is in(seq=[42]) }}|{{ 'a' is in(seq='abc') }}")
+add("test in string type error", "{{ 42 is in('abc') }}")
+add("test filter unhashable error", "{{ [] is filter }}|{{ {} is test }}")
+add("test keywords", "{{ 4 is divisibleby(num=2) }}|{{ none is sameas(other=none) }}")
+add("test string markup", "{{ 'x' | safe is string }}")
+add("test range sequence", "{{ range(3) is sequence }}|{{ range(3) is iterable }}")
+
+# Markup preservation across string filters
+add("markup string filter", "{{ '<b>' | safe | string }}|{{ '<b>' | escape | string | upper }}", autoescape=True)
+add("markup capitalize center", "{{ '<b>Hi</b>' | safe | capitalize }}|{{ '<b>Hi</b>' | safe | center }}", autoescape=True)
+add("markup indent format", "{{ '<b>Hi</b>' | safe | indent }}|{{ '<b>Hi</b>' | safe | format }}", autoescape=True)
+add("markup reverse last list", "{{ '<b>Hi</b>' | safe | reverse }}|{{ '<b>Hi</b>' | safe | last }}|{{ '<b>Hi</b>' | safe | list }}", autoescape=True)
+
+# filesizeformat numeric strings
+add("filesizeformat numeric strings", "{{ '42' | filesizeformat }}|{{ ' -12 ' | filesizeformat }}|{{ '1024' | filesizeformat(true) }}")
+
+# autoescape literal constants
+add("autoescape literal const", "{{ '<b>' }}", autoescape=True)
+
+# print tag
+add("print tag basics", "{% print 1, 2 %}|{% print 'a' %}|{% print %}|{% print (1, 2), 'x' %}")
+add("print tag env", "{% print '<b>' %}|{% print missing %}", autoescape=True)
+add("print tag strict undefined", "{% print missing %}", undefined="strict")
+add("print tag trailing comma", "{% print 1, %}")
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

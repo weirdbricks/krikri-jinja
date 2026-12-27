@@ -14,17 +14,25 @@ module KrikriJinja
   register_test("none") { |v, _a, _k, _c| v.raw.nil? }
   register_test("even") { |v, _a, _k, _c| mod_2(v) == 0 }
   register_test("odd") { |v, _a, _k, _c| mod_2(v) == 1 }
-  register_test("divisibleby") { |v, args, _k, _c| num_mod(v, args[0]) == 0 }
-  register_test("string") { |v, _a, _k, _c| v.raw.is_a?(String) }
+  register_test("divisibleby") do |v, args, kwargs, _c|
+    other = args[0]? || kwargs["num"]?
+    raise TemplateError.new("test_divisibleby() missing 1 required positional argument: 'num'", 0, kind: ErrorKind::Type) unless other
+    num_mod(v, other) == 0
+  end
+  register_test("string") { |v, _a, _k, _c| v.raw.is_a?(String) || v.raw.is_a?(Markup) }
   register_test("number") { |v, _a, _k, _c| v.raw.is_a?(Int64) || v.raw.is_a?(BigIntValue) || v.raw.is_a?(Float64) || v.raw.is_a?(Bool) }
   register_test("integer") { |v, _a, _k, _c| v.raw.is_a?(Int64) || v.raw.is_a?(BigIntValue) }
   register_test("float") { |v, _a, _k, _c| v.raw.is_a?(Float64) }
   register_test("boolean") { |v, _a, _k, _c| v.raw.is_a?(Bool) }
   register_test("mapping") { |v, _a, _k, _c| v.raw.is_a?(Hash) }
-  register_test("sequence") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(Undefined) }
-  register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(Undefined) }
+  register_test("sequence") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
+  register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
   register_test("callable") { |v, _a, _k, _c| v.raw.is_a?(Callable) || v.raw.is_a?(Undefined) }
-  register_test("sameas") { |v, args, _k, _c| same_as?(v.raw, args[0].raw) }
+  register_test("sameas") do |v, args, kwargs, _c|
+    other = args[0]? || kwargs["other"]?
+    raise TemplateError.new("test_sameas() missing 1 required positional argument: 'other'", 0, kind: ErrorKind::Type) unless other
+    same_as?(v.raw, other.raw)
+  end
   register_test("true") { |v, _a, _k, _c| v.raw == true }
   register_test("false") { |v, _a, _k, _c| v.raw == false }
   register_test("eq") { |v, args, _k, _c| values_equal(v, args[0]) }
@@ -42,12 +50,49 @@ module KrikriJinja
   register_test(">") { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
   register_test("ge") { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
   register_test(">=") { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
-  register_test("in") { |v, args, _k, _c| contains?(args[0], v) }
-  register_test("lower") { |v, _a, _k, _c| v.raw.is_a?(String) && v.raw.as(String) == v.raw.as(String).downcase }
-  register_test("upper") { |v, _a, _k, _c| v.raw.is_a?(String) && v.raw.as(String) == v.raw.as(String).upcase }
+  register_test("in") do |v, args, kwargs, _c|
+    seq = args[0]? || kwargs["seq"]?
+    raise TemplateError.new("test_in() missing 1 required positional argument: 'seq'", 0, kind: ErrorKind::Type) unless seq
+    contains?(seq, v)
+  end
+  register_test("lower") { |v, _a, _k, _c| py_is_lower(KrikriJinja.stringify(v)) }
+  register_test("upper") { |v, _a, _k, _c| py_is_upper(KrikriJinja.stringify(v)) }
   register_test("escaped") { |v, _a, _k, _c| v.raw.is_a?(Markup) }
-  register_test("filter") { |v, _a, _k, c| v.raw.is_a?(String) && !!c.filter(v.raw.as(String)) }
-  register_test("test") { |v, _a, _k, c| v.raw.is_a?(String) && !!c.test(v.raw.as(String)) }
+  register_test("filter") { |v, _a, _k, c| check_hashable_test(v); v.raw.is_a?(String) && !!c.filter(v.raw.as(String)) }
+  register_test("test") { |v, _a, _k, c| check_hashable_test(v); v.raw.is_a?(String) && !!c.test(v.raw.as(String)) }
+
+  private def self.py_is_lower(s : String) : Bool
+    has_cased = false
+    s.each_char do |ch|
+      lo = ch.downcase
+      up = ch.upcase
+      next if lo == up
+      has_cased = true
+      return false unless ch == lo
+    end
+    has_cased
+  end
+
+  private def self.py_is_upper(s : String) : Bool
+    has_cased = false
+    s.each_char do |ch|
+      lo = ch.downcase
+      up = ch.upcase
+      next if lo == up
+      has_cased = true
+      return false unless ch == up
+    end
+    has_cased
+  end
+
+  private def self.check_hashable_test(v : AnyValue) : Nil
+    case raw = v.raw
+    when Array, Hash
+      raise TemplateError.new("unhashable type: '#{KrikriJinja.type_label(v)}'", 0, kind: ErrorKind::Type)
+    when TupleValue
+      raw.items.each { |item| check_hashable_test(item) }
+    end
+  end
 
   private def self.same_as?(a : AnyV, b : AnyV) : Bool
     case {a, b}

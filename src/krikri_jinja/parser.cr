@@ -181,7 +181,7 @@ module KrikriJinja
       line = tag_tok.line
       # checked before reading on, so a later lexing error does not win
       unless tag.in?("if", "for", "set", "block", "macro", "call", "filter", "spaceless", "debug", "with",
-               "include", "extends", "import", "from", "do", "autoescape", "trans")
+               "include", "extends", "import", "from", "do", "autoescape", "trans", "print")
         unknown_tag(tag, line)
       end
       advance
@@ -201,6 +201,7 @@ module KrikriJinja
       when "extends"        then parse_extends(line)
       when "import", "from" then parse_import(tag, line)
       when "do"             then parse_do(line)
+      when "print"          then parse_print(line)
       when "autoescape"     then parse_autoescape(line)
       when "trans"          then parse_trans(line)
       else
@@ -532,6 +533,22 @@ module KrikriJinja
       expr = parse_tuple
       expect_block_end
       Nodes::DoNode.new(expr, line)
+    end
+
+    private def parse_print(line : Int32) : Nodes::PrintNode
+      exprs = [] of ExprNode
+      unless current.type == TokenType::BlockEnd
+        loop do
+          expect_expression
+          exprs << parse_expression
+          break unless accept_op(",")
+          if current.type == TokenType::BlockEnd
+            fail("unexpected '#{describe(current)}'", current.line)
+          end
+        end
+      end
+      expect_block_end
+      Nodes::PrintNode.new(exprs, line)
     end
 
     private def parse_autoescape(line : Int32) : Nodes::AutoescapeNode

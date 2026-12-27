@@ -340,6 +340,7 @@ module KrikriJinja
     unpacked : Array(AnyValue) = case raw = value.raw
     when Array      then raw
     when TupleValue then raw.items
+    when RangeValue then raw.to_a
     when String     then raw.chars.map { |c| AnyValue.new(c.to_s) }
     else                 raise TemplateError.new("cannot unpack #{raw.class}", 0)
     end
@@ -759,7 +760,7 @@ module KrikriJinja
             case n
             when Nodes::SetNode, Nodes::MacroNode, Nodes::ImportNode, Nodes::DoNode
               render_node(n)
-            when Nodes::TextNode, Nodes::OutputNode
+            when Nodes::TextNode, Nodes::OutputNode, Nodes::PrintNode
               render_node(n) if i < limit
             end
           end
@@ -929,6 +930,8 @@ module KrikriJinja
         render_import(node)
       when Nodes::DoNode
         eval(node.expr)
+      when Nodes::PrintNode
+        node.exprs.each { |expr| render_output(Nodes::OutputNode.new(expr, node.line)) }
       when Nodes::AutoescapeNode
         old = @ctx.autoescape
         @ctx.autoescape = node.enabled
@@ -982,7 +985,7 @@ module KrikriJinja
       s = if value.raw.is_a?(Markup)
             value.raw.as(Markup).value
           else
-            escape = @ctx.autoescape && !node.expr.is_a?(Nodes::ConstNode)
+            escape = @ctx.autoescape
             stringify(value, escape)
           end
       @out << s
@@ -1004,6 +1007,7 @@ module KrikriJinja
           raw.keys.map { |k| KrikriJinja.decode_key(k) }
         end
       when TupleValue then raw.items
+      when RangeValue then raw.to_a
       when Undefined
         raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), node.line, kind: ErrorKind::Undefined) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
         [] of AnyValue
@@ -1942,7 +1946,7 @@ module KrikriJinja
       get_attr(obj, expr.attr) || (expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any)
     end
 
-    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue
+    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue # ameba:disable Metrics/CyclomaticComplexity - flat value-type dispatch
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
         undefined = obj.raw.as(Undefined)
@@ -2008,6 +2012,16 @@ module KrikriJinja
                  return @ctx.undefined_any if idx < -raw.size.to_i64
                  pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                  (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
+               when RangeValue
+                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 if val = raw.at(k)
+                   AnyValue.new(val)
+                 else
+                   oob = StrictUndefined.new(nil, chainable: true)
+                   oob.hint = "range object has no element #{k}"
+                   AnyValue.new(oob)
+                 end
                when TupleValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  unless k.is_a?(Int64)
@@ -2086,7 +2100,8 @@ module KrikriJinja
         return obj.raw.is_a?(String) ? AnyValue.new("") : AnyValue.new([] of AnyValue)
       end
       step = expr.step ? (raw_step.as(Int64)) : 1i64
-      size_hint = (obj.raw.is_a?(String) ? obj.raw.as(String).size : obj.raw.as?(Array).try(&.size)) || 0
+      size_hint = (obj.raw.is_a?(String) ? obj.raw.as(String).size : obj.raw.as?(Array).try(&.size)) ||
+                  (obj.raw.is_a?(RangeValue) ? obj.raw.as(RangeValue).length.to_i32 : 0)
       default_start = step < 0 ? (size_hint - 1).to_i64 : 0i64
       raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
       start = expr.start ? (eval(expr.start.not_nil!).raw.as?(Int64) || default_start) : default_start
@@ -2102,6 +2117,10 @@ module KrikriJinja
       when TupleValue
         idxs = slice_indices(raw.items.size, start, stop, step)
         AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+      when RangeValue
+        items = raw.to_a
+        idxs = slice_indices(items.size, start, stop, step)
+        AnyValue.new(idxs.map { |i| items[i] })
       else
         raise TemplateError.new("cannot slice #{raw.class}", expr.line)
       end

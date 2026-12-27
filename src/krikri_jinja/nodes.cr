@@ -137,6 +137,60 @@ module KrikriJinja
     end
   end
 
+  # Python's range object: a lazy arithmetic sequence. It stringifies as
+  # "range(start, stop[, step])" (unlike a list) but supports length,
+  # indexing, iteration and membership.
+  class RangeValue
+    getter start : Int64
+    getter stop : Int64
+    getter step : Int64
+
+    def initialize(@start : Int64, @stop : Int64, @step : Int64)
+    end
+
+    def length : Int64
+      count = if @step > 0
+                @stop <= @start ? 0i128 : (@stop.to_i128 - @start.to_i128 - 1i128) // @step.to_i128 + 1i128
+              else
+                @stop >= @start ? 0i128 : (@start.to_i128 - @stop.to_i128 - 1i128) // (-@step.to_i128) + 1i128
+              end
+      count > Int64::MAX ? Int64::MAX : count.to_i64
+    end
+
+    def at(index : Int64) : Int64?
+      len = length
+      pos = index < 0 ? len + index : index
+      return if pos < 0 || pos >= len
+      value = @start.to_i128 + pos.to_i128 * @step.to_i128
+      value.clamp(Int64::MIN, Int64::MAX).to_i64
+    end
+
+    def includes?(value : Int64) : Bool
+      return false if @step > 0 ? (value < @start || value >= @stop) : (value > @start || value <= @stop)
+      (@start.to_i128 - value.to_i128) % @step.to_i128 == 0
+    end
+
+    def to_a : Array(AnyValue)
+      len = length
+      raise TemplateError.new("range too large to materialize", 0) if len > 10_000_000_i64
+      Array(AnyValue).new(len.to_i32) do |i|
+        AnyValue.new(@start.to_i128.+(i.to_i128 * @step.to_i128).clamp(Int64::MIN, Int64::MAX).to_i64)
+      end
+    end
+
+    def repr : String
+      if @step == 1
+        "range(#{@start}, #{@stop})"
+      else
+        "range(#{@start}, #{@stop}, #{@step})"
+      end
+    end
+
+    def to_s(io : IO) : Nil
+      io << repr
+    end
+  end
+
   # Loop assignment target: a plain name or a nested tuple pattern like
   # (a, (b, c)).
   class TargetSpec
@@ -191,7 +245,7 @@ module KrikriJinja
 
   # Anything a filter/test/global function may return.
   alias AnyV = Bool? | Int64 | Float64 | String | BigIntValue | Array(AnyValue) |
-               Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | Undefined | TupleValue | GeneratorValue |
+               Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | Undefined | TupleValue | GeneratorValue | RangeValue |
                HostObject
 
   # A host-defined value type (a date, a duration, ...) taking part in
@@ -420,6 +474,14 @@ module KrikriJinja
       property expr : ExprNode
 
       def initialize(@expr, line : Int32)
+        super(line)
+      end
+    end
+
+    class PrintNode < Node
+      property exprs : Array(ExprNode)
+
+      def initialize(@exprs, line : Int32)
         super(line)
       end
     end
