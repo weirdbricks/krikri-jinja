@@ -16314,6 +16314,7 @@
  },
  {
 <<<<<<< HEAD
+<<<<<<< HEAD
   "name": "macro and method 0",
   "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.name }}|{{ m['name'] }}",
   "data": {}
@@ -17465,11 +17466,484 @@
     "a": 1
    }
   },
+=======
+  "name": "range repr",
+  "template": "{{ range(3) }}|{{ range(1, 5, 2) }}|{{ range(0) }}|{{ range(5, 0, -1) }}",
+  "data": {}
+ },
+ {
+  "name": "range ops",
+  "template": "{{ range(3) | length }}|{{ range(3)[0] }}|{{ range(3)[-1] }}|{{ range(3) is sequence }}|{{ range(3) | upper }}",
+  "data": {}
+ },
+ {
+  "name": "range tojson error",
+  "template": "{{ range(3) | tojson }}",
+  "data": {}
+ },
+ {
+  "name": "range urlencode error",
+  "template": "{{ range(3) | urlencode }}",
+  "data": {}
+ },
+ {
+  "name": "range truncate",
+  "template": "{{ range(3) | truncate }}",
+  "data": {}
+ },
+ {
+  "name": "range kw error",
+  "template": "{{ range(stop=3) | list }}",
+  "data": {}
+ },
+ {
+  "name": "pprint strings",
+  "template": "{{ '' | pprint }}|{{ 'a\\nb' | pprint }}|{{ missing | pprint }}",
+  "data": {}
+ },
+ {
+  "name": "pprint containers",
+  "template": "{{ {'b': 1, 'a': 2} | pprint }}|{{ [{'name': 'a', 'age': 30}] | pprint }}",
+  "data": {}
+ },
+ {
+  "name": "pprint range tuple",
+  "template": "{{ range(3) | pprint }}|{{ (1,) | pprint }}|{{ {'a': 1.5, 'b': [1, 2]} | pprint }}",
+  "data": {}
+ },
+ {
+  "name": "tojson indent positional",
+  "template": "{{ [1, 2] | tojson(2) }}",
+  "data": {}
+ },
+ {
+  "name": "tojson indent string",
+  "template": "{{ [1, 2] | tojson('x') }}",
+  "data": {}
+ },
+ {
+  "name": "tojson indent false",
+  "template": "{{ [1, 2] | tojson(false) }}",
+  "data": {}
+ },
+ {
+  "name": "tojson sorted keys",
+  "template": "{{ {'b': 2, 'a': 1} | tojson }}|{{ {none: 'z'} | tojson }}",
+  "data": {}
+ },
+ {
+  "name": "tojson mixed keys error",
+  "template": "{{ {'a': 1, none: 'z'} | tojson }}",
+  "data": {}
+ },
+ {
+  "name": "tojson escaped markup",
+  "template": "{{ {'a': '<b>'} | tojson }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "urlize positional options",
+  "template": "{{ 'visit http://example.com/a?b=c and www.example.com, mail a@b.com now' | urlize(10, true, '_blank', 'nofollow') }}",
+  "data": {}
+ },
+ {
+  "name": "urlize rel ordering",
+  "template": "{{ 'http://x.com' | urlize(rel='nofollow') }}|{{ 'http://x.com' | urlize(rel='x') }}",
+  "data": {}
+ },
+ {
+  "name": "urlize bare domain",
+  "template": "{{ 'example.com' | urlize }}|{{ 'HTTP://X.COM' | urlize }}",
+  "data": {}
+ },
+ {
+  "name": "urlize mailto no target",
+  "template": "{{ 'a@b.com' | urlize(target='_blank') }}",
+  "data": {}
+ },
+ {
+  "name": "urlize markup input",
+  "template": "{{ '<b> http://x.com hi</b>' | safe | urlize }}",
+  "data": {}
+ },
+ {
+  "name": "urlize markup escape",
+  "template": "{{ '<b>hi</b>' | safe | urlize | escape }}",
+  "data": {}
+ },
+ {
+  "name": "urlize escaped flag",
+  "template": "{{ '<b>' | urlize is escaped }}|{{ '<b>' | safe | urlize is escaped }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "urlize extra schemes",
+  "template": "{{ 'ftp://files.com' | urlize(extra_schemes=['ftp://']) }}|{{ 'ftp://files.com' | urlize }}",
+  "data": {}
+ },
+ {
+  "name": "urlize invalid scheme",
+  "template": "{{ 'ftp://files.com' | urlize(extra_schemes=['bad']) }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr basic",
+  "template": "{{ {'a': 1, 'b': 2} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr autospace",
+  "template": "{{ {'a': 1, 'b': 2} | xmlattr(false) }}|{{ {} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr skip values",
+  "template": "{{ {'a': none, 'b': 1, 'c': missing} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr escaping",
+  "template": "{{ {'a': '<b>', 'b': 'x\"y'} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr escaped markup",
+  "template": "{{ {'a': '<b>'} | xmlattr }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "xmlattr bad key",
+  "template": "{{ {'a b': 1} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "xmlattr int key",
+  "template": "{{ {1: 'x'} | xmlattr }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap spaces",
+  "template": "{{ '  a   b  ' | wordwrap }}|{{ '  a   b  ' | wordwrap(2) }}|{{ ' -12 ' | wordwrap(2) }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap hyphen",
+  "template": "{{ 'well-known super-long-hyphenated-word' | wordwrap(10) }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap hyphen off",
+  "template": "{{ 'well-known super-long-hyphenated-word' | wordwrap(10, break_on_hyphens=false) }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap break off hyphen",
+  "template": "{{ 'well-known super-long-hyphenated-word' | wordwrap(10, break_long_words=false) }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap wrapstring positional",
+  "template": "{{ 'hello world' | wordwrap(5, true, '<br>') }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap nonstring error",
+  "template": "{{ 42 | wordwrap(5) }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap empty bad width",
+  "template": "{{ '' | wordwrap('x') }}",
+  "data": {}
+ },
+ {
+  "name": "wordwrap bad width error",
+  "template": "{{ 'hello' | wordwrap('x') }}",
+  "data": {}
+ },
+ {
+  "name": "sort positional args",
+  "template": "{{ ['B', 'a'] | sort(true) | join(',') }}|{{ ['B', 'a'] | sort(false, true) | join(',') }}",
+  "data": {}
+ },
+ {
+  "name": "sort positional attr",
+  "template": "{{ [{'x': 'B'}, {'x': 'a'}] | sort(false, false, 'x') | map(attribute='x') | join(',') }}",
+  "data": {}
+ },
+ {
+  "name": "sort missing attr",
+  "template": "{{ [3, 1, 2] | sort(attribute='missing') | join(',') }}",
+  "data": {}
+ },
+ {
+  "name": "unique positional args",
+  "template": "{{ ['A', 'a', 'B'] | unique(true) | list }}|{{ [{'x': 'A'}, {'x': 'a'}] | unique(false, 'x') | map(attribute='x') | list }}",
+  "data": {}
+ },
+ {
+  "name": "min max positional",
+  "template": "{{ ['B', 'a'] | min(true) }}|{{ ['B', 'a'] | max(false) }}|{{ [3, 1, 2] | min(attribute='missing') }}",
+  "data": {}
+ },
+ {
+  "name": "sum positional attr",
+  "template": "{{ [{'a': 1}, {'a': 2}] | sum('a', 10) }}",
+  "data": {}
+ },
+ {
+  "name": "groupby positional args",
+  "template": "{{ [{'k': 'B'}, {'k': 'a'}, {'k': 'b'}] | groupby('k') | map('first') | list }}",
+  "data": {}
+ },
+ {
+  "name": "groupby case sensitive",
+  "template": "{{ [{'k': 'B'}, {'k': 'a'}] | groupby('k', none, true) | map('first') | list }}",
+  "data": {}
+ },
+ {
+  "name": "batch keyword args",
+  "template": "{{ [1, 2, 3, 4, 5] | batch(linecount=2, fill_with=0) | list }}",
+  "data": {}
+ },
+ {
+  "name": "slice keyword args",
+  "template": "{{ [1, 2, 3, 4, 5] | slice(slices=2, fill_with='-') | list }}",
+  "data": {}
+ },
+ {
+  "name": "attr keyword name",
+  "template": "{{ {'a': 1} | attr(name='a') }}|{{ [1, 2, 3] | attr('first') }}",
+  "data": {}
+ },
+ {
+  "name": "attr undefined error",
+  "template": "{{ missing | attr('a') }}",
+  "data": {}
+ },
+ {
+  "name": "dictsort positional args",
+  "template": "{{ {'b': 1, 'a': 2} | dictsort(false, 'value') }}|{{ {'b': 1, 'a': 2} | dictsort(false, 'key', true) }}",
+  "data": {}
+ },
+ {
+  "name": "dictsort mixed keys error",
+  "template": "{{ {1: 'x', none: 'z'} | dictsort }}",
+  "data": {}
+ },
+ {
+  "name": "indent string width",
+  "template": "{{ 'a\\nb' | indent('> ') }}|{{ 'a\\nb' | indent(width='> ', first=true) }}",
+  "data": {}
+ },
+ {
+  "name": "round methods",
+  "template": "{{ 42 | round(1, 'ceil') }}|{{ 42 | round(0, method='floor') }}|{{ -7 | round(1, 'ceil') }}",
+  "data": {}
+ },
+ {
+  "name": "round bad method error",
+  "template": "{{ 42 | round(1, 'bogus') }}",
+  "data": {}
+ },
+ {
+  "name": "float default verbatim",
+  "template": "{{ 'x' | float('d') }}|{{ none | float(default=none) }}",
+  "data": {}
+ },
+ {
+  "name": "indent negative#2",
+  "template": "{{ 'a\\nb' | indent(-1) }}",
+  "data": {}
+ },
+ {
+  "name": "select falsy input",
+  "template": "{{ none | select('odd') | list }}|{{ 0 | map('string') | list }}|{{ false | reject('odd') | list }}",
+  "data": {}
+ },
+ {
+  "name": "items undefined and error",
+  "template": "{{ missing | items | list }}|{{ none | items | list }}",
+  "data": {}
+ },
+ {
+  "name": "items decoded keys",
+  "template": "{{ {1: 'x', 2: 'y'} | items | list }}",
+  "data": {}
+ },
+ {
+  "name": "unique unhashable error",
+  "template": "{{ [{'a': 1}] | unique | list }}",
+  "data": {}
+ },
+ {
+  "name": "unique tuple keys",
+  "template": "{{ [(1, 2), (1, 2), (2, 1)] | unique | list }}",
+  "data": {}
+ },
+ {
+  "name": "urlencode nonstring keys",
+  "template": "{{ {1: 'x', none: 'z'} | urlencode }}",
+  "data": {}
+ },
+ {
+  "name": "urlencode dict pairs",
+  "template": "{{ [{'a': 1, 'b': 2}] | urlencode }}|{{ [('a', 1), ('b', 2)] | urlencode }}",
+  "data": {}
+ },
+ {
+  "name": "urlencode tuple error",
+  "template": "{{ ('a', 'b') | urlencode }}",
+  "data": {}
+ },
+ {
+  "name": "dict invalid args",
+  "template": "{{ dict(1) }}|{{ dict('ab') }}|{{ dict({'a': 1}, {'b': 2}) }}|{{ dict(missing) }}",
+  "data": {}
+ },
+ {
+  "name": "dict pair args",
+  "template": "{{ dict([('a', 1)], b=2) }}",
+  "data": {}
+ },
+ {
+  "name": "namespace repr",
+  "template": "{{ namespace() }}|{{ namespace(a=1, b=2) }}|{{ namespace({'a': 1}, b=2) }}",
+  "data": {}
+ },
+ {
+  "name": "namespace invalid args",
+  "template": "{{ namespace(1) }}|{{ namespace('x') }}|{{ namespace(none) }}|{{ namespace(missing) }}",
+  "data": {}
+ },
+ {
+  "name": "cycler validation",
+  "template": "{{ cycler() }}|{{ cycler('a').next(1) }}",
+  "data": {}
+ },
+ {
+  "name": "joiner sep keyword",
+  "template": "{% set j = joiner(sep='-') %}{{ j() }}{{ j() }}{{ j() }}",
+  "data": {}
+ },
+ {
+  "name": "joiner validation",
+  "template": "{{ joiner('a', 'b') }}|{{ joiner(bogus=1) }}",
+  "data": {}
+ },
+ {
+  "name": "test lower upper",
+  "template": "{{ '' is lower }}|{{ '123' is lower }}|{{ 'a1' is lower }}|{{ [1, 2, 3] is lower }}|{{ '' is upper }}",
+  "data": {}
+ },
+ {
+  "name": "test in keyword",
+  "template": "{{ 42 is in(seq=[42]) }}|{{ 'a' is in(seq='abc') }}",
+  "data": {}
+ },
+ {
+  "name": "test in string type error",
+  "template": "{{ 42 is in('abc') }}",
+  "data": {}
+ },
+ {
+  "name": "test filter unhashable error",
+  "template": "{{ [] is filter }}|{{ {} is test }}",
+  "data": {}
+ },
+ {
+  "name": "test keywords",
+  "template": "{{ 4 is divisibleby(num=2) }}|{{ none is sameas(other=none) }}",
+  "data": {}
+ },
+ {
+  "name": "test string markup",
+  "template": "{{ 'x' | safe is string }}",
+  "data": {}
+ },
+ {
+  "name": "test range sequence",
+  "template": "{{ range(3) is sequence }}|{{ range(3) is iterable }}",
+  "data": {}
+ },
+ {
+  "name": "markup string filter",
+  "template": "{{ '<b>' | safe | string }}|{{ '<b>' | escape | string | upper }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "markup capitalize center",
+  "template": "{{ '<b>Hi</b>' | safe | capitalize }}|{{ '<b>Hi</b>' | safe | center }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "markup indent format",
+  "template": "{{ '<b>Hi</b>' | safe | indent }}|{{ '<b>Hi</b>' | safe | format }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "markup reverse last list",
+  "template": "{{ '<b>Hi</b>' | safe | reverse }}|{{ '<b>Hi</b>' | safe | last }}|{{ '<b>Hi</b>' | safe | list }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "filesizeformat numeric strings",
+  "template": "{{ '42' | filesizeformat }}|{{ ' -12 ' | filesizeformat }}|{{ '1024' | filesizeformat(true) }}",
+  "data": {}
+ },
+ {
+  "name": "autoescape literal const",
+  "template": "{{ '<b>' }}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "print tag basics",
+  "template": "{% print 1, 2 %}|{% print 'a' %}|{% print %}|{% print (1, 2), 'x' %}",
+  "data": {}
+ },
+ {
+  "name": "print tag env",
+  "template": "{% print '<b>' %}|{% print missing %}",
+  "data": {},
+  "env": {
+   "autoescape": true
+  }
+ },
+ {
+  "name": "print tag strict undefined",
+  "template": "{% print missing %}",
+  "data": {},
+>>>>>>> fix/diffs
   "env": {
    "undefined": "strict"
   }
  },
  {
+<<<<<<< HEAD
   "name": "structured strict error 1",
   "template": "{{ nope in 'abc' }}",
   "data": {
@@ -17637,5 +18111,10 @@
    "undefined": "strict"
   }
 >>>>>>> fix/errors
+=======
+  "name": "print tag trailing comma",
+  "template": "{% print 1, %}",
+  "data": {}
+>>>>>>> fix/diffs
  }
 ]

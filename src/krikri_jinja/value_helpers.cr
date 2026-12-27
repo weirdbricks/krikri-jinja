@@ -14,6 +14,7 @@ module KrikriJinja
     when Array       then !v.empty?
     when Hash        then !v.empty?
     when TupleValue  then !v.items.empty?
+    when RangeValue  then v.length > 0
     when Markup      then !v.value.empty?
     when HostObject  then v.truthy?
     else                  true
@@ -35,6 +36,8 @@ module KrikriJinja
     when Array                    then "list"
     when Hash                     then "dict"
     when TupleValue               then "tuple"
+    when RangeValue               then "range"
+    when Namespace                then "Namespace"
     when StrictUndefined          then "StrictUndefined"
     when Undefined                then "Undefined"
     when GeneratorValue           then "generator"
@@ -100,9 +103,11 @@ module KrikriJinja
           else
             "(" + v.items.map { |x| stringify_repr(x) }.join(", ") + ")"
           end
+        when RangeValue    then v.repr
         when Hash          then "{" + v.map { |k, x| "#{dict_key_repr(k)}: #{stringify_repr(x)}" }.join(", ") + "}"
         when BoundMethod   then v.text
         when MacroCallable then v.repr
+        when Namespace     then v.repr
         when Callable      then "<callable>"
         when Markup        then v.value
         when LoopObject    then "<loop>"
@@ -661,6 +666,15 @@ module KrikriJinja
       c.any? { |x| values_equal(x, item) }
     when TupleValue
       c.items.any? { |x| values_equal(x, item) }
+    when RangeValue
+      case it = item.raw
+      when Int64, BigIntValue
+        val = it.is_a?(Int64) ? it : (it.value.to_i64? || return false)
+        c.includes?(val)
+      when Bool
+        c.includes?(it ? 1i64 : 0i64)
+      else false
+      end
     when Hash
       return true if c.has_key?(dict_key(item))
       if alternate = dict_key_alt(item)
