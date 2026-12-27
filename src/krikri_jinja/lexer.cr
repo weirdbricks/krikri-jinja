@@ -363,7 +363,12 @@ module KrikriJinja
         # COMMENT body is the exception, scanned as plain text
         close_idx, right_strip, plus_right = Lexer.scan_tag_end(src, content_start, delim_end, opening == opts.comment_start)
         unless close_idx
-          raise KrikriJinja.syntax_error("Missing end of comment tag", line) if opening == opts.comment_start
+          if opening == opts.comment_start
+            # Jinja2 drops a comment opener that ends the template.
+            raise KrikriJinja.syntax_error("Missing end of comment tag", line) if content_start < src.size
+            strip_text_before(out_tokens) if left_strip && prev_text_end == next_delim
+            break
+          end
           # Like Jinja2, read the rest as the tag's expression: the lexer or
           # the parser then names what is wrong with it.
           var = opening == opts.var_start
@@ -386,6 +391,11 @@ module KrikriJinja
           stripped = content.strip
           if stripped.starts_with?("raw") && stripped.gsub(/[-\s]/, "") == "raw"
             # {% raw %} ... {% endraw %}: emit everything up to endraw as text
+            # Jinja2 drops an opening raw tag that ends the template.
+            if close_idx + delim_end.size + (right_strip ? 1 : 0) >= src.size
+              strip_text_before(out_tokens) if left_strip && prev_text_end == next_delim
+              break
+            end
             end_idx = src.index(opts.block_start, close_idx + delim_end.size)
             unless end_idx
               raise KrikriJinja.syntax_error("Missing end of raw directive", line)
@@ -525,6 +535,12 @@ module KrikriJinja
       out_tokens << Token.new(TokenType::Eof, "", out_tokens.last?.try(&.line) || 1)
     end
 
+    private def strip_text_before(out_tokens : Array(Token)) : Nil
+      last = out_tokens.last?
+      return unless last && last.type == TokenType::Text
+      out_tokens[-1] = Token.new(TokenType::Text, last.value.rstrip, last.line)
+    end
+
     # Appends the tokens of `src`, found at char `offset` of the template.
     # `closer` is the tag's end delimiter when it was found. A `bare`
     # expression has none, but `}}` still ends it, as in Jinja2.
@@ -573,7 +589,9 @@ module KrikriJinja
           prev_was_dot = false
         when '"', '\''
           unexpected_char(ch, offset + i, line) unless string_closed?(src, i)
+          start = i
           i = verbatim_strings ? read_verbatim_string(src, i, toks, line) : read_string(src, i, toks, line)
+          line += src[start...i].count('\n')
           prev_was_dot = false
         when .number?
           i = read_number(src, i, toks, line, after_dot: prev_was_dot)
@@ -690,47 +708,8 @@ module KrikriJinja
       buf = String::Builder.new
       while i < src.size
         ch = src[i]
-        if ch == '\\'
-          i += 1
-          if i < src.size
-            case src[i]
-            when 'n'  then buf << '\n'
-            when 't'  then buf << '\t'
-            when 'r'  then buf << '\r'
-            when '\\' then buf << '\\'
-            when '"'  then buf << '"'
-            when '\'' then buf << '\''
-            when 'u'
-              if i + 4 < src.size && (hex = src[(i + 1)..(i + 4)])
-                cp = hex.to_i32?(16)
-                if cp
-                  buf << cp.unsafe_chr
-                  i += 4
-                else
-                  buf << '\\' << 'u'
-                end
-              else
-                buf << '\\' << 'u'
-              end
-            when 'x'
-              if i + 2 < src.size && (hex = src[(i + 1)..(i + 2)])
-                cp = hex.to_i32?(16)
-                if cp
-                  buf << cp.unsafe_chr
-                  i += 2
-                else
-                  buf << '\\' << 'x'
-                end
-              else
-                buf << '\\' << 'x'
-              end
-            else
-              buf << '\\' << src[i]
-            end
-            i += 1
-          else
-            buf << '\\'
-          end
+        if ch == '\\' && i + 1 < src.size
+          i = read_escape(src, i + 1, buf, line)
         elsif ch == quote
           i += 1
           break
@@ -741,6 +720,57 @@ module KrikriJinja
       end
       toks << Token.new(TokenType::String, buf.to_s, line)
       i
+    end
+
+    # Decodes the escape whose letter is at `i`, with Python's rules; an
+    # unknown one keeps its backslash. Returns where the string goes on.
+    private def read_escape(src : String, i : Int32, buf : String::Builder, line : Int32) : Int32
+      case ch = src[i]
+      when '\n'            then nil # a backslash joins the lines
+      when '\\', '"', '\'' then buf << ch
+      when 'a'             then buf << '\a'
+      when 'b'             then buf << '\b'
+      when 'f'             then buf << '\f'
+      when 'n'             then buf << '\n'
+      when 'r'             then buf << '\r'
+      when 't'             then buf << '\t'
+      when 'v'             then buf << '\v'
+      when 'x'             then return read_hex_escape(src, i, 2, "\\xXX", buf, line)
+      when 'u'             then return read_hex_escape(src, i, 4, "\\uXXXX", buf, line)
+      when 'U'             then return read_hex_escape(src, i, 8, "\\UXXXXXXXX", buf, line)
+      when 'N'
+        # The engine has no table of Unicode names, so a well-formed
+        # `\N{name}` stays as written.
+        unless src[i + 1]? == '{' && (close = src.index('}', i + 2)) && close > i + 2
+          raise KrikriJinja.syntax_error("malformed \\N character escape", line)
+        end
+        buf << "\\N"
+      when '0'..'7'
+        code = 0
+        stop = Math.min(i + 3, src.size)
+        while i < stop && '0' <= src[i] <= '7'
+          code = code * 8 + src[i].to_i
+          i += 1
+        end
+        buf << code.chr
+        return i
+      else
+        buf << '\\' << ch
+      end
+      i + 1
+    end
+
+    private def read_hex_escape(src : String, i : Int32, digits : Int32, form : String,
+                                buf : String::Builder, line : Int32) : Int32
+      hex = src[i + 1, digits]? || ""
+      unless hex.size == digits && hex.each_char.all?(&.hex?)
+        raise KrikriJinja.syntax_error("truncated #{form} escape", line)
+      end
+      code = hex.to_u32(16)
+      raise KrikriJinja.syntax_error("illegal Unicode character", line) if code > Char::MAX_CODEPOINT
+      # not `chr`, which refuses the lone surrogates Python allows
+      buf << code.to_i32.unsafe_chr
+      i + 1 + digits
     end
 
     private def read_number(src, i, toks, line, after_dot = false) : Int32 # ameba:disable Metrics/CyclomaticComplexity

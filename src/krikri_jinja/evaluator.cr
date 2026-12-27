@@ -256,7 +256,8 @@ module KrikriJinja
         # provided" (live-verified vs ansible-core 2.21.6; plain Jinja2
         # leaves the parameter undefined instead).
         @params.each_with_index do |(pname, default), i|
-          next if i < args.size || kwargs.has_key?(pname) || default
+          # (`caller` only lacks a default when the body never reads it.)
+          next if i < args.size || kwargs.has_key?(pname) || default || pname == "caller"
           raise TemplateError.new("parameter '#{pname}' was not provided", 0)
         end
         @params.each_with_index do |(pname, default), i|
@@ -1143,14 +1144,10 @@ module KrikriJinja
         else
           raise TemplateError.new("invalid set target", node.line)
         end
+      elsif spec = node.target_spec
+        KrikriJinja.assign_one(@ctx, spec, value)
       else
-        if node.targets.size == 1
-          @ctx[node.targets[0]] = value
-        else
-          items = value.raw.as?(Array) || (value.raw.as?(TupleValue).try(&.items)) ||
-                  raise TemplateError.new("cannot unpack set target", node.line)
-          node.targets.each_with_index { |t, i| @ctx[t] = items[i]? || AnyValue.new(nil) }
-        end
+        @ctx[node.targets[0]] = value
       end
     end
 
@@ -1391,7 +1388,9 @@ module KrikriJinja
         when Nodes::MacroNode
           ctx[n.name] = AnyValue.new(MacroCallable.new(n.name, n.params, n.body, ctx, @engine))
         when Nodes::SetNode
-          if n.targets.size == 1
+          if spec = n.target_spec
+            KrikriJinja.assign_one(ctx, spec, Evaluator.new(ctx, @engine).eval(n.expr))
+          else
             ctx[n.targets.first] = Evaluator.new(ctx, @engine).eval(n.expr)
           end
         when Nodes::ImportNode
