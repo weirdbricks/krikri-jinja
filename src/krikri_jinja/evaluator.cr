@@ -159,133 +159,90 @@ module KrikriJinja
     # however and wherever the macro is later called.
     getter engine : Engine?
 
+    @catch_kwargs : Bool?
+    @catch_varargs : Bool?
+    @accesses_caller : Bool?
+    @arguments : AnyValue?
+
     def initialize(@name, @params, @body, @closure, @engine : Engine? = nil)
     end
 
+    # Jinja2's `macro.catch_kwargs`, `catch_varargs` and `caller`.
+    def catch_kwargs? : Bool
+      cached = @catch_kwargs
+      cached.nil? ? (@catch_kwargs = catches?("kwargs")) : cached
+    end
+
+    def catch_varargs? : Bool
+      cached = @catch_varargs
+      cached.nil? ? (@catch_varargs = catches?("varargs")) : cached
+    end
+
+    def accesses_caller? : Bool
+      cached = @accesses_caller
+      cached.nil? ? (@accesses_caller = NameUsage.reads?("caller", @body)) : cached
+    end
+
+    private def catches?(name : String) : Bool
+      !param?(name) && NameUsage.reads?(name, @body)
+    end
+
+    private def param?(name : String) : Bool
+      @params.any? { |(pname, _)| pname == name }
+    end
+
+    # The documented attributes of a macro object, or nil.
+    def attribute(name : String) : AnyValue?
+      case name
+      when "name"          then AnyValue.new(macro_name)
+      when "arguments"     then @arguments ||= AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
+      when "catch_kwargs"  then AnyValue.new(catch_kwargs?)
+      when "catch_varargs" then AnyValue.new(catch_varargs?)
+      when "caller"        then AnyValue.new(accesses_caller?)
+      end
+    end
+
+    protected def macro_name : String?
+      @name
+    end
+
+    def repr : String
+      (name = macro_name) ? "<Macro '#{name}'>" : "<Macro anonymous>"
+    end
+
     def references_special?(body : Array(Nodes::Node), name : String) : Bool
-      body.any? { |n| node_references?(n, name) }
+      NameUsage.reads?(name, body)
     end
 
-    private def node_references?(n : Nodes::Node, name : String) : Bool
-      case n
-      when Nodes::OutputNode
-        expr_references?(n.as(Nodes::OutputNode).expr, name)
-      when Nodes::SetNode
-        n.as(Nodes::SetNode).targets.includes?(name)
-      when Nodes::IfNode
-        n.as(Nodes::IfNode).branches.any? do |_, b|
-          b.any? { |x| node_references?(x, name) }
-        end || (n.as(Nodes::IfNode).orelse || [] of Nodes::Node).any? { |x| node_references?(x, name) }
-      when Nodes::ForNode
-        n = n.as(Nodes::ForNode)
-        n.body.any? { |x| node_references?(x, name) } ||
-          (n.orelse || [] of Nodes::Node).any? { |x| node_references?(x, name) } ||
-          expr_references?(n.iter, name) || (n.test.try { |t| expr_references?(t, name) } || false)
-      else
-        false
-      end
-    end
-
-    private def expr_references?(e : Nodes::ExprNode, name : String) : Bool
-      case e
-      when Nodes::NameNode
-        e.as(Nodes::NameNode).name == name
-      when Nodes::BinOpNode
-        n = e.as(Nodes::BinOpNode)
-        expr_references?(n.left, name) || expr_references?(n.right, name)
-      when Nodes::UnaryOpNode
-        expr_references?(e.as(Nodes::UnaryOpNode).operand, name)
-      when Nodes::FilterNode
-        n = e.as(Nodes::FilterNode)
-        expr_references?(n.target, name) || n.args.any? { |a| expr_references?(a, name) } ||
-          n.kwargs.any? { |_, v| expr_references?(v, name) }
-      when Nodes::TestNode
-        n = e.as(Nodes::TestNode)
-        expr_references?(n.target, name) || n.args.any? { |a| expr_references?(a, name) }
-      when Nodes::CallExprNode
-        n = e.as(Nodes::CallExprNode)
-        expr_references?(n.func, name) || n.args.any? { |a| expr_references?(a, name) }
-      when Nodes::GetattrNode
-        expr_references?(e.as(Nodes::GetattrNode).obj, name)
-      when Nodes::GetitemNode
-        n = e.as(Nodes::GetitemNode)
-        expr_references?(n.obj, name) || (n.key.try { |k| expr_references?(k, name) } || false)
-      when Nodes::SliceNode
-        n = e.as(Nodes::SliceNode)
-        expr_references?(n.obj, name)
-      when Nodes::TupleExprNode
-        e.as(Nodes::TupleExprNode).items.any? { |i| expr_references?(i, name) }
-      when Nodes::ListExprNode
-        e.as(Nodes::ListExprNode).items.any? { |i| expr_references?(i, name) }
-      when Nodes::DictExprNode
-        n = e.as(Nodes::DictExprNode)
-        n.keys.any? { |k| expr_references?(k, name) } || n.values.any? { |v| expr_references?(v, name) }
-      when Nodes::ConcatNode
-        e.as(Nodes::ConcatNode).parts.any? { |p| expr_references?(p, name) }
-      when Nodes::CompareNode
-        n = e.as(Nodes::CompareNode)
-        expr_references?(n.left, name) || n.comparators.any? { |cm| expr_references?(cm, name) }
-      when Nodes::CondExprNode
-        n = e.as(Nodes::CondExprNode)
-        expr_references?(n.truthy, name) || (n.falsy.try { |f| expr_references?(f, name) } || false) ||
-          expr_references?(n.test, name)
-      else
-        false
-      end
+    # Whether a parameter without a default must be passed.
+    protected def require_parameters? : Bool
+      true
     end
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       work = @closure
-      uses_kwargs = references_special?(@body, "kwargs")
-      uses_varargs = references_special?(@body, "varargs")
-      if args.size > @params.size && !uses_varargs
-        raise TemplateError.new("macro #{@name} takes not more than #{@params.size} argument(s)", 0)
-      end
+      # A keyword names a parameter only when no positional argument filled it.
+      extra = kwargs.dup
+      @params.each_with_index { |(pname, _), i| extra.delete(pname) if i >= args.size }
+      takes_caller = accesses_caller? && !param?("caller")
+      passed_caller = takes_caller ? extra.delete("caller") : nil
+      check_arguments(args, extra)
       work.push_scope
       begin
-        remaining_args = args.size > @params.size ? args[@params.size..] : [] of AnyValue
-        work["varargs"] = AnyValue.new(remaining_args)
-        remaining_kwargs = kwargs.dup
-        @params.each { |(pname, _)| remaining_kwargs.delete(pname) }
-        if !remaining_kwargs.empty? && !uses_kwargs
-          raise TemplateError.new("macro #{@name} takes no keyword argument '#{remaining_kwargs.first_key}'", 0)
+        if catch_varargs?
+          rest = args.size > @params.size ? args[@params.size..] : [] of AnyValue
+          work["varargs"] = AnyValue.new(TupleValue.new(rest))
         end
-        work["kwargs"] = AnyValue.new(remaining_kwargs)
-        # Ansible validates the macro's required parameters before running
-        # its body and fails the task with "parameter '<name>' was not
-        # provided" (live-verified vs ansible-core 2.21.6; plain Jinja2
-        # leaves the parameter undefined instead).
-        @params.each_with_index do |(pname, default), i|
-          next if i < args.size || kwargs.has_key?(pname) || default
-          raise TemplateError.new("parameter '#{pname}' was not provided", 0)
-        end
-        @params.each_with_index do |(pname, default), i|
-          if i < args.size && kwargs.has_key?(pname)
-            raise TemplateError.new("macro #{@name} takes no keyword argument '#{pname}'", 0)
-          end
-          value = if i < args.size
-                    args[i]
-                  elsif kwargs.has_key?(pname)
-                    kwargs[pname]
-                  elsif default
-                    Evaluator.new(@closure, @engine).eval(default.not_nil!)
-                  else
-                    AnyValue.new(nil)
-                  end
-          work[pname] = value
-        end
-        if (caller_val = ctx["__caller__"]?) && !work.has_key?("caller")
-          work["caller"] = caller_val
-        end
+        work["kwargs"] = AnyValue.new(extra) if catch_kwargs?
+        bind_parameters(args, kwargs, work)
+        work["caller"] = passed_caller || work.undefined_named("caller", "No caller defined") if takes_caller
         # The caller's render counts the body's output nodes, also when the
         # macro came from an imported module or another scope.
         old_counts = work.output_counts
         work.output_counts = ctx.output_counts
         begin
           rendered = KrikriJinja.capturing_output(work) do
-            KrikriJinja.with_call_depth(work) do
-              Evaluator.new(work, @engine).render_nodes_to_string(@body)
-            end
+            render_body(work)
           end
         ensure
           work.output_counts = old_counts
@@ -295,30 +252,83 @@ module KrikriJinja
         work.pop_scope
       end
     end
+
+    protected def render_body(work : Context) : String
+      KrikriJinja.with_call_depth(work) do
+        Evaluator.new(work, @engine).render_nodes_to_string(@body)
+      end
+    end
+
+    private def check_arguments(args : Array(AnyValue), extra : Hash(String, AnyValue)) : Nil
+      label = macro_name ? "'#{@name}'" : "None"
+      if !extra.empty? && !catch_kwargs?
+        if extra.has_key?("caller")
+          raise TemplateError.new("macro #{label} was invoked with two values for the special caller argument. " \
+                                  "This is most likely a bug.", 0)
+        end
+        raise TemplateError.new("macro #{label} takes no keyword argument '#{extra.first_key}'", 0)
+      end
+      if args.size > @params.size && !catch_varargs?
+        raise TemplateError.new("macro #{label} takes not more than #{@params.size} argument(s)", 0)
+      end
+    end
+
+    private def bind_parameters(args : Array(AnyValue), kwargs : Hash(String, AnyValue), work : Context) : Nil
+      # Ansible validates the macro's required parameters before running
+      # its body and fails the task with "parameter '<name>' was not
+      # provided" (live-verified vs ansible-core 2.21.6; plain Jinja2
+      # leaves the parameter undefined instead).
+      if require_parameters?
+        @params.each_with_index do |(pname, default), i|
+          next if i < args.size || kwargs.has_key?(pname) || default
+          raise TemplateError.new("parameter '#{pname}' was not provided", 0)
+        end
+      end
+      @params.each_with_index do |(pname, default), i|
+        work[pname] = if i < args.size
+                        args[i]
+                      elsif value = kwargs[pname]?
+                        value
+                      elsif default
+                        Evaluator.new(@closure, @engine).eval(default.not_nil!)
+                      else
+                        work.undefined_named(pname, "parameter '#{pname}' was not provided")
+                      end
+      end
+    end
   end
 
-  # Caller body passed to macros via {% call %}.
-  class CallerCallable < Callable
-    def initialize(@body : Array(Nodes::Node), @ctx : Context, @params : Array(String) = [] of String,
-                   @engine : Engine? = nil)
+  # The body of a {% call %} block: an anonymous macro closed over the scope
+  # of the call statement, passed to the called macro as `caller`.
+  class CallerCallable < MacroCallable
+    def initialize(body : Array(Nodes::Node), ctx : Context, params : Array(String) = [] of String,
+                   engine : Engine? = nil)
+      super("None", params.map { |p| {p, nil.as(ExprNode?)} }, body, ctx, engine)
+      @scope_depth = ctx.scopes.size
+    end
+
+    protected def macro_name : String?
+      nil
+    end
+
+    protected def require_parameters? : Bool
+      false
+    end
+
+    protected def render_body(work : Context) : String
+      Evaluator.new(work, engine).render_nodes_to_string(body)
     end
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
-      if args.size != @params.size
-        raise TemplateError.new("macro takes not more than #{@params.size} argument(s)", 0)
+      depth = closure.call_depth
+      if depth.caller_depth >= MAX_TEMPLATE_NESTING
+        raise TemplateRecursionError.new(0)
       end
-      ctx.push_scope
+      depth.caller_depth += 1
       begin
-        ctx["caller"] = AnyValue.new(self)
-        @params.each_with_index do |pname, i|
-          ctx[pname] = args[i]? || AnyValue.new(nil)
-        end
-        r = KrikriJinja.capturing_output(ctx) do
-          Evaluator.new(ctx, @engine).render_nodes_to_string(@body)
-        end
-        ctx.autoescape ? AnyValue.new(Markup.new(r)) : AnyValue.new(r)
+        closure.with_scope_depth(@scope_depth) { super }
       ensure
-        ctx.pop_scope
+        depth.caller_depth -= 1
       end
     end
   end
@@ -364,6 +374,11 @@ module KrikriJinja
     # Jinja's `ext.i18n.trimmed` policy: when set, every `{% trans %}` block
     # trims its text unless the block itself says `notrimmed`.
     property i18n_trimmed : Bool = false
+    # The text of a method read without calling it; Python's repr when nil.
+    property bound_method_text : Proc(BoundMethod, String)?
+    # What converting such a method to JSON gives (the hook may raise its own
+    # error); nil raises Python's "not JSON serializable".
+    property bound_method_json : Proc(BoundMethod, JSON::Any)?
 
     @@cache_limit = 4096
     @template_cache : Hash(String, Nodes::TemplateNode)
@@ -401,6 +416,8 @@ module KrikriJinja
       copy.finalize = @finalize
       copy.dict_pair_unpacking = @dict_pair_unpacking
       copy.i18n_trimmed = @i18n_trimmed
+      copy.bound_method_text = @bound_method_text
+      copy.bound_method_json = @bound_method_json
       @rwlock.read do
         @globals.each { |key, value| copy.globals[key] = value }
         @filters.each { |key, value| copy.filters[key] = value }
@@ -698,6 +715,8 @@ module KrikriJinja
     def initialize(@ctx, engine : Engine? = nil, buf : ::IO? = nil)
       @engine = engine || Engine.new
       @out = buf.is_a?(::IO) ? buf : IO::Memory.new
+      @ctx.bound_method_text = @engine.bound_method_text
+      @ctx.bound_method_json = @engine.bound_method_json
     end
 
     def output : ::IO
@@ -822,7 +841,7 @@ module KrikriJinja
       return if saw_literal || chunks.size != 1
       value = chunks[0]
       case value.raw
-      when Array, Hash, TupleValue, Int64, Float64, Bool, Nil, BigIntValue
+      when Array, Hash, TupleValue, Int64, Float64, Bool, Nil, BigIntValue, BoundMethod
         value
       else
         nil
@@ -1156,19 +1175,9 @@ module KrikriJinja
 
     private def render_call(node : Nodes::CallNode)
       @ctx.output_counts.try(&.note_result_node)
-      if body = node.body
-        @ctx.push_scope
-        @ctx["__caller__"] = AnyValue.new(CallerCallable.new(body, @ctx, node.call_params, @engine))
-        begin
-          result = eval(Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line))
-          @out << stringify(result)
-        ensure
-          @ctx.pop_scope
-        end
-      else
-        result = eval(Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line))
-        @out << stringify(result)
-      end
+      caller_value = node.body.try { |body| AnyValue.new(CallerCallable.new(body, @ctx, node.call_params, @engine)) }
+      call = Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line)
+      @out << stringify(eval_call(call, caller_value))
     end
 
     private def render_filter_block(node : Nodes::FilterBlockNode)
@@ -1940,7 +1949,9 @@ module KrikriJinja
         return @ctx.undefined_named(undefined.name || expr.attr || "value", undefined.hint) if undefined.chainable
         raise TemplateError.new(KrikriJinja.undefined_message(undefined), expr.line, kind: ErrorKind::Undefined)
       end
-      get_attr(obj, expr.attr) || (expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any)
+      found = get_attr(obj, expr.attr)
+      return @ctx.adopt(found) if found
+      expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any
     end
 
     private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue
@@ -2044,13 +2055,13 @@ module KrikriJinja
                else
                  get_attr(obj, key.raw.as?(String) || stringify(key)) || @ctx.undefined_any
                end
-      result || @ctx.undefined_any
+      result ? @ctx.adopt(result) : @ctx.undefined_any
     end
 
     # Jinja2's `value['name']`: with no such item, the Python method or
     # attribute of that name.
     private def method_subscript(obj : AnyValue, key : AnyValue) : AnyValue?
-      key.raw.as?(String).try { |name| PyMethods.lookup(obj, name) }
+      key.raw.as?(String).try { |name| PyMethods.lookup(obj, name).try { |found| @ctx.adopt(found) } }
     end
 
     private def non_index_subscript(obj : AnyValue, key : AnyValue) : AnyValue
@@ -2155,9 +2166,10 @@ module KrikriJinja
       {positional, eval_kwargs(kw_exprs)}
     end
 
-    private def eval_call(expr : Nodes::CallExprNode) : AnyValue
+    private def eval_call(expr : Nodes::CallExprNode, caller_value : AnyValue? = nil) : AnyValue
       func = eval(expr.func)
       args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
+      kwargs["caller"] = caller_value if caller_value
       case raw = func.raw
       when Callable
         result = raw.call(args, kwargs, @ctx)
