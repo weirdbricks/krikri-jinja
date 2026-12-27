@@ -154,8 +154,12 @@ module KrikriJinja
     getter params : Array(Tuple(String, ExprNode?))
     getter body : Array(Nodes::Node)
     getter closure : Context
+    # The engine of the render that defined the macro: its finalize, loader
+    # lexer options and other settings apply to the body and the defaults,
+    # however and wherever the macro is later called.
+    getter engine : Engine?
 
-    def initialize(@name, @params, @body, @closure)
+    def initialize(@name, @params, @body, @closure, @engine : Engine? = nil)
     end
 
     def references_special?(body : Array(Nodes::Node), name : String) : Bool
@@ -264,7 +268,7 @@ module KrikriJinja
                   elsif kwargs.has_key?(pname)
                     kwargs[pname]
                   elsif default
-                    Evaluator.new(@closure).eval(default.not_nil!)
+                    Evaluator.new(@closure, @engine).eval(default.not_nil!)
                   else
                     AnyValue.new(nil)
                   end
@@ -273,8 +277,18 @@ module KrikriJinja
         if (caller_val = ctx["__caller__"]?) && !work.has_key?("caller")
           work["caller"] = caller_val
         end
-        rendered = KrikriJinja.with_call_depth(work) do
-          Evaluator.new(work).render_nodes_to_string(@body)
+        # The caller's render counts the body's output nodes, also when the
+        # macro came from an imported module or another scope.
+        old_counts = work.output_counts
+        work.output_counts = ctx.output_counts
+        begin
+          rendered = KrikriJinja.capturing_output(work) do
+            KrikriJinja.with_call_depth(work) do
+              Evaluator.new(work, @engine).render_nodes_to_string(@body)
+            end
+          end
+        ensure
+          work.output_counts = old_counts
         end
         work.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
       ensure
@@ -285,7 +299,8 @@ module KrikriJinja
 
   # Caller body passed to macros via {% call %}.
   class CallerCallable < Callable
-    def initialize(@body : Array(Nodes::Node), @ctx : Context, @params : Array(String) = [] of String)
+    def initialize(@body : Array(Nodes::Node), @ctx : Context, @params : Array(String) = [] of String,
+                   @engine : Engine? = nil)
     end
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
@@ -298,7 +313,9 @@ module KrikriJinja
         @params.each_with_index do |pname, i|
           ctx[pname] = args[i]? || AnyValue.new(nil)
         end
-        r = Evaluator.new(ctx).render_nodes_to_string(@body)
+        r = KrikriJinja.capturing_output(ctx) do
+          Evaluator.new(ctx, @engine).render_nodes_to_string(@body)
+        end
         ctx.autoescape ? AnyValue.new(Markup.new(r)) : AnyValue.new(r)
       ensure
         ctx.pop_scope
@@ -556,6 +573,27 @@ module KrikriJinja
       Evaluator.new(ctx, self).render_template_value(node)
     end
 
+    # `render_parsed` and `render_parsed_value` in one render, plus what the
+    # render output; see `RenderResult` for what is counted. Arguments are
+    # those of `render_parsed`.
+    def render_parsed_result(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
+                             resolver : VariableResolver? = nil,
+                             undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : RenderResult
+      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
+      ctx.host_context = host_context
+      ctx.resolver = resolver
+      variables.each { |key, value| ctx[key] = value }
+      counts = OutputCounts.new
+      ctx.output_counts = counts
+      text, value = Evaluator.new(ctx, self).render_template_both(node)
+      RenderResult.new(text, value, counts.output_nodes, counts.none_outputs, counts.result_nodes)
+    end
+
+    # `render_parsed_result` for a source string.
+    def render_result(source : String, variables : Hash(String, AnyValue) = {} of String => AnyValue) : RenderResult
+      render_parsed_result(parsed_template(source), variables)
+    end
+
     # `render_parsed_value` for a source string: see the native-typing note
     # there. Useful for hosts that render block-tag templates (e.g.
     # lookup('template', ...)) and need the container/scalar value rather
@@ -737,6 +775,11 @@ module KrikriJinja
     # native_concat rule); otherwise returns the rendered string. Finalize is
     # applied per output node exactly as in render_template.
     def render_template_value(node : Nodes::TemplateNode) : AnyValue
+      render_template_both(node)[1]
+    end
+
+    # The rendered text together with the value `render_template_value` gives.
+    def render_template_both(node : Nodes::TemplateNode) : Tuple(String, AnyValue)
       old_chunks = @capture_chunks
       old_literal = @saw_literal_text
       chunks = [] of AnyValue
@@ -745,10 +788,7 @@ module KrikriJinja
       begin
         text = render_template(node)
         literal = @saw_literal_text
-        if native = native_captured_value(chunks, literal)
-          return native
-        end
-        AnyValue.new(text)
+        {text, native_captured_value(chunks, literal) || AnyValue.new(text)}
       ensure
         @capture_chunks = old_chunks
         @saw_literal_text = old_literal
@@ -860,9 +900,9 @@ module KrikriJinja
         render_block_chain(chain, 0)
       when Nodes::MacroNode
         if @macro_frames.empty?
-          @ctx[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx))
+          @ctx[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
         else
-          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx))
+          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
         end
       when Nodes::CallNode
         render_call(node)
@@ -928,6 +968,9 @@ module KrikriJinja
     private def render_output(node : Nodes::OutputNode)
       value = eval(node.expr)
       unless @suppress_finalize
+        if counts = @ctx.output_counts
+          counts.note_output_node(value.raw.nil?)
+        end
         if finalize = @engine.finalize
           value = finalize.call(value)
         end
@@ -1059,7 +1102,7 @@ module KrikriJinja
 
     private def render_set(node : Nodes::SetNode)
       if body = node.body
-        rendered, chunks, saw_literal = render_nodes_captured(body)
+        rendered, chunks, saw_literal = KrikriJinja.capturing_output(@ctx) { render_nodes_captured(body) }
         if fname = node.filter_name
           f = @ctx.filter(fname) ||
               raise KrikriJinja.unknown_name_error("filter", fname, node.line)
@@ -1112,9 +1155,10 @@ module KrikriJinja
     end
 
     private def render_call(node : Nodes::CallNode)
+      @ctx.output_counts.try(&.note_result_node)
       if body = node.body
         @ctx.push_scope
-        @ctx["__caller__"] = AnyValue.new(CallerCallable.new(body, @ctx, node.call_params))
+        @ctx["__caller__"] = AnyValue.new(CallerCallable.new(body, @ctx, node.call_params, @engine))
         begin
           result = eval(Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line))
           @out << stringify(result)
@@ -1128,7 +1172,8 @@ module KrikriJinja
     end
 
     private def render_filter_block(node : Nodes::FilterBlockNode)
-      rendered = render_nodes_to_string(node.body)
+      @ctx.output_counts.try(&.note_result_node)
+      rendered = KrikriJinja.capturing_output(@ctx) { render_nodes_to_string(node.body) }
       @ctx.push_scope
       @ctx["__filter_block__"] = AnyValue.new(Markup.new(rendered))
       begin
@@ -1152,7 +1197,8 @@ module KrikriJinja
       @ctx.push_scope
       begin
         bound.each { |(name, value)| @ctx[name] = value }
-        message = render_trans_message(trans_body(node))
+        message = KrikriJinja.capturing_output(@ctx) { render_trans_message(trans_body(node)) }
+        @ctx.output_counts.try(&.note_output_node(false))
         if finalize = @engine.finalize
           # A translation is one message, so finalize runs once over the
           # substituted text, then the result is escaped like any output
@@ -1265,6 +1311,7 @@ module KrikriJinja
         sub_ctx = Context.new(@ctx.globals, @ctx.loader, @ctx.autoescape, @ctx.undefined, @ctx.filters, @ctx.tests, @ctx.rwlock)
         sub_ctx.host_context = @ctx.host_context
         sub_ctx.call_depth = @ctx.call_depth
+        sub_ctx.output_counts = @ctx.output_counts
         sub_eval = Evaluator.new(sub_ctx, @engine)
         KrikriJinja.with_call_depth(@ctx, node.line) do
           sub_eval.render_template(sub_node)
@@ -1303,6 +1350,7 @@ module KrikriJinja
       sub_ctx = Context.new(context_ctx.globals, context_ctx.loader, context_ctx.autoescape, context_ctx.undefined, context_ctx.filters, context_ctx.tests, context_ctx.rwlock)
       sub_ctx.host_context = context_ctx.host_context
       sub_ctx.call_depth = context_ctx.call_depth
+      sub_ctx.output_counts = context_ctx.output_counts
       if node.context
         sub_ctx.resolver = context_ctx.resolver
         # {% import ... with context %}: the imported module resolves names
@@ -1341,7 +1389,7 @@ module KrikriJinja
       body.each do |n|
         case n
         when Nodes::MacroNode
-          ctx[n.name] = AnyValue.new(MacroCallable.new(n.name, n.params, n.body, ctx))
+          ctx[n.name] = AnyValue.new(MacroCallable.new(n.name, n.params, n.body, ctx, @engine))
         when Nodes::SetNode
           if n.targets.size == 1
             ctx[n.targets.first] = Evaluator.new(ctx, @engine).eval(n.expr)
@@ -1963,7 +2011,9 @@ module KrikriJinja
                  (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
                when TupleValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 unless k.is_a?(Int64)
+                   return key.raw.as?(String).try { |field| raw.field(field) } || non_index_subscript(obj, key)
+                 end
                  idx = k
                  if idx < -raw.items.size.to_i64 || idx >= raw.items.size.to_i64
                    # Same strict out-of-range treatment as the Array branch

@@ -2898,6 +2898,52 @@ add("unknown filter in untaken branch", "{% if false %}{{ x | nofilter }}{% endi
 add("unknown filter in untaken condexpr", "{{ x | nofilter if false else 1 }}")
 add("unknown test in untaken branch", "{% if false %}{% if x is notest %}{% endif %}{% endif %}ok")
 add("extra closing brace", "{{ 1 }}}")
+# --- finalize reaches macro and call bodies (issue 11) ----------------------
+_fin = {"finalize": "mark_none"}
+for i, template in enumerate([
+    "{% macro m() %}<{{ none }}>{% endmacro %}{{ m() }}",
+    "{% macro m(a=none) %}{{ a }}{% endmacro %}{{ m() }}|{{ m(none) }}|{{ m(a=none) }}",
+    "{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}({{ none }}){% endcall %}",
+    "{% macro c() %}{{ caller(none) }}{% endmacro %}{% call(x) c() %}({{ x }}){% endcall %}",
+    "{% macro o() %}{% macro i() %}{{ none }}{% endmacro %}{{ i() }}{% endmacro %}{{ o() }}",
+    "{% macro r(n) %}{{ none }}{% if n %}{{ r(n - 1) }}{% endif %}{% endmacro %}{{ r(3) }}",
+    "{% macro m() %}{{ none }}{% endmacro %}{% set ns = namespace(f=m) %}{{ ns.f() }}",
+    "{% macro m() %}{{ none }}{% endmacro %}{% macro app(f) %}{{ f() }}{% endmacro %}{{ app(m) }}",
+    "{% macro m() %}{% for x in [none] %}{{ x }}{% endfor %}{% endmacro %}{{ m() }}",
+    "{% macro m() %}{% set s %}{{ none }}{% endset %}{{ s }}{% filter upper %}{{ none }}a{% endfilter %}{% endmacro %}{{ m() }}",
+    "{% macro m() %}{{ varargs[0] }}{{ kwargs.k }}{% endmacro %}{{ m(none, k=none) }}",
+    "{% macro m() %}{{ none }}{% endmacro %}{% for x in [1, 2] %}{{ m() }}{% endfor %}",
+    "{% macro m() %}{{ none }}{% endmacro %}{% set x = m() %}{{ x | length }}",
+]):
+    add(f"finalize in macro {i}", template, **_fin)
+_lib = {"lib.j2": "{% macro m(a=none) %}{{ a }}{{ none }}{% include 'inc.j2' %}{% endmacro %}", "inc.j2": "[{{ none }}]"}
+add("finalize imported macro", "{% import 'lib.j2' as l %}{{ l.m() }}", templates=_lib, **_fin)
+add("finalize from-imported macro", "{% from 'lib.j2' import m %}{{ m() }}", templates=_lib, **_fin)
+add("finalize imported macro with context", "{% from 'lib.j2' import m with context %}{{ m() }}", templates=_lib, **_fin)
+add("finalize macro in block", "{% extends 'base.j2' %}{% block b %}{% macro m() %}{{ none }}{% endmacro %}{{ m() }}{{ super() }}{% endblock %}", templates={"base.j2": "{% block b %}{{ none }}{% endblock %}"}, **_fin)
+add("trim_blocks include in macro", "{% macro m() %}{% include 'i.j2' %}{% endmacro %}{{ m() }}", templates={"i.j2": "{% if true %}\nx\n{% endif %}\n"}, trim_blocks=True)
+# --- groupby results are named tuples (issue 12) ----------------------------
+_g = {"items": [{"k": "b", "v": 2}, {"k": "a", "v": 1}, {"k": "b", "v": 3}]}
+for i, template in enumerate([
+    "{{ items|groupby('k') }}",
+    "{{ (items|groupby('k'))[0] }}",
+    "{{ items|groupby('k')|list|string }}",
+    "{{ items|groupby('k')|tojson }}",
+    "{{ items|groupby('k')|tojson(indent=2) }}",
+    "{{ (1, (2, 3))|tojson(indent=2) }} {{ ()|tojson(indent=2) }}",
+    "{% set g = (items|groupby('k'))[0] %}{{ g.grouper }} {{ g['grouper'] }} {{ g[0] }} {{ g.0 }} {{ g[-1]|length }} {{ g.list|length }} {{ g['list']|length }} {{ g|attr('grouper') }} {{ g|length }}",
+    "{% set g = (items|groupby('k'))[0] %}{{ g.nope is defined }} {{ g['nope'] is defined }} {{ g is sequence }} {{ g is iterable }} {{ g is mapping }} {{ g|list }} {{ g|first }} {{ g|last|length }}",
+    "{% for a, b in items|groupby('k') %}{{ a }}{{ b|length }};{% endfor %}",
+    "{% set a, b = (items|groupby('k'))[1] %}{{ a }}{{ b|length }}",
+    "{{ items|groupby('k')|map(attribute='grouper')|list }} {{ items|groupby('k')|map(attribute=0)|list }} {{ items|groupby('k')|map('first')|join }}",
+    "{{ items|groupby('k')|selectattr('grouper', 'eq', 'a')|list|length }} {{ items|groupby('k')|sort(attribute='grouper', reverse=true)|map(attribute='grouper')|join }}",
+    "{% for g in items|groupby('k') %}{{ g|reverse|list|length }}{{ g == ('a', g.list) }}{{ g[0:1] }}{% endfor %}",
+    "{{ (items|groupby('k'))[0] + (1,) }}",
+    "{{ dict(items|groupby('k')).keys()|list }}",
+    "{% set l = [1, 2] %}{{ l.grouper is defined }} {{ l.list is defined }}",
+    "{{ (1, 2).grouper is defined }}",
+]):
+    add(f"groupby tuple {i}", template, _g)
 
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)

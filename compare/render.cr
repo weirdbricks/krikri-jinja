@@ -21,6 +21,7 @@ cases.each do |case_json|
   autoescape = false
   strict_undefined = false
   i18n_trimmed = false
+  mark_none = false
   if env = case_json["env"]?
     opts = KrikriJinja::LexerOptions.new(
       trim_blocks: env["trim_blocks"]?.try(&.as_bool?) || false,
@@ -30,6 +31,7 @@ cases.each do |case_json|
     autoescape = env["autoescape"]?.try(&.as_bool?) || false
     strict_undefined = env["undefined"]?.try(&.as_s?) == "strict"
     i18n_trimmed = env["i18n_trimmed"]?.try(&.as_bool?) || false
+    mark_none = env["finalize"]?.try(&.as_s?) == "mark_none"
   end
 
   begin
@@ -37,6 +39,9 @@ cases.each do |case_json|
     engine = KrikriJinja::Engine.new(loader, options: opts, autoescape: autoescape,
       undefined: strict_undefined ? KrikriJinja::StrictUndefined.new : KrikriJinja::Undefined.new)
     engine.i18n_trimmed = i18n_trimmed
+    if mark_none
+      engine.finalize = ->(v : KrikriJinja::AnyValue) { v.raw.nil? ? KrikriJinja::AnyValue.new("~") : v }
+    end
     vars = {} of String => KrikriJinja::AnyValue
     data_json.as_h.each do |k, v|
       vars[k] = KrikriJinja.from_json_any(v)

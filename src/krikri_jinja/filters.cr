@@ -553,12 +553,13 @@ module KrikriJinja
     # (fields grouper/list) - json.dumps (debug:/tojson) serializes them
     # as ARRAYS and item.0/item.1 indexing works; a {grouper: ..., list:
     # ...} hash renders as an object and breaks both.
+    field_names = ["grouper", "list"]
     grouped = groups.map do |k, _ck, items|
-      AnyValue.new([k, AnyValue.new(items)])
+      AnyValue.new(TupleValue.new([k, AnyValue.new(items)], field_names))
     end
     sorted_groups = stable_sort(grouped) do |a, b|
-      ka = a.raw.as(Array)[0]
-      kb = b.raw.as(Array)[0]
+      ka = a.raw.as(TupleValue).items[0]
+      kb = b.raw.as(TupleValue).items[0]
       compare_values(ka, kb)
     end
     AnyValue.new(sorted_groups)
@@ -1192,22 +1193,10 @@ module KrikriJinja
       if idx = name.to_i64?
         (0 <= idx < raw.items.size) ? raw.items[idx] : nil
       else
-        PyMethods.lookup(obj, name)
+        raw.field(name) || PyMethods.lookup(obj, name)
       end
     when Array, String
       case name
-      when "grouper", "list"
-        # Real Jinja2 3.x groupby yields _GroupTuple namedtuples - a pair
-        # supporting BOTH .grouper/.list attribute access and tuple
-        # indexing/serialization. The groupby filter emits a plain
-        # 2-element array; resolving these two field names on a 2-element
-        # array emulates the namedtuple (a plain list has no .grouper
-        # attribute in real Jinja either - it renders as undefined - but
-        # no real template does that).
-        if raw.is_a?(Array) && raw.size == 2
-          return raw[name == "grouper" ? 0 : 1]
-        end
-        nil
       when "first"
         case raw
         when Array  then raw.first?
@@ -1300,13 +1289,7 @@ module KrikriJinja
     when Markup
       json_string(io, v.value)
     when HostObject then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, indent, depth)
-    when TupleValue
-      io << "["
-      v.items.each_with_index do |item, i|
-        io << ", " if i > 0
-        json_write(io, item.raw, indent, depth + 1)
-      end
-      io << "]"
+    when TupleValue then json_write(io, v.items, indent, depth)
     when Array
       io << "["
       if indent && !v.empty?

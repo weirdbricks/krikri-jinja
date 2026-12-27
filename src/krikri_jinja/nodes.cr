@@ -34,8 +34,16 @@ module KrikriJinja
   # parentheses and supports iteration/unpacking/indexing like an array.
   class TupleValue
     getter items : Array(AnyValue)
+    # Attribute names of the items, in order, for a named tuple
+    # (`groupby`'s `grouper` and `list`); nil for a plain tuple.
+    getter field_names : Array(String)?
 
-    def initialize(@items)
+    def initialize(@items, @field_names : Array(String)? = nil)
+    end
+
+    # The item called *name*, or nil when there is no such field.
+    def field(name : String) : AnyValue?
+      @field_names.try(&.index(name)).try { |i| @items[i]? }
     end
   end
 

@@ -28,6 +28,70 @@ module KrikriJinja
     end
   end
 
+  # What one render has output so far, shared by every context of that render.
+  class OutputCounts
+    getter output_nodes : Int64 = 0_i64
+    getter none_outputs : Int64 = 0_i64
+    getter result_nodes : Int64 = 0_i64
+    # Above zero while rendering into a buffer that an expression or
+    # statement consumes (macro body, set block, ...).
+    property capture_depth : Int32 = 0
+
+    def note_output_node(none : Bool) : Nil
+      @output_nodes += 1
+      @none_outputs += 1 if none
+      note_result_node
+    end
+
+    def note_result_node : Nil
+      @result_nodes += 1 if @capture_depth == 0
+    end
+  end
+
+  # What a render produced and what it output, from `Engine#render_result`.
+  #
+  # An output node is one evaluation of a `{{ }}`, or of a `{% trans %}`
+  # block (its substitutions are part of that one message). A node inside a
+  # loop counts once per iteration, and one in a branch not taken or in a
+  # macro never called does not count.
+  #
+  # * `output_nodes` counts every output node evaluated anywhere: top level,
+  #   blocks, loops, includes, and also macro bodies, `{% call %}` bodies, set
+  #   blocks and filter blocks, whose text may never reach the result.
+  # * `none_outputs` is how many of `output_nodes` had the value `None` before
+  #   `finalize` (an undefined value is not `None`).
+  # * `result_nodes` counts only what was written to the result itself: output
+  #   nodes outside macro bodies, call bodies, set blocks and filter blocks,
+  #   plus one for each `{% call %}` and `{% filter %}` statement there. A
+  #   macro call `{{ m() }}` is one node however much the macro body does.
+  #
+  # So `result_nodes == 0` means nothing but literal text was output, while an
+  # empty `text` with `result_nodes > 0` means an empty string was output.
+  # `{% do %}`, `{% debug %}` and literal text are never counted.
+  struct RenderResult
+    # The rendered text, as from `render_parsed`.
+    getter text : String
+    # The native value or the text, as from `render_parsed_value`.
+    getter value : AnyValue
+    getter output_nodes : Int64
+    getter none_outputs : Int64
+    getter result_nodes : Int64
+
+    def initialize(@text, @value, @output_nodes, @none_outputs, @result_nodes)
+    end
+  end
+
+  # Runs the block with its output counted as captured, not as result output.
+  def self.capturing_output(ctx : Context, & : -> T) : T forall T
+    counts = ctx.output_counts
+    counts.capture_depth += 1 if counts
+    begin
+      yield
+    ensure
+      counts.capture_depth -= 1 if counts
+    end
+  end
+
   class Context
     getter scopes : Array(Hash(String, AnyValue))
     getter globals : Hash(String, AnyValue)
@@ -57,6 +121,8 @@ module KrikriJinja
     # take, not a private one.
     getter rwlock : Sync::RWLock
     property call_depth : CallDepth
+    # Set only for a render that reports what it output.
+    property output_counts : OutputCounts?
 
     def initialize(@globals : Hash(String, AnyValue) = {} of String => AnyValue,
                    @loader : Loader? = nil,

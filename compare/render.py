@@ -48,6 +48,8 @@ for case in cases:
         autoescape=env_opts.get("autoescape", False),
         undefined=StrictUndefined if env_opts.get("undefined") == "strict" else Undefined,
     )
+    if env_opts.get("finalize") == "mark_none":
+        env.finalize = lambda v: "~" if v is None else v
     if env_opts.get("i18n"):
         # documented no-op gettext backend, so a trans block renders its body
         env.install_null_translations()

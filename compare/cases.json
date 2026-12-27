@@ -13650,5 +13650,507 @@
   "name": "extra closing brace",
   "template": "{{ 1 }}}",
   "data": {}
+ },
+ {
+  "name": "finalize in macro 0",
+  "template": "{% macro m() %}<{{ none }}>{% endmacro %}{{ m() }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 1",
+  "template": "{% macro m(a=none) %}{{ a }}{% endmacro %}{{ m() }}|{{ m(none) }}|{{ m(a=none) }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 2",
+  "template": "{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}({{ none }}){% endcall %}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 3",
+  "template": "{% macro c() %}{{ caller(none) }}{% endmacro %}{% call(x) c() %}({{ x }}){% endcall %}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 4",
+  "template": "{% macro o() %}{% macro i() %}{{ none }}{% endmacro %}{{ i() }}{% endmacro %}{{ o() }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 5",
+  "template": "{% macro r(n) %}{{ none }}{% if n %}{{ r(n - 1) }}{% endif %}{% endmacro %}{{ r(3) }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 6",
+  "template": "{% macro m() %}{{ none }}{% endmacro %}{% set ns = namespace(f=m) %}{{ ns.f() }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 7",
+  "template": "{% macro m() %}{{ none }}{% endmacro %}{% macro app(f) %}{{ f() }}{% endmacro %}{{ app(m) }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 8",
+  "template": "{% macro m() %}{% for x in [none] %}{{ x }}{% endfor %}{% endmacro %}{{ m() }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 9",
+  "template": "{% macro m() %}{% set s %}{{ none }}{% endset %}{{ s }}{% filter upper %}{{ none }}a{% endfilter %}{% endmacro %}{{ m() }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 10",
+  "template": "{% macro m() %}{{ varargs[0] }}{{ kwargs.k }}{% endmacro %}{{ m(none, k=none) }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 11",
+  "template": "{% macro m() %}{{ none }}{% endmacro %}{% for x in [1, 2] %}{{ m() }}{% endfor %}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize in macro 12",
+  "template": "{% macro m() %}{{ none }}{% endmacro %}{% set x = m() %}{{ x | length }}",
+  "data": {},
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize imported macro",
+  "template": "{% import 'lib.j2' as l %}{{ l.m() }}",
+  "data": {},
+  "templates": {
+   "lib.j2": "{% macro m(a=none) %}{{ a }}{{ none }}{% include 'inc.j2' %}{% endmacro %}",
+   "inc.j2": "[{{ none }}]"
+  },
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize from-imported macro",
+  "template": "{% from 'lib.j2' import m %}{{ m() }}",
+  "data": {},
+  "templates": {
+   "lib.j2": "{% macro m(a=none) %}{{ a }}{{ none }}{% include 'inc.j2' %}{% endmacro %}",
+   "inc.j2": "[{{ none }}]"
+  },
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize imported macro with context",
+  "template": "{% from 'lib.j2' import m with context %}{{ m() }}",
+  "data": {},
+  "templates": {
+   "lib.j2": "{% macro m(a=none) %}{{ a }}{{ none }}{% include 'inc.j2' %}{% endmacro %}",
+   "inc.j2": "[{{ none }}]"
+  },
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "finalize macro in block",
+  "template": "{% extends 'base.j2' %}{% block b %}{% macro m() %}{{ none }}{% endmacro %}{{ m() }}{{ super() }}{% endblock %}",
+  "data": {},
+  "templates": {
+   "base.j2": "{% block b %}{{ none }}{% endblock %}"
+  },
+  "env": {
+   "finalize": "mark_none"
+  }
+ },
+ {
+  "name": "trim_blocks include in macro",
+  "template": "{% macro m() %}{% include 'i.j2' %}{% endmacro %}{{ m() }}",
+  "data": {},
+  "templates": {
+   "i.j2": "{% if true %}\nx\n{% endif %}\n"
+  },
+  "env": {
+   "trim_blocks": true
+  }
+ },
+ {
+  "name": "groupby tuple 0",
+  "template": "{{ items|groupby('k') }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 1",
+  "template": "{{ (items|groupby('k'))[0] }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 2",
+  "template": "{{ items|groupby('k')|list|string }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 3",
+  "template": "{{ items|groupby('k')|tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 4",
+  "template": "{{ items|groupby('k')|tojson(indent=2) }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 5",
+  "template": "{{ (1, (2, 3))|tojson(indent=2) }} {{ ()|tojson(indent=2) }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 6",
+  "template": "{% set g = (items|groupby('k'))[0] %}{{ g.grouper }} {{ g['grouper'] }} {{ g[0] }} {{ g.0 }} {{ g[-1]|length }} {{ g.list|length }} {{ g['list']|length }} {{ g|attr('grouper') }} {{ g|length }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 7",
+  "template": "{% set g = (items|groupby('k'))[0] %}{{ g.nope is defined }} {{ g['nope'] is defined }} {{ g is sequence }} {{ g is iterable }} {{ g is mapping }} {{ g|list }} {{ g|first }} {{ g|last|length }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 8",
+  "template": "{% for a, b in items|groupby('k') %}{{ a }}{{ b|length }};{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 9",
+  "template": "{% set a, b = (items|groupby('k'))[1] %}{{ a }}{{ b|length }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 10",
+  "template": "{{ items|groupby('k')|map(attribute='grouper')|list }} {{ items|groupby('k')|map(attribute=0)|list }} {{ items|groupby('k')|map('first')|join }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 11",
+  "template": "{{ items|groupby('k')|selectattr('grouper', 'eq', 'a')|list|length }} {{ items|groupby('k')|sort(attribute='grouper', reverse=true)|map(attribute='grouper')|join }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 12",
+  "template": "{% for g in items|groupby('k') %}{{ g|reverse|list|length }}{{ g == ('a', g.list) }}{{ g[0:1] }}{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 13",
+  "template": "{{ (items|groupby('k'))[0] + (1,) }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 14",
+  "template": "{{ dict(items|groupby('k')).keys()|list }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 15",
+  "template": "{% set l = [1, 2] %}{{ l.grouper is defined }} {{ l.list is defined }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby tuple 16",
+  "template": "{{ (1, 2).grouper is defined }}",
+  "data": {
+   "items": [
+    {
+     "k": "b",
+     "v": 2
+    },
+    {
+     "k": "a",
+     "v": 1
+    },
+    {
+     "k": "b",
+     "v": 3
+    }
+   ]
+  }
  }
 ]
