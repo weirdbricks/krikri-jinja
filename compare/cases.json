@@ -18259,27 +18259,57 @@
   "data": {}
  },
  {
-  "name": "dict slice lenient",
-  "template": "{{ {'a':1}[0:1] }}",
-  "data": {}
+  "name": "dict slice variable lenient",
+  "template": "{{ d[0:1] }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  }
  },
  {
-  "name": "dict slice default",
-  "template": "{{ {'a':1}[0:1] | default('d') }}",
-  "data": {}
+  "name": "dict slice variable default",
+  "template": "{{ d[0:1] | default('D') }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  }
  },
  {
-  "name": "dict slice strict",
-  "template": "{{ {'a':1}[0:1] }}",
-  "data": {},
+  "name": "dict slice variable defined",
+  "template": "{{ d[0:1] is defined }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  }
+ },
+ {
+  "name": "dict slice variable strict",
+  "template": "{{ d[0:1] }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  },
   "env": {
    "undefined": "strict"
   }
  },
  {
-  "name": "dict slice strict default",
-  "template": "{{ {'a':1}[0:1] | default('d') }}",
-  "data": {},
+  "name": "dict slice variable strict default",
+  "template": "{{ d[0:1] | default('D') }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  },
   "env": {
    "undefined": "strict"
   }

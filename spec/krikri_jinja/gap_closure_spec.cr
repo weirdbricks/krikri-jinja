@@ -117,14 +117,18 @@ describe KrikriJinja do
       assert_equal("'x' is undefined", gap_error("{{ x is divisibleby 2 }}", strict: true).raw_message)
     end
 
-    it "returns a lenient undefined for dict slices and raises in strict mode" do
-      assert_equal("", KrikriJinja.render("{{ {'a':1}[0:1] }}"))
-      assert_equal("d", KrikriJinja.render("{{ {'a':1}[0:1] | default('d') }}"))
-      assert_equal("d", gap_strict_render("{{ {'a':1}[0:1] | default('d') }}"))
-      err = gap_error("{{ {'a':1}[0:1] }}", strict: true)
+    it "raises a runtime slice error for dict slices in both undefined modes" do
+      err = gap_error("{{ {'a':1}[0:1] }}")
       assert_equal("slice(0, 1, None)", err.raw_message)
-      err2 = gap_error("{{ {'a':1}[-1:] }}", strict: true)
+      assert_equal(KrikriJinja::ErrorKind::Runtime, err.kind)
+      err2 = gap_error("{{ {'a':1}[-1:] }}")
       assert_equal("slice(-1, None, None)", err2.raw_message)
+      assert_equal(KrikriJinja::ErrorKind::Runtime, err2.kind)
+      err3 = gap_error("{{ {'a':1}[0:1] | default('d') }}", strict: true)
+      assert_equal("slice(0, 1, None)", err3.raw_message)
+      assert_equal(KrikriJinja::ErrorKind::Runtime, err3.kind)
+      err4 = gap_error("{{ {'a':1}[0:1] | default('d') }}")
+      assert_equal("slice(0, 1, None)", err4.raw_message)
     end
 
     it "handles negative and out-of-range indexes for lists, tuples, strings and ranges" do

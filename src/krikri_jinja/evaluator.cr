@@ -2347,13 +2347,13 @@ module KrikriJinja
       raw_stop = expr.stop ? eval(expr.stop.not_nil!).raw : nil
       raw_step = expr.step ? eval(expr.step.not_nil!).raw : nil
 
-      # A dict has no slice keys in template land; the slice object lookup
-      # misses (lenient undefined, strict slice KeyError).
+      # Python 3.12+ slices are hashable, so a dict lookup with a slice key
+      # raises KeyError(slice(...)); Jinja's direct subscript lets that escape
+      # (so `| default`, `is defined`, truthiness and `when:` all fail).
+      # Ansible words the template failure as "Error rendering template: slice(...)".
       if obj.raw.is_a?(Hash)
         text = "slice(#{slice_arg_repr(raw_start)}, #{slice_arg_repr(raw_stop)}, #{slice_arg_repr(raw_step)})"
-        value = @ctx.undefined.strict? ? StrictUndefined.new(nil, true) : Undefined.new(nil, true)
-        value.hint = text
-        return AnyValue.new(value)
+        raise TemplateError.new(text, expr.line, kind: ErrorKind::Runtime)
       end
 
       if obj.raw.is_a?(RangeValue)
