@@ -1781,7 +1781,7 @@ module KrikriJinja
     return value unless ATTRIBUTE_FILTERS.has_key?(name) && (items = value.raw.as?(Array))
     position = ATTRIBUTE_FILTERS[name]
     given = kwargs["attribute"]? || position.try { |index| args[index]? }
-    return value unless given && !given.raw.nil?
+    return value if given.nil? || given.raw.nil?
     attribute = given.raw.as?(String) || stringify(given)
     AnyValue.new(items.map { |item| item_attr(item, attribute) || AnyValue.new(nil) })
   end

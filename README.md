@@ -258,6 +258,24 @@ KrikriJinja.evaluate_expression_result("none").undefined?    # => false
 KrikriJinja.evaluate_expression_result("none").value.to_json # => "null"
 ```
 
+### Settings for hosts with stricter undefined values
+
+All of these are off by default, so ordinary rendering keeps Jinja's behaviour.
+
+- `undefined_propagation`: an undefined value or argument makes a filter call
+  return that undefined without running, and so does one inside a container the
+  filter reads. `undefined_value_filters` and `undefined_argument_filters` name
+  the filters that handle undefined values themselves.
+- `undefined_hook`: called before each filter or test with its value and
+  arguments, for hosts whose containers have members to resolve first.
+- `strict_subscripts`: an index past the end of a list is always an error.
+
+### Error details
+
+A `TemplateError` carries Python's wording in `raw_message`, a `kind` (`Type`
+for a `TypeError`) and, where they apply, the fields `operand_types`,
+`undefined_name`, `object_type`, `attribute` and `key`.
+
 ## Differential testing against real Jinja2
 
 `compare/` renders a shared case corpus with **both** real Jinja2 (via
