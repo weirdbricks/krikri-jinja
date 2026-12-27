@@ -75,7 +75,7 @@ describe "KrikriJinja single-dot filter names" do
       KrikriJinja.render("{{ [1] | first.last }}")
     end
 
-    assert(err.message.not_nil!.includes?("unknown filter"))
+    assert(err.message.not_nil!.includes?("No filter named"))
   end
 end
 

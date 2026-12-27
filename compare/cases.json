@@ -13335,5 +13335,320 @@
     }
    ]
   }
+ },
+ {
+  "name": "syntax error 0",
+  "template": "{{ 1 + }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 1",
+  "template": "{% if true %}x",
+  "data": {}
+ },
+ {
+  "name": "syntax error 2",
+  "template": "{{ }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 3",
+  "template": "{{ 1 2 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 4",
+  "template": "{{ a b }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 5",
+  "template": "{{ x",
+  "data": {}
+ },
+ {
+  "name": "syntax error 6",
+  "template": "{% if x",
+  "data": {}
+ },
+ {
+  "name": "syntax error 7",
+  "template": "{% x",
+  "data": {}
+ },
+ {
+  "name": "syntax error 8",
+  "template": "{# abc",
+  "data": {}
+ },
+ {
+  "name": "syntax error 9",
+  "template": "{{",
+  "data": {}
+ },
+ {
+  "name": "syntax error 10",
+  "template": "{%",
+  "data": {}
+ },
+ {
+  "name": "syntax error 11",
+  "template": "a\n{# c\n",
+  "data": {}
+ },
+ {
+  "name": "syntax error 12",
+  "template": "a\n{% raw %}\nabc\n",
+  "data": {}
+ },
+ {
+  "name": "syntax error 13",
+  "template": "{{ 'abc }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 14",
+  "template": "{{ (1 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 15",
+  "template": "{{ [1 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 16",
+  "template": "{{ {1: 2 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 17",
+  "template": "{{ 1) }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 18",
+  "template": "{{ (1] }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 19",
+  "template": "{% for x in y %}a",
+  "data": {}
+ },
+ {
+  "name": "syntax error 20",
+  "template": "{% for x in y %}a{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 21",
+  "template": "{% if a %}{% for x in y %}{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 22",
+  "template": "{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 23",
+  "template": "{% if a %}{% else %}{% else %}{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 24",
+  "template": "{% set x %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 25",
+  "template": "{% set 1 = 2 %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 26",
+  "template": "{% set x 1 %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 27",
+  "template": "{% set x, = 1 %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 28",
+  "template": "{% for x of y %}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 29",
+  "template": "{% for loop in x %}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 30",
+  "template": "{% macro m(a b) %}{% endmacro %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 31",
+  "template": "{% macro m(a=1, b) %}{% endmacro %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 32",
+  "template": "{% call m %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 33",
+  "template": "{% import 'x' %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 34",
+  "template": "{% from 'x' import _a %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 35",
+  "template": "{% include 'x' ignore %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 36",
+  "template": "{% block a-b %}{% endblock %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 37",
+  "template": "{% block a %}{% endblock %}{% block a %}{% endblock %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 38",
+  "template": "{% block a %}{% endblock b %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 39",
+  "template": "{% with a=1 b=2 %}{% endwith %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 40",
+  "template": "{{ a. }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 41",
+  "template": "{{ a | 1 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 42",
+  "template": "{{ a is }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 43",
+  "template": "{{ f(a b) }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 44",
+  "template": "{{ $ }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 45",
+  "template": "ab\n{{ \u00e9 $ }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 46",
+  "template": "{{ 1__0 }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 47",
+  "template": "{{ 0x }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 48",
+  "template": "{{ x %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 49",
+  "template": "{% foo %}{{ $ }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 50",
+  "template": "{{ 1 +\n}}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 51",
+  "template": "line1\n{% for x in y %}\n\nbody\n",
+  "data": {}
+ },
+ {
+  "name": "syntax error 52",
+  "template": "{% if a %}\n\n\n",
+  "data": {}
+ },
+ {
+  "name": "syntax error 53",
+  "template": "{% trans %}a",
+  "data": {}
+ },
+ {
+  "name": "syntax error 54",
+  "template": "{% trans %}a{% if %}{% endtrans %}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 55",
+  "template": "{{ a|upper['x'] }}",
+  "data": {}
+ },
+ {
+  "name": "syntax error 56",
+  "template": "{% if a|upper['x'] %}{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "endblock name",
+  "template": "{% block a %}x{% endblock a %}",
+  "data": {}
+ },
+ {
+  "name": "zero literals",
+  "template": "{{ 00 }} {{ 0_0 }} {{ 1_000 }}",
+  "data": {}
+ },
+ {
+  "name": "unknown filter in untaken branch",
+  "template": "{% if false %}{{ x | nofilter }}{% endif %}ok",
+  "data": {}
+ },
+ {
+  "name": "unknown filter in untaken condexpr",
+  "template": "{{ x | nofilter if false else 1 }}",
+  "data": {}
+ },
+ {
+  "name": "unknown test in untaken branch",
+  "template": "{% if false %}{% if x is notest %}{% endif %}{% endif %}ok",
+  "data": {}
+ },
+ {
+  "name": "extra closing brace",
+  "template": "{{ 1 }}}",
+  "data": {}
  }
 ]

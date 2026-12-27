@@ -13,33 +13,33 @@ describe "postfix access after filter and test chains" do
     err = assert_raises(KrikriJinja::TemplateError) do
       KrikriJinja.render("{{ foo | default({})['bar'] | default('d') }}")
     end
-    assert_equal(%(unexpected token "[" after filter expression), err.raw_message)
+    assert_equal("expected token 'end of print statement', got '['", err.raw_message)
   end
 
   it "rejects a subscript directly after a filter call" do
     err = assert_raises(KrikriJinja::TemplateError) do
       KrikriJinja.render("{{ 'AB' | lower()[0] }}")
     end
-    assert_equal(%(unexpected token "[" after filter expression), err.raw_message)
+    assert_equal("expected token 'end of print statement', got '['", err.raw_message)
   end
 
   it "rejects attribute access directly after a filter chain" do
     err = assert_raises(KrikriJinja::TemplateError) do
       KrikriJinja.render("{{ foo | default({}).bar }}")
     end
-    assert_equal(%(unexpected token "." after filter expression), err.raw_message)
+    assert_equal("expected token 'end of print statement', got '.'", err.raw_message)
   end
 
   it "rejects postfix access directly after an explicit test call" do
     sub = assert_raises(KrikriJinja::TemplateError) do
       KrikriJinja.render("{{ 1 is eq(1)['a'] }}")
     end
-    assert_equal(%(unexpected token "[" after test expression), sub.raw_message)
+    assert_equal("expected token 'end of print statement', got '['", sub.raw_message)
 
     attr = assert_raises(KrikriJinja::TemplateError) do
       KrikriJinja.render("{{ 1 is eq(1).a }}")
     end
-    assert_equal(%(unexpected token "." after test expression), attr.raw_message)
+    assert_equal("expected token 'end of print statement', got '.'", attr.raw_message)
   end
 
   it "accepts postfix access once the filter chain is parenthesized" do

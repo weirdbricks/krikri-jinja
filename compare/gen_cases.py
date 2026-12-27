@@ -2889,6 +2889,15 @@ add("str format_map", "{{ '{a:>3}|'.format_map(d) }}", {"d": {"a": 1}})
 add("dotted attribute", "{{ u|map(attribute='a.b')|list }} {{ u|map(attribute='l.1')|list }} {{ u|sort(attribute='a.b')|map(attribute='n')|list }} {{ u|sum(attribute='a.b') }} {{ u|map(attribute='a.items')|list }}", {"u": [{"n": 1, "a": {"b": 5, "items": 2}, "l": [7, 8]}, {"n": 2, "a": {"b": 3, "items": 4}, "l": [9, 6]}]})
 add("dotted attribute select", "{{ u|selectattr('a.b')|list|length }} {{ u|rejectattr('a.b', 'eq', 1)|list|length }} {{ u|groupby('a.b')|length }} {{ (u|max(attribute='a.b')).n }}", {"u": [{"n": 1, "a": {"b": 1}}, {"n": 2, "a": {"b": 0}}]})
 add("dotted attribute missing", "{{ u|map(attribute='a.x.y', default='D')|list }} {{ u|map(attribute='z.b', default='D')|list }}", {"u": [{"a": {"b": 1}}]})
+# --- syntax errors (both sides must refuse) and their valid neighbours ----
+for i, template in enumerate(['{{ 1 + }}', '{% if true %}x', '{{ }}', '{{ 1 2 }}', '{{ a b }}', '{{ x', '{% if x', '{% x', '{# abc', '{{', '{%', 'a\n{# c\n', 'a\n{% raw %}\nabc\n', "{{ 'abc }}", '{{ (1 }}', '{{ [1 }}', '{{ {1: 2 }}', '{{ 1) }}', '{{ (1] }}', '{% for x in y %}a', '{% for x in y %}a{% endif %}', '{% if a %}{% for x in y %}{% endif %}', '{% endif %}', '{% if a %}{% else %}{% else %}{% endif %}', '{% set x %}', '{% set 1 = 2 %}', '{% set x 1 %}', '{% set x, = 1 %}', '{% for x of y %}{% endfor %}', '{% for loop in x %}{% endfor %}', '{% macro m(a b) %}{% endmacro %}', '{% macro m(a=1, b) %}{% endmacro %}', '{% call m %}{% endcall %}', "{% import 'x' %}", "{% from 'x' import _a %}", "{% include 'x' ignore %}", '{% block a-b %}{% endblock %}', '{% block a %}{% endblock %}{% block a %}{% endblock %}', '{% block a %}{% endblock b %}', '{% with a=1 b=2 %}{% endwith %}', '{{ a. }}', '{{ a | 1 }}', '{{ a is }}', '{{ f(a b) }}', '{{ $ }}', 'ab\n{{ é $ }}', '{{ 1__0 }}', '{{ 0x }}', '{{ x %}', '{% foo %}{{ $ }}', '{{ 1 +\n}}', 'line1\n{% for x in y %}\n\nbody\n', '{% if a %}\n\n\n', '{% trans %}a', '{% trans %}a{% if %}{% endtrans %}', "{{ a|upper['x'] }}", "{% if a|upper['x'] %}{% endif %}"]):
+    add(f"syntax error {i}", template)
+add("endblock name", "{% block a %}x{% endblock a %}")
+add("zero literals", "{{ 00 }} {{ 0_0 }} {{ 1_000 }}")
+add("unknown filter in untaken branch", "{% if false %}{{ x | nofilter }}{% endif %}ok")
+add("unknown filter in untaken condexpr", "{{ x | nofilter if false else 1 }}")
+add("unknown test in untaken branch", "{% if false %}{% if x is notest %}{% endif %}{% endif %}ok")
+add("extra closing brace", "{{ 1 }}}")
 
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)

@@ -522,7 +522,14 @@ module KrikriJinja
     class InTestNode < ExprNode # handled as a comparison op, kept for clarity
     end
 
+    # A filter or test node, looked up by name.
+    module Feature
+      # Set inside an `if`: an unknown name then only fails when reached.
+      property? soft : Bool = false
+    end
+
     class FilterNode < ExprNode
+      include Feature
       property name : String
       property args : Array(ExprNode)
       property kwargs : Array(Tuple(String, ExprNode))
@@ -534,6 +541,7 @@ module KrikriJinja
     end
 
     class TestNode < ExprNode # `x is divisibleby 3`
+      include Feature
       property name : String
       property args : Array(ExprNode)
       property kwargs : Array(Tuple(String, ExprNode))

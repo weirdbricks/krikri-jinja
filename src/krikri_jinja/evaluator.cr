@@ -1062,7 +1062,7 @@ module KrikriJinja
         rendered, chunks, saw_literal = render_nodes_captured(body)
         if fname = node.filter_name
           f = @ctx.filter(fname) ||
-              raise TemplateError.new("unknown filter #{fname.inspect}", node.line)
+              raise KrikriJinja.unknown_name_error("filter", fname, node.line)
           args, kwargs = eval_call_arguments(node.filter_args, node.filter_kwargs)
           rendered = stringify(f.call(AnyValue.new(Markup.new(rendered)), args, kwargs, @ctx))
           @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
@@ -1827,7 +1827,7 @@ module KrikriJinja
     private def eval_filter(expr : Nodes::FilterNode) : AnyValue
       value = eval(expr.target)
       f = @ctx.filter(expr.name) ||
-          raise TemplateError.new("unknown filter #{expr.name.inspect}", expr.line)
+          raise KrikriJinja.unknown_name_error("filter", expr.name, expr.line, expr.soft?)
       args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
       ArgValidation.validate_filter(expr.name, args, kwargs)
       result = f.call(value, args, kwargs, @ctx)
@@ -1854,7 +1854,7 @@ module KrikriJinja
       # behavior - only a STRICT undefined reaching a consuming test
       # raises.
       t = @ctx.test(expr.name) ||
-          raise TemplateError.new("unknown test #{expr.name.inspect}", expr.line)
+          raise KrikriJinja.unknown_name_error("test", expr.name, expr.line, expr.soft?)
       # ansible-core 2.19 raises on EVERY test applied to an undefined
       # value except the two undefined-introspection tests themselves
       # (live-verified matrix vs 2.19.11: `is none`, `is string`,

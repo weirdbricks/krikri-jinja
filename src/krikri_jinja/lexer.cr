@@ -20,6 +20,9 @@ module KrikriJinja
     String
     Op
     Eof
+    # A lexing failure, holding its message: the parser raises it on reaching
+    # it, so an earlier syntax error is reported first, as Jinja2 does.
+    Error
   end
 
   struct Token
@@ -80,6 +83,17 @@ module KrikriJinja
         end
       end
     end
+  end
+
+  def self.syntax_error(message : String, line : Int32) : TemplateError
+    TemplateError.new(message, line, kind: ErrorKind::Syntax)
+  end
+
+  # Jinja2's two wordings for a missing filter or test: a compile (syntax)
+  # error, or, where it defers the check (`soft`), a runtime one.
+  def self.unknown_name_error(kind : String, name : String, line : Int32, soft : Bool = false) : TemplateError
+    return TemplateError.new("No #{kind} named '#{name}' found.", line) if soft
+    syntax_error("No #{kind} named '#{name}'.", line)
   end
 
   # Raised when template rendering nests past the clean abort limit: a
@@ -272,8 +286,29 @@ module KrikriJinja
       {nil, false, false}
     end
 
-    def tokens : Array(Token) # ameba:disable Metrics/CyclomaticComplexity
+    def tokens : Array(Token)
       out_tokens = [] of Token
+      begin
+        scan_template(out_tokens)
+      rescue error : TemplateError
+        out_tokens << Token.new(TokenType::Error, error.raw_message, error.line)
+      end
+      out_tokens
+    end
+
+    # The tokens of a bare expression, with no surrounding tag.
+    def expression_tokens : Array(Token)
+      toks = [] of Token
+      begin
+        tokenize_expression(toks, @source, 1, 0, @options.verbatim_expression_strings, bare: true)
+        toks << Token.new(TokenType::Eof, "", toks.last?.try(&.line) || 1)
+      rescue error : TemplateError
+        toks << Token.new(TokenType::Error, error.raw_message, error.line)
+      end
+      toks
+    end
+
+    private def scan_template(out_tokens : Array(Token)) : Nil # ameba:disable Metrics/CyclomaticComplexity
       line = 1
       src = @source
       pos = 0
@@ -328,7 +363,14 @@ module KrikriJinja
         # COMMENT body is the exception, scanned as plain text
         close_idx, right_strip, plus_right = Lexer.scan_tag_end(src, content_start, delim_end, opening == opts.comment_start)
         unless close_idx
-          raise TemplateError.new("unclosed #{opening.inspect} tag", line)
+          raise KrikriJinja.syntax_error("Missing end of comment tag", line) if opening == opts.comment_start
+          # Like Jinja2, read the rest as the tag's expression: the lexer or
+          # the parser then names what is wrong with it.
+          var = opening == opts.var_start
+          out_tokens << Token.new(var ? TokenType::VarStart : TokenType::BlockStart, opening, line)
+          tokenize_expression(out_tokens, src[content_start..], line, content_start,
+            var && opts.verbatim_expression_strings)
+          break
         end
 
         text_count_before = out_tokens.size
@@ -338,15 +380,15 @@ module KrikriJinja
         case opening
         when opts.var_start
           out_tokens << Token.new(TokenType::VarStart, opts.var_start, line)
-          out_tokens.concat tokenize_expression(content, line, opts.verbatim_expression_strings)
-          out_tokens << Token.new(TokenType::VarEnd, opts.var_end, line)
+          tokenize_expression(out_tokens, content, line, content_start, opts.verbatim_expression_strings, opts.var_end)
+          out_tokens << Token.new(TokenType::VarEnd, opts.var_end, line + content.count('\n'))
         when opts.block_start
           stripped = content.strip
           if stripped.starts_with?("raw") && stripped.gsub(/[-\s]/, "") == "raw"
             # {% raw %} ... {% endraw %}: emit everything up to endraw as text
             end_idx = src.index(opts.block_start, close_idx + delim_end.size)
             unless end_idx
-              raise TemplateError.new("unclosed raw block", line)
+              raise KrikriJinja.syntax_error("Missing end of raw directive", line)
             end
             # find the {% endraw %} block: scan block tags until one whose
             # content (ignoring - markers) is exactly "endraw"
@@ -374,7 +416,7 @@ module KrikriJinja
                 break
               end
             end
-            raise TemplateError.new("unclosed raw block", line) unless end_idx
+            raise KrikriJinja.syntax_error("Missing end of raw directive", line) unless end_idx
             open_text_start = close_idx + delim_end.size + (right_strip ? 1 : 0)
             end_text_start = end_inner + opts.block_end.size + (end_right_strip ? 1 : 0)
             raw_text = src[open_text_start...end_idx]
@@ -416,8 +458,8 @@ module KrikriJinja
             next
           end
           out_tokens << Token.new(TokenType::BlockStart, opts.block_start, line)
-          out_tokens.concat tokenize_expression(content, line)
-          out_tokens << Token.new(TokenType::BlockEnd, opts.block_end, line)
+          tokenize_expression(out_tokens, content, line, content_start, closer: opts.block_end)
+          out_tokens << Token.new(TokenType::BlockEnd, opts.block_end, line + content.count('\n'))
         else
           # comment: drop entirely
         end
@@ -479,12 +521,17 @@ module KrikriJinja
         pos = after
       end
 
-      out_tokens << Token.new(TokenType::Eof, "", line)
-      out_tokens
+      # Jinja2 reports an end-of-template error on the last token's line.
+      out_tokens << Token.new(TokenType::Eof, "", out_tokens.last?.try(&.line) || 1)
     end
 
-    private def tokenize_expression(src : String, base_line : Int32, verbatim_strings : Bool = false) : Array(Token)
-      toks = [] of Token
+    # Appends the tokens of `src`, found at char `offset` of the template.
+    # `closer` is the tag's end delimiter when it was found. A `bare`
+    # expression has none, but `}}` still ends it, as in Jinja2.
+    private def tokenize_expression(toks : Array(Token), src : String, base_line : Int32, offset : Int32,
+                                    verbatim_strings : Bool = false, closer : String? = nil, bare : Bool = false) : Nil
+      # The closing bracket each open one is waiting for.
+      brackets = [] of Char
       i = 0
       line = base_line
       n = src.size
@@ -509,15 +556,23 @@ module KrikriJinja
           next
         end
 
+        if bare && brackets.empty? && ch == '}' && src[i + 1]? == '}'
+          toks << Token.new(TokenType::VarEnd, "}}", line)
+          return
+        end
+
         case ch
         when '(', ')', '[', ']', '{', '}', ',', ':', '.', ';', '%', '~'
+          balance_bracket(brackets, ch, line)
           toks << Token.new(TokenType::Op, ch.to_s, line)
           i += 1
           prev_was_dot = ch == '.'
         when '+', '-', '*', '/', '>', '<', '=', '!', '|'
+          unexpected_char(ch, offset + i, line) if ch == '!' && src[i + 1]? != '='
           i = read_operator(src, i, toks, line)
           prev_was_dot = false
         when '"', '\''
+          unexpected_char(ch, offset + i, line) unless string_closed?(src, i)
           i = verbatim_strings ? read_verbatim_string(src, i, toks, line) : read_string(src, i, toks, line)
           prev_was_dot = false
         when .number?
@@ -527,11 +582,49 @@ module KrikriJinja
           i = read_ident(src, i, toks, line)
           prev_was_dot = false
         else
-          raise TemplateError.new("unexpected character #{ch.inspect}", line)
+          unexpected_char(ch, offset + i, line)
         end
       end
 
-      toks
+      # A tag closed with brackets still open: its "}" is the unexpected one.
+      return if brackets.empty? || !closer
+      closer.each_char do |char|
+        balance_bracket(brackets, char, line)
+        toks << Token.new(TokenType::Op, char.to_s, line)
+      end
+    end
+
+    private def balance_bracket(brackets : Array(Char), ch : Char, line : Int32) : Nil
+      case ch
+      when '(' then brackets << ')'
+      when '[' then brackets << ']'
+      when '{' then brackets << '}'
+      when ')', ']', '}'
+        expected = brackets.pop?
+        return if expected == ch
+        wanted = expected ? ", expected '#{expected}'" : ""
+        raise KrikriJinja.syntax_error("unexpected '#{ch}'#{wanted}", line)
+      end
+    end
+
+    # The position is the char offset in the whole template, as in Jinja2.
+    private def unexpected_char(ch : Char, at : Int32, line : Int32) : NoReturn
+      shown = case ch
+              when '\'' then %("'")
+              when '\\' then %('\\\\')
+              else           "'#{ch}'"
+              end
+      raise KrikriJinja.syntax_error("unexpected char #{shown} at #{at}", line)
+    end
+
+    private def string_closed?(src : String, start : Int32) : Bool
+      quote = src[start]
+      i = start + 1
+      while i < src.size
+        return true if src[i] == quote
+        i += src[i] == '\\' ? 2 : 1
+      end
+      false
     end
 
     private def read_operator(src, i, toks, line) : Int32
@@ -655,7 +748,7 @@ module KrikriJinja
       # After a `.` operator the literal is always an integer subscript
       # target, never a float - `a.0.0` is two subscripts, not `a.0.0`
       # the float. The hex/octal/binary forms stay valid there.
-      if src[i] == '0' && i + 1 < src.size && "xXoObB".includes?(src[i + 1])
+      if src[i] == '0' && i + 2 < src.size && radix_digit?(src[i + 1], src[i + 2])
         kind = src[i + 1].downcase.to_s
         i += 2
         allowed = case kind
@@ -678,11 +771,6 @@ module KrikriJinja
       while i < src.size && (src[i].number? || src[i] == '_')
         i += 1
       end
-      # Jinja2's integer literal grammar is `[1-9](_?\d)* | 0(_?0)*`:
-      # a leading zero may only be followed by more zeros. `01` is a
-      # syntax error, while `0`, `00` and `0_0` are all plain zero. Only
-      # enforced on the integer path below - a leading zero is fine in
-      # the float forms (`01.5`, `01e2`).
       if !after_dot && i < src.size && (src[i] == 'e' || src[i] == 'E')
         j = i + 1
         j += 1 if j < src.size && (src[j] == '+' || src[j] == '-')
@@ -712,20 +800,33 @@ module KrikriJinja
         end
         toks << Token.new(TokenType::Float, src[start...i], line)
       else
-        text = src[start...i]
-        unless leading_zero_ok?(text)
-          raise TemplateError.new("invalid integer literal #{text.inspect}", line)
-        end
-        toks << Token.new(TokenType::Int, text.delete('_'), line)
+        i = integer_end(src, start)
+        toks << Token.new(TokenType::Int, src[start...i].delete('_'), line)
       end
       i
     end
 
-    # A decimal integer starting with 0 is only valid when every digit
-    # after the first is also 0 (`0`, `00`, `0_0`, `0_00`).
-    private def leading_zero_ok?(text : String) : Bool
-      return true unless text.starts_with?('0')
-      text.each_char.with_index.all? { |char, idx| idx == 0 || char == '0' || char == '_' }
+    private def radix_digit?(radix : Char, digit : Char) : Bool
+      case radix.downcase
+      when 'x' then digit.hex?
+      when 'o' then '0' <= digit <= '7'
+      when 'b' then digit == '0' || digit == '1'
+      else          false
+      end
+    end
+
+    # Jinja2's integer literal is `[1-9](_?\d)*|0(_?0)*`: what follows starts
+    # the next token, so `01` is two integers.
+    private def integer_end(src : String, start : Int32) : Int32
+      zero = src[start] == '0'
+      i = start + 1
+      loop do
+        j = src[i]? == '_' ? i + 1 : i
+        ch = src[j]?
+        break unless ch && (zero ? ch == '0' : ch.number?)
+        i = j + 1
+      end
+      i
     end
 
     private def read_ident(src, i, toks, line) : Int32
