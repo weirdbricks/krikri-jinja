@@ -6,8 +6,14 @@ module KrikriJinja
   class Parser
     @tokens : Array(Token)
     @pos = 0
+    # The open block tags, with the tags each is currently looking for.
+    @blocks = [] of Tuple(String, Array(String))
+    @block_names = Set(String).new
+    # Filter and test nodes that an enclosing `if` may still mark as soft.
+    @features = [] of Nodes::Feature
 
     def initialize(@tokens : Array(Token))
+      check_lex_error
     end
 
     def self.parse(source : String, options : LexerOptions = LexerOptions.new) : Nodes::TemplateNode
@@ -15,11 +21,10 @@ module KrikriJinja
     end
 
     def self.parse_expression(source : String, options : LexerOptions = LexerOptions.new) : Nodes::ExprNode
-      parser = new(Lexer.new("{{ #{source} }}", options).tokens)
-      parser.advance
+      parser = new(Lexer.new(source, options).expression_tokens)
       expr = parser.parse_expression
-      unless parser.current.type == TokenType::VarEnd
-        raise TemplateError.new("unexpected token after expression", parser.current.line)
+      unless parser.current.type == TokenType::Eof
+        raise KrikriJinja.syntax_error("chunk after expression", parser.current.line)
       end
       expr
     end
@@ -31,53 +36,151 @@ module KrikriJinja
 
     # Parses nodes until a tag in `end_tags` is found (the tag token is
     # consumed and its name returned), or EOF when `end_tags` is nil.
-    private def parse_until(end_tags : Array(String)?) : Tuple(Array(Nodes::Node), String, Int32)
+    # `repeatable_name` may follow the end tag, as in `{% endblock name %}`.
+    private def parse_until(end_tags : Array(String)?, opener : String = "",
+                            repeatable_name : String? = nil) : Tuple(Array(Nodes::Node), String, Int32)
+      @blocks << {opener, end_tags} if end_tags
+      result = parse_body(end_tags, repeatable_name)
+      @blocks.pop if end_tags
+      result
+    end
+
+    private def parse_body(end_tags : Array(String)?, repeatable_name : String?) : Tuple(Array(Nodes::Node), String, Int32)
       body = [] of Nodes::Node
       loop do
         tok = current
-        case tok.type
-        when TokenType::Eof
-          if end_tags
-            raise TemplateError.new("unexpected end of template, expected one of #{end_tags.join(", ")}", tok.line)
-          end
+        if tok.type == TokenType::Eof
+          unexpected_end if end_tags
           return body, "", tok.line
-        when TokenType::Text
-          body << Nodes::TextNode.new(tok.value, tok.line)
-          advance
-        when TokenType::VarStart
-          line = tok.line
-          advance
-          expr = parse_expression
-          expect_var_end
-          body << Nodes::OutputNode.new(expr, line)
-        when TokenType::BlockStart
+        end
+        if end_tags && tok.type == TokenType::BlockStart
           name_tok = peek(1)
           tag_name = name_tok.type == TokenType::Ident ? name_tok.value : ""
-          if end_tags && end_tags.includes?(tag_name)
+          if end_tags.includes?(tag_name)
             advance # block start
             advance # tag name
             # `{% else: %}` - real Jinja2 skips the colon where a body follows
             accept_python_compat_colon if tag_name == "else"
+            accept_ident(repeatable_name) if repeatable_name
             expect_block_end unless tag_name == "elif"
             return body, tag_name, tok.line
           end
-          body << parse_block_tag
-        else
-          raise TemplateError.new("unexpected #{tok.type}", tok.line)
         end
+        body.concat(parse_body_step)
       end
     end
 
+    # The node the next text, output or block tag makes.
+    private def parse_body_step : Array(Nodes::Node)
+      tok = current
+      node = case tok.type
+             when TokenType::Eof
+               unexpected_end
+             when TokenType::Text
+               advance
+               Nodes::TextNode.new(tok.value, tok.line)
+             when TokenType::VarStart
+               advance
+               expect_expression
+               expr = parse_expression
+               expect_var_end
+               Nodes::OutputNode.new(expr, tok.line)
+             when TokenType::BlockStart
+               parse_block_tag
+             else
+               fail("unexpected '#{describe(tok)}'", tok.line)
+             end
+      [node] of Nodes::Node
+    end
+
+    private def fail(message : String, line : Int32) : NoReturn
+      raise KrikriJinja.syntax_error(message, line)
+    end
+
+    private def quoted_tags(tags : Array(String)) : String
+      tags.join(" or ") { |tag| "'#{tag}'" }
+    end
+
+    private def unexpected_end : NoReturn
+      opener, expected = @blocks.last
+      fail("Unexpected end of template. Jinja was looking for the following tags: #{quoted_tags(expected)}. " \
+           "The innermost block that needs to be closed is '#{opener}'.", current.line)
+    end
+
+    private def unknown_tag(tag : String, line : Int32) : NoReturn
+      message = "Encountered unknown tag '#{tag}'."
+      if innermost = @blocks.last?
+        opener, expected = innermost
+        message += if @blocks.any? { |(_, tags)| tags.includes?(tag) }
+                     " You probably made a nesting mistake. Jinja is expecting this tag, " \
+                     "but currently looking for #{quoted_tags(expected)}."
+                   else
+                     " Jinja was looking for the following tags: #{quoted_tags(expected)}."
+                   end
+        message += " The innermost block that needs to be closed is '#{opener}'."
+      end
+      fail(message, line)
+    end
+
+    # How Jinja2 names a token in its messages.
+    private def describe(tok : Token) : String
+      case tok.type
+      in .text?                 then "template data / text"
+      in .var_start?            then "begin of print statement"
+      in .var_end?              then "end of print statement"
+      in .block_start?          then "begin of statement block"
+      in .block_end?            then "end of statement block"
+      in .int?                  then "integer"
+      in .float?                then "float"
+      in .string?               then "string"
+      in .eof?                  then "end of template"
+      in .ident?, .op?, .error? then tok.value
+      end
+    end
+
+    private def expected_token(wanted : String) : NoReturn
+      tok = current
+      if tok.type == TokenType::Eof
+        fail("unexpected end of template, expected '#{wanted}'.", tok.line)
+      end
+      fail("expected token '#{wanted}', got '#{describe(tok)}'", tok.line)
+    end
+
+    # Where Jinja2 reads a tuple, finding nothing has its own message.
+    private def expect_expression
+      tok = current
+      return unless tok.type.var_end? || tok.type.block_end?
+      fail("Expected an expression, got '#{describe(tok)}'", tok.line)
+    end
+
+    # The next token as a name.
+    private def expect_name : String
+      tok = current
+      expected_token("name") unless tok.type == TokenType::Ident
+      advance
+      tok.value
+    end
+
+    # A comma, unless `closer` follows.
+    private def expect_separator(closer : String) : Bool
+      return true if accept_op(",")
+      expected_token(",") unless current.type == TokenType::Op && current.value == closer
+      false
+    end
+
     private def parse_block_tag : Nodes::Node
-      start = current
-      line = start.line
       advance # consume block start
       tag_tok = current
       unless tag_tok.type == TokenType::Ident
-        raise TemplateError.new("expected tag name after block start", line)
+        fail("tag name expected", tag_tok.line)
       end
       tag = tag_tok.value
       line = tag_tok.line
+      # checked before reading on, so a later lexing error does not win
+      unless tag.in?("if", "for", "set", "block", "macro", "call", "filter", "spaceless", "debug", "with",
+               "include", "extends", "import", "from", "do", "autoescape", "trans")
+        unknown_tag(tag, line)
+      end
       advance
 
       case tag
@@ -97,37 +200,42 @@ module KrikriJinja
       when "do"             then parse_do(line)
       when "autoescape"     then parse_autoescape(line)
       when "trans"          then parse_trans(line)
-      when "raw"
-        raise TemplateError.new("raw should have been handled by the lexer", line)
       else
-        raise TemplateError.new("unknown tag #{tag.inspect}", line)
+        unknown_tag(tag, line)
       end
     end
 
     private def parse_if(line : Int32) : Nodes::IfNode
       branches = [] of Tuple(ExprNode, Array(Node))
+      mark = @features.size
+      expect_expression
       cond = parse_expression
       accept_python_compat_colon
       expect_block_end
-      body, tag, _ = parse_until(["elif", "else", "endif"])
+      body, tag, _ = parse_until(["elif", "else", "endif"], "if")
       branches << {cond, body}
       while tag == "elif"
+        expect_expression
         cond = parse_expression
         accept_python_compat_colon
         expect_block_end
-        body, tag, _ = parse_until(["elif", "else", "endif"])
+        body, tag, _ = parse_until(["elif", "else", "endif"], "if")
         branches << {cond, body}
       end
       orelse = nil
       if tag == "else"
-        orelse, _tag, _ = parse_until(["endif"])
+        orelse, _tag, _ = parse_until(["endif"], "if")
       end
+      mark_soft(mark)
       Nodes::IfNode.new(branches, orelse, line)
     end
 
     private def parse_for(line : Int32) : Nodes::ForNode
+      mark = @features.size
       targets = parse_target_list
+      fail("Can't assign to special loop variable in for-loop target", line) if targets.any? { |t| binds_loop?(t) }
       expect_ident("in")
+      expect_expression
       iter = parse_tuple_no_cond
       test = nil
       if accept_ident("if")
@@ -136,39 +244,28 @@ module KrikriJinja
       recursive = !!accept_ident("recursive")
       accept_python_compat_colon
       expect_block_end
-      body, tag, _ = parse_until(["else", "endfor"])
+      body, tag, _ = parse_until(["endfor", "else"], "for")
       orelse = nil
       if tag == "else"
-        orelse, _tag, _ = parse_until(["endfor"])
+        orelse, _tag, _ = parse_until(["endfor"], "for")
       end
+      keep_hard(mark)
       Nodes::ForNode.new(targets, iter, body, orelse, test, recursive, line)
     end
 
     private def parse_set(line : Int32) : Nodes::SetNode
       # Try `set ns.attr = expr` vs `set a, b = expr` vs `set a = expr`
-      first_tok = current
-      unless first_tok.type == TokenType::Ident
-        raise TemplateError.new("expected target name in set", line)
-      end
-      first_name = first_tok.value
-      advance
+      mark = @features.size
+      first_name = parse_target_name
       if accept_op(".")
-        attr_tok = current
-        unless attr_tok.type == TokenType::Ident
-          raise TemplateError.new("expected attribute name after '.' in set", line)
-        end
-        advance
-        target = Nodes::GetattrNode.new(Nodes::NameNode.new(first_name, line), attr_tok.value, line)
-        expect_op("=")
+        target = Nodes::GetattrNode.new(Nodes::NameNode.new(first_name, line), expect_name, line)
+        expected_token("end of statement block") unless accept_op("=")
+        expect_expression
         value = parse_expression
         expect_block_end
         Nodes::SetNode.new([first_name], value, target, line)
       elsif accept_op("|")
-        fname_tok = current
-        unless fname_tok.type == TokenType::Ident
-          raise TemplateError.new("expected filter name after '|' in set", line)
-        end
-        advance
+        filter_name = expect_name
         fargs = [] of ExprNode
         fkwargs = [] of Tuple(String, ExprNode)
         if accept_op("(")
@@ -177,17 +274,19 @@ module KrikriJinja
           fargs, fkwargs = parse_call_args_until_close
         end
         expect_block_end
-        body, _tag, _ = parse_until(["endset"])
+        body, _tag, _ = parse_until(["endset"], "set")
+        keep_hard(mark)
         value = Nodes::ConstNode.new("__set_block__", line)
         node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
         node.body = body
-        node.filter_name = fname_tok.value
+        node.filter_name = filter_name
         node.filter_args = fargs
         node.filter_kwargs = fkwargs
         node
       elsif accept_block_end
         # block form: {% set x %}...{% endset %}
-        body, _tag, _ = parse_until(["endset"])
+        body, _tag, _ = parse_until(["endset"], "set")
+        keep_hard(mark)
         value = Nodes::ConstNode.new("__set_block__", line)
         node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
         node.body = body
@@ -197,7 +296,8 @@ module KrikriJinja
         while accept_op(",")
           targets << parse_target_name
         end
-        expect_op("=")
+        expected_token("end of statement block") unless accept_op("=")
+        expect_expression
         value = parse_tuple_expression
         expect_block_end
         Nodes::SetNode.new(targets, value, nil, line)
@@ -209,36 +309,35 @@ module KrikriJinja
     end
 
     private def parse_block(line : Int32) : Nodes::BlockNode
-      name = current
-      unless name.type == TokenType::Ident
-        raise TemplateError.new("expected block name", line)
+      mark = @features.size
+      block_name = expect_name
+      if current.type == TokenType::Op && current.value == "-"
+        fail("Block names in Jinja have to be valid Python identifiers and may not contain hyphens, " \
+             "use an underscore instead.", line)
       end
-      block_name = name.value
-      advance
+      fail("block '#{block_name}' defined twice", line) unless @block_names.add?(block_name)
       # `scoped` / `required` modifiers are accepted; scoping semantics
       # are not observable without includes-over-blocks and are ignored.
       accept_ident("scoped")
       required = !!accept_ident("required")
       accept_python_compat_colon
       expect_block_end
-      body, _tag, _ = parse_until(["endblock"])
+      body, _tag, _ = parse_until(["endblock"], "block", repeatable_name: block_name)
+      keep_hard(mark)
       if required && body.any? { |n| !(n.is_a?(Nodes::TextNode) && n.text.strip.empty?) }
-        raise TemplateError.new("Required blocks can only contain comments or whitespace", line)
+        fail("Required blocks can only contain comments or whitespace", line)
       end
       Nodes::BlockNode.new(block_name, body, line)
     end
 
     private def parse_macro(line : Int32) : Nodes::MacroNode
-      name = current
-      unless name.type == TokenType::Ident
-        raise TemplateError.new("expected macro name", line)
-      end
-      macro_name = name.value
-      advance
+      mark = @features.size
+      macro_name = expect_name
       params = parse_param_list
       accept_python_compat_colon
       expect_block_end
-      body, _tag, _ = parse_until(["endmacro"])
+      body, _tag, _ = parse_until(["endmacro"], "macro")
+      keep_hard(mark)
       Nodes::MacroNode.new(macro_name, params, body, line)
     end
 
@@ -248,20 +347,19 @@ module KrikriJinja
       loop do
         break if accept_op(")")
         tok = current
-        unless tok.type == TokenType::Ident
-          raise TemplateError.new("expected parameter name", tok.line)
-        end
-        pname = tok.value
-        advance
+        pname = expect_name
         default = nil
         if accept_op("=")
           default = parse_expression
+        elsif params.any? { |(_, value)| value }
+          fail("non-default argument follows default argument", tok.line)
         end
         if pname == "caller" && default.nil?
-          raise TemplateError.new("the special 'caller' argument must be omitted or given a default", tok.line)
+          fail("When defining macros or call blocks the special \"caller\" argument " \
+               "must be omitted or be given a default.", tok.line)
         end
         params << {pname, default}
-        unless accept_op(",")
+        unless expect_separator(")")
           expect_op(")")
           break
         end
@@ -279,12 +377,12 @@ module KrikriJinja
           break if accept_op(")")
           call_params << parse_target_name
           break if accept_op(")")
-          unless accept_op(",")
-            raise TemplateError.new("expected ',' or ')' in call parameters", current.line)
-          end
+          expected_token(",") unless accept_op(",")
         end
       end
+      mark = @features.size
       parsed = parse_expression
+      fail("expected call", line) unless parsed.is_a?(Nodes::CallExprNode) || current.value == "("
       args, kwargs = if parsed.is_a?(Nodes::CallExprNode)
                        macro_expr = parsed.func
                        call_args = parsed.args
@@ -297,7 +395,8 @@ module KrikriJinja
       body = nil
       accept_python_compat_colon
       if accept_block_end
-        inner, _tag, _ = parse_until(["endcall"])
+        inner, _tag, _ = parse_until(["endcall"], "call")
+        keep_hard(mark)
         body = inner
       else
         expect_block_end
@@ -308,19 +407,21 @@ module KrikriJinja
     end
 
     private def parse_filter_block(line : Int32) : Nodes::FilterBlockNode
+      mark = @features.size
       filter = parse_filter_expr
       while accept_op("|")
         filter = parse_filter_expr(filter)
       end
       accept_python_compat_colon
       expect_block_end
-      body, _tag, _ = parse_until(["endfilter"])
+      body, _tag, _ = parse_until(["endfilter"], "filter")
+      keep_hard(mark)
       Nodes::FilterBlockNode.new(filter, body, line)
     end
 
     private def parse_spaceless(line : Int32) : Nodes::SpacelessNode
       expect_block_end
-      body, _tag, _ = parse_until(["endspaceless"])
+      body, _tag, _ = parse_until(["endspaceless"], "spaceless")
       Nodes::SpacelessNode.new(body, line)
     end
 
@@ -331,6 +432,7 @@ module KrikriJinja
 
     private def parse_with(line : Int32) : Nodes::WithNode
       bindings = [] of Tuple(String, ExprNode)
+      mark = @features.size
       loop do
         tok = current
         unless tok.type == TokenType::Ident
@@ -340,10 +442,12 @@ module KrikriJinja
         advance
         expect_op("=")
         bindings << {name, parse_expression}
-        break unless accept_op(",")
+        break if current.type == TokenType::BlockEnd
+        expected_token(",") unless accept_op(",")
       end
       expect_block_end
-      body, _tag, _ = parse_until(["endwith"])
+      body, _tag, _ = parse_until(["endwith"], "with")
+      keep_hard(mark)
       Nodes::WithNode.new(bindings, body, line)
     end
 
@@ -352,14 +456,11 @@ module KrikriJinja
       ignore = false
       with_ctx = true
       loop do
-        if accept_ident("ignore")
-          expect_ident("missing")
+        if accept_ident_pair("ignore", "missing")
           ignore = true
-        elsif accept_ident("with")
-          expect_ident("context")
+        elsif accept_ident_pair("with", "context")
           with_ctx = true
-        elsif accept_ident("without")
-          expect_ident("context")
+        elsif accept_ident_pair("without", "context")
           with_ctx = false
         else
           break
@@ -383,34 +484,31 @@ module KrikriJinja
         expect_ident("import")
         loop do
           tok = current
-          unless tok.type == TokenType::Ident
-            raise TemplateError.new("expected name after import", tok.line)
-          end
-          name = tok.value
-          advance
+          name = expect_name
+          fail("names starting with an underline can not be imported", tok.line) if name.starts_with?('_')
           alias_name = name
           if accept_ident("as")
-            alias_name = parse_target_name
+            alias_name = expect_name
           end
           names << {name, alias_name}
           break unless accept_op(",")
         end
       else
         expect_ident("as")
-        alias_name = parse_target_name
+        alias_name = expect_name
         names << {alias_name, alias_name}
       end
-      if accept_ident("with")
-        expect_ident("context")
+      if accept_ident_pair("with", "context")
         with_context = true
-      elsif accept_ident("without")
-        expect_ident("context")
+      else
+        accept_ident_pair("without", "context")
       end
       expect_block_end
       Nodes::ImportNode.new(template, names, with_context, tag == "from", line)
     end
 
     private def parse_do(line : Int32) : Nodes::DoNode
+      expect_expression
       expr = parse_expression
       expect_block_end
       Nodes::DoNode.new(expr, line)
@@ -419,6 +517,7 @@ module KrikriJinja
     private def parse_autoescape(line : Int32) : Nodes::AutoescapeNode
       enabled = true
       tok = current
+      fail("unexpected '#{describe(tok)}'", tok.line) if tok.type == TokenType::BlockEnd
       if tok.type == TokenType::Ident
         if tok.value == "true" || tok.value == "True"
           enabled = true
@@ -430,7 +529,9 @@ module KrikriJinja
       end
       accept_python_compat_colon
       expect_block_end
-      body, _tag, _ = parse_until(["endautoescape"])
+      mark = @features.size
+      body, _tag, _ = parse_until(["endautoescape"], "autoescape")
+      keep_hard(mark)
       Nodes::AutoescapeNode.new(enabled, body, line)
     end
 
@@ -458,13 +559,10 @@ module KrikriJinja
       unless current.type == TokenType::BlockEnd
         loop do
           name_tok = current
-          unless name_tok.type == TokenType::Ident
-            raise TemplateError.new("expected a variable name in trans", name_tok.line)
-          end
-          advance
+          expect_name
           expr = accept_op("=") ? parse_expression : Nodes::NameNode.new(name_tok.value, name_tok.line)
           if args.any? { |(existing, _expr)| existing == name_tok.value }
-            raise TemplateError.new("translatable variable #{name_tok.value.inspect} defined twice", name_tok.line)
+            fail("translatable variable '#{name_tok.value}' defined twice.", name_tok.line)
           end
           args << {name_tok.value, expr}
           break unless accept_op(",")
@@ -483,7 +581,7 @@ module KrikriJinja
         expect_block_end
         plural, terminator = parse_trans_body
         if terminator == "pluralize"
-          raise TemplateError.new("a translatable section can have only one pluralize section", line)
+          fail("a translatable section can have only one pluralize section", line)
         end
       end
       expect_block_end
@@ -495,12 +593,12 @@ module KrikriJinja
       trans_body_vars(body).each { |name| vars << name unless vars.includes?(name) }
       plural_count = plural_count.try do |name|
         unless vars.includes?(name)
-          raise TemplateError.new("unknown variable #{name.inspect} for pluralization", line)
+          fail("unknown variable '#{name}' for pluralization", line)
         end
         name
       end
       if plural && vars.empty?
-        raise TemplateError.new("pluralize without variables", line)
+        fail("pluralize without variables", line)
       end
 
       Nodes::TransNode.new(context, args, body, plural, plural_count, vars.first?, trimmed, line)
@@ -514,7 +612,7 @@ module KrikriJinja
         tok = current
         case tok.type
         when TokenType::Eof
-          raise TemplateError.new("unexpected end of template, expected one of \"pluralize\", \"endtrans\"", tok.line)
+          fail("unclosed translation block", tok.line)
         when TokenType::Text
           # Comments and raw blocks split the literal into adjacent text
           # tokens; keep one run of text so trimming sees the whole message.
@@ -527,11 +625,9 @@ module KrikriJinja
         when TokenType::VarStart
           var_line = tok.line
           advance
-          expr = parse_expression
+          name_tok = current
+          expr = Nodes::NameNode.new(expect_name, name_tok.line)
           expect_var_end
-          unless expr.is_a?(Nodes::NameNode)
-            raise TemplateError.new("trans blocks may only substitute variable names", var_line)
-          end
           body << Nodes::OutputNode.new(expr, var_line)
         when TokenType::BlockStart
           name_tok = peek(1)
@@ -541,9 +637,9 @@ module KrikriJinja
             advance
             return body, name
           end
-          raise TemplateError.new("trans blocks cannot contain statements", tok.line)
+          fail("control structures in translatable sections are not allowed; saw `#{name}`", tok.line)
         else
-          raise TemplateError.new("unexpected #{tok.type} in trans block", tok.line)
+          fail("unexpected '#{describe(tok)}'", tok.line)
         end
       end
     end
@@ -580,20 +676,42 @@ module KrikriJinja
     end
 
     private def parse_target_name : String
+      expect_expression
       tok = current
-      unless tok.type == TokenType::Ident
-        raise TemplateError.new("expected name, got #{tok.type}", tok.line)
+      case tok.type
+      when .int?, .float?, .string?
+        fail("can't assign to 'const'", tok.line)
+      when .ident?
+        fail("can't assign to 'const'", tok.line) if tok.value.in?("true", "True", "false", "False", "none", "None")
+      else
+        fail("can't assign to 'list'", tok.line) if tok.value == "["
+        fail("unexpected '#{describe(tok)}'", tok.line)
       end
       advance
       tok.value
     end
 
+    private def binds_loop?(target : TargetSpec) : Bool
+      return target.name == "loop" unless kids = target.children
+      kids.any? { |kid| binds_loop?(kid) }
+    end
+
     private def expect_ident(name : String)
       tok = current
       unless tok.type == TokenType::Ident && tok.value == name
-        raise TemplateError.new("expected #{name.inspect}, got #{tok.value.inspect}", tok.line)
+        expected_token(name)
       end
       advance
+    end
+
+    private def accept_ident_pair(first : String, second : String) : Bool
+      tok = current
+      follow = peek(1)
+      return false unless tok.type == TokenType::Ident && tok.value == first &&
+                          follow.type == TokenType::Ident && follow.value == second
+      advance
+      advance
+      true
     end
 
     private def accept_ident(name : String) : Bool
@@ -655,6 +773,7 @@ module KrikriJinja
     end
 
     private def parse_cond : Nodes::ExprNode
+      mark = @features.size
       expr = parse_or
       if accept_ident("if")
         test = parse_or
@@ -662,6 +781,7 @@ module KrikriJinja
         if accept_ident("else")
           falsy = parse_expression
         end
+        mark_soft(mark)
         return Nodes::CondExprNode.new(test, expr, falsy, expr.line)
       end
       expr
@@ -731,21 +851,13 @@ module KrikriJinja
     # `x is test [args]` / `x is not test`
     private def parse_test(left : ExprNode) : ExprNode
       negated = !!accept_ident("not")
-      tok = current
-      unless tok.type == TokenType::Ident
-        raise TemplateError.new("expected test name after 'is'", tok.line)
-      end
-      name = tok.value
-      advance
+      name = expect_name
       # jinja reads a dotted test name as one name, like a filter's
-      while current.type == TokenType::Op && current.value == "." &&
-            peek(1).type == TokenType::Ident
-        advance
-        name += ".#{current.value}"
-        advance
+      while accept_op(".")
+        name += ".#{expect_name}"
       end
       if current.type == TokenType::Ident && current.value == "is"
-        raise TemplateError.new("You cannot chain multiple tests with is", current.line)
+        fail("You cannot chain multiple tests with is", current.line)
       end
       args = [] of ExprNode
       kwargs = [] of Tuple(String, ExprNode)
@@ -766,14 +878,16 @@ module KrikriJinja
           else
             args << parse_expression
           end
-          unless accept_op(",")
+          unless expect_separator(")")
             expect_op(")")
             break
           end
           break if accept_op(")")
         end
       end
-      Nodes::TestNode.new(name, args, kwargs, left, negated, left.line)
+      node = Nodes::TestNode.new(name, args, kwargs, left, negated, left.line)
+      @features << node
+      node
     end
 
     private def test_arg_start? : Bool
@@ -925,18 +1039,15 @@ module KrikriJinja
     private def parse_postfix_from(expr : ExprNode, line : Int32, allow_filter = true, allow_test = true) : ExprNode
       # Jinja2 parses filters and `is` tests in a layer above postfix
       # attribute/subscript access. Once a bare expression has been filtered
-      # or tested, a following `[...]` or `.attr` is a syntax error ("expected
-      # token 'end of print statement', got '['"), while a trailing call
-      # `(...)` and further filters/tests are still accepted. Parenthesizing
-      # the filtered value `(a | f)['b']` starts a fresh primary, so its
-      # postfix access is valid again.
-      filtered_reason : String? = nil
+      # or tested, a following `[...]` or `.attr` ends the expression (and so
+      # is a syntax error), while a trailing call `(...)` and further
+      # filters/tests are still accepted. Parenthesizing the filtered value
+      # `(a | f)['b']` starts a fresh primary, so its postfix access is valid
+      # again.
+      filtered = false
       loop do
         tok = current
-        if tok.type == TokenType::Op && tok.value == "."
-          if filtered_reason
-            raise TemplateError.new("unexpected token #{tok.value.inspect} after #{filtered_reason}", tok.line)
-          end
+        if tok.type == TokenType::Op && tok.value == "." && !filtered
           advance
           attr = current
           case attr.type
@@ -951,12 +1062,9 @@ module KrikriJinja
             expr = Nodes::GetitemNode.new(expr,
               Nodes::ConstNode.new(BigIntValue.parse(attr.value), attr.line), line)
           else
-            raise TemplateError.new("expected name or number after '.'", attr.line)
+            fail("expected name or number", attr.line)
           end
-        elsif tok.type == TokenType::Op && tok.value == "["
-          if filtered_reason
-            raise TemplateError.new("unexpected token #{tok.value.inspect} after #{filtered_reason}", tok.line)
-          end
+        elsif tok.type == TokenType::Op && tok.value == "[" && !filtered
           advance
           start, stop, step, is_slice = parse_slice_parts
           if is_slice
@@ -970,30 +1078,22 @@ module KrikriJinja
         elsif tok.type == TokenType::Ident && tok.value == "is" && allow_test
           advance
           expr = parse_test(expr)
-          filtered_reason = "test expression"
+          filtered = true
         elsif tok.type == TokenType::Op && tok.value == "|" && allow_filter
           advance
-          name_tok = current
-          unless name_tok.type == TokenType::Ident
-            raise TemplateError.new("expected filter name after '|'", name_tok.line)
-          end
-          advance
-          fname = name_tok.value
+          fname = expect_name
           # jinja parses dotted names as one filter name (which then fails
           # lookup): `x | first.to_s` is "No filter named 'first.to_s'"
-          while current.type == TokenType::Op && current.value == "." &&
-                peek(1).type == TokenType::Ident
-            advance
-            fname += ".#{current.value}"
-            advance
+          while accept_op(".")
+            fname += ".#{expect_name}"
           end
           args = [] of ExprNode
           kwargs = [] of Tuple(String, ExprNode)
           if accept_op("(")
             args, kwargs = parse_call_args_until_close
           end
-          expr = Nodes::FilterNode.new(fname, args, kwargs, expr, line)
-          filtered_reason = "filter expression"
+          expr = filter_node(fname, args, kwargs, expr, line)
+          filtered = true
         else
           break
         end
@@ -1002,17 +1102,32 @@ module KrikriJinja
     end
 
     private def parse_filter_call(left : ExprNode) : ExprNode
-      name_tok = current
-      unless name_tok.type == TokenType::Ident
-        raise TemplateError.new("expected filter name after '|'", name_tok.line)
-      end
-      advance
+      name = expect_name
       args = [] of ExprNode
       kwargs = [] of Tuple(String, ExprNode)
       if accept_op("(")
         args, kwargs = parse_call_args_until_close
       end
-      Nodes::FilterNode.new(name_tok.value, args, kwargs, left, left.line)
+      filter_node(name, args, kwargs, left, left.line)
+    end
+
+    private def filter_node(name : String, args : Array(ExprNode), kwargs : Array(Tuple(String, ExprNode)),
+                            target : ExprNode, line : Int32) : Nodes::FilterNode
+      node = Nodes::FilterNode.new(name, args, kwargs, target, line)
+      @features << node
+      node
+    end
+
+    # Jinja2 rejects an unknown filter or test when compiling, except inside
+    # an `if` or conditional expression, where only reaching it fails. Nodes
+    # since `mark` are in such a place...
+    private def mark_soft(mark : Int32) : Nil
+      @features.each(within: mark.., &.soft=(true))
+    end
+
+    # ...and these are in a body that no outer `if` softens.
+    private def keep_hard(mark : Int32) : Nil
+      @features.truncate(0, mark)
     end
 
     private def parse_slice_parts : Tuple(ExprNode?, ExprNode?, ExprNode?, Bool)
@@ -1035,7 +1150,7 @@ module KrikriJinja
           end
         end
       end
-      expect_op("]")
+      expected_token(",") unless accept_op("]")
       {start, stop, step, is_slice}
     end
 
@@ -1062,11 +1177,11 @@ module KrikriJinja
           advance
           kwargs << {k, parse_expression}
         elsif !kwargs.empty?
-          raise TemplateError.new("invalid syntax for function call expression", current.line)
+          fail("invalid syntax for function call expression", current.line)
         else
           args << parse_expression
         end
-        unless accept_op(",")
+        unless expect_separator(")")
           expect_op(")")
           break
         end
@@ -1140,7 +1255,7 @@ module KrikriJinja
           loop do
             break if accept_op("]")
             items << parse_expression
-            unless accept_op(",")
+            unless expect_separator("]")
               expect_op("]")
               break
             end
@@ -1158,7 +1273,7 @@ module KrikriJinja
             v = parse_expression
             keys << k
             values << v
-            unless accept_op(",")
+            unless expect_separator("}")
               expect_op("}")
               break
             end
@@ -1166,35 +1281,31 @@ module KrikriJinja
           end
           Nodes::DictExprNode.new(keys, values, line)
         else
-          raise TemplateError.new("unexpected #{tok.value.inspect}", line)
+          fail("unexpected '#{describe(tok)}'", line)
         end
       else
-        raise TemplateError.new("unexpected token #{tok.type}", line)
+        fail("unexpected '#{describe(tok)}'", line)
       end
     end
 
     private def parse_filter_expr(target : ExprNode? = nil) : ExprNode
       # For {% filter name(args) %} - build a FilterNode around a placeholder
       line = current.line
-      name_tok = current
-      unless name_tok.type == TokenType::Ident
-        raise TemplateError.new("expected filter name", line)
-      end
-      advance
+      name = expect_name
       args = [] of ExprNode
       kwargs = [] of Tuple(String, ExprNode)
       if accept_op("(")
         args, kwargs = parse_call_args_until_close
       end
       expr = target || Nodes::NameNode.new("__filter_block__", line).as(ExprNode)
-      Nodes::FilterNode.new(name_tok.value, args, kwargs, expr, line)
+      filter_node(name, args, kwargs, expr, line)
     end
 
     # --- token stream helpers ---------------------------------------------------
 
     def current : Token
       tok = @tokens[@pos]?
-      raise TemplateError.new("unexpected end of token stream", 0) unless tok
+      fail("unexpected end of token stream", 0) unless tok
       tok
     end
 
@@ -1204,7 +1315,14 @@ module KrikriJinja
     end
 
     def advance
-      @pos += 1 unless at_eof?
+      return if at_eof?
+      @pos += 1
+      check_lex_error
+    end
+
+    private def check_lex_error : Nil
+      tok = @tokens[@pos]?
+      fail(tok.value, tok.line) if tok && tok.type == TokenType::Error
     end
 
     private def at_eof? : Bool
@@ -1214,7 +1332,7 @@ module KrikriJinja
     private def expect_op(op : String)
       tok = current
       unless tok.type == TokenType::Op && tok.value == op
-        raise TemplateError.new("expected #{op.inspect}, got #{tok.value.inspect}", tok.line)
+        expected_token(op)
       end
       advance
     end
@@ -1232,7 +1350,7 @@ module KrikriJinja
     private def expect_block_end
       tok = current
       unless tok.type == TokenType::BlockEnd || tok.type == TokenType::VarEnd
-        raise TemplateError.new("expected end of tag, got #{tok.value.inspect}", tok.line)
+        expected_token("end of statement block")
       end
       advance
     end
@@ -1240,7 +1358,7 @@ module KrikriJinja
     private def expect_var_end
       tok = current
       unless tok.type == TokenType::VarEnd
-        raise TemplateError.new("expected #{"}"}end of expression", tok.line)
+        expected_token("end of print statement")
       end
       advance
     end

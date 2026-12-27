@@ -497,14 +497,14 @@ module KrikriJinja
                end
              elsif tname = kwargs["test"]?.try(&.raw.as?(String))
                t = c.test(tname)
-               raise TemplateError.new("unknown test #{tname.inspect} in map", 0) unless t
+               raise TemplateError.new("No test named '#{tname}'.", 0) unless t
                extra = args
                to_iterable(v).select { |item| t.call(item, extra, kwargs, c) }
              else
                fname = args[0]?.try(&.raw.as?(String))
                raise TemplateError.new("map requires a filter argument", 0) unless fname
                f = c.filter(fname)
-               raise TemplateError.new("unknown filter #{fname.inspect} in map", 0) unless f
+               raise TemplateError.new("No filter named '#{fname}'.", 0) unless f
                inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
                if !inner_kwargs.empty? && !KWARG_FILTERS.includes?(fname)
                  raise TemplateError.new("#{fname}() got an unexpected keyword argument", 0)
@@ -922,7 +922,7 @@ module KrikriJinja
       return to_iterable(v).select { |item| truthy?(item) == keep }
     end
     test = ctx.test(fname)
-    raise TemplateError.new("unknown test #{fname.inspect}", 0) unless test
+    raise TemplateError.new("No test named '#{fname}'.", 0) unless test
     rest = args.size > 1 ? args[1..] : [] of AnyValue
     to_iterable(v).select do |item|
       result = test.call(item, rest, kwargs, ctx)
@@ -936,7 +936,7 @@ module KrikriJinja
     items = to_iterable(v)
     if fname
       test = ctx.test(fname)
-      raise TemplateError.new("unknown test #{fname.inspect}", 0) unless test
+      raise TemplateError.new("No test named '#{fname}'.", 0) unless test
       rest = args.size > 2 ? args[2..] : [] of AnyValue
       items.select do |item|
         val = get_attr(item, attr) || AnyValue.new(ctx.undefined)
