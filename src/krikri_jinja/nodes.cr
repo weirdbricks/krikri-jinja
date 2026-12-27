@@ -298,6 +298,7 @@ module KrikriJinja
       property targets : Array(String)
       property expr : ExprNode
       property attr_target : ExprNode?    # {% set ns.attr = x %}
+      property target_spec : TargetSpec?  # {% set a, (b, c) = x %}
       property body : Array(Nodes::Node)? # {% set x %}...{% endset %}
       property filter_name : String?
       property filter_args : Array(ExprNode)

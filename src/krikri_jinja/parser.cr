@@ -11,6 +11,9 @@ module KrikriJinja
     @block_names = Set(String).new
     # Filter and test nodes that an enclosing `if` may still mark as soft.
     @features = [] of Nodes::Feature
+    # Whether the macro body being parsed reads or has assigned `caller`.
+    @caller_loaded = false
+    @caller_stored = false
 
     def initialize(@tokens : Array(Token))
       check_lex_error
@@ -82,7 +85,7 @@ module KrikriJinja
              when TokenType::VarStart
                advance
                expect_expression
-               expr = parse_expression
+               expr = parse_tuple
                expect_var_end
                Nodes::OutputNode.new(expr, tok.line)
              when TokenType::BlockStart
@@ -209,14 +212,14 @@ module KrikriJinja
       branches = [] of Tuple(ExprNode, Array(Node))
       mark = @features.size
       expect_expression
-      cond = parse_expression
+      cond = parse_tuple(cond: false)
       accept_python_compat_colon
       expect_block_end
       body, tag, _ = parse_until(["elif", "else", "endif"], "if")
       branches << {cond, body}
       while tag == "elif"
         expect_expression
-        cond = parse_expression
+        cond = parse_tuple(cond: false)
         accept_python_compat_colon
         expect_block_end
         body, tag, _ = parse_until(["elif", "else", "endif"], "if")
@@ -236,7 +239,7 @@ module KrikriJinja
       fail("Can't assign to special loop variable in for-loop target", line) if targets.any? { |t| binds_loop?(t) }
       expect_ident("in")
       expect_expression
-      iter = parse_tuple_no_cond
+      iter = parse_tuple(cond: false, stop: "recursive")
       test = nil
       if accept_ident("if")
         test = parse_expression
@@ -256,12 +259,13 @@ module KrikriJinja
     private def parse_set(line : Int32) : Nodes::SetNode
       # Try `set ns.attr = expr` vs `set a, b = expr` vs `set a = expr`
       mark = @features.size
+      return parse_set_value([parse_target_spec], line) if current.type == TokenType::Op && current.value == "("
       first_name = parse_target_name
       if accept_op(".")
         target = Nodes::GetattrNode.new(Nodes::NameNode.new(first_name, line), expect_name, line)
         expected_token("end of statement block") unless accept_op("=")
         expect_expression
-        value = parse_expression
+        value = parse_tuple
         expect_block_end
         Nodes::SetNode.new([first_name], value, target, line)
       elsif accept_op("|")
@@ -292,16 +296,28 @@ module KrikriJinja
         node.body = body
         node
       else
-        targets = [first_name]
-        while accept_op(",")
-          targets << parse_target_name
-        end
-        expected_token("end of statement block") unless accept_op("=")
-        expect_expression
-        value = parse_tuple_expression
-        expect_block_end
-        Nodes::SetNode.new(targets, value, nil, line)
+        parse_set_value([TargetSpec.new(first_name)], line)
       end
+    end
+
+    # The `, b = value` that follows the first target of a `set`.
+    private def parse_set_value(targets : Array(TargetSpec), line : Int32) : Nodes::SetNode
+      while accept_op(",")
+        targets << parse_target_spec
+      end
+      spec = targets.size == 1 ? targets.first : TargetSpec.new("", targets)
+      expected_token("end of statement block") unless accept_op("=")
+      expect_expression
+      value = parse_tuple
+      expect_block_end
+      node = Nodes::SetNode.new(target_names(spec), value, nil, line)
+      node.target_spec = spec if spec.children
+      node
+    end
+
+    private def target_names(spec : TargetSpec) : Array(String)
+      return [spec.name] unless kids = spec.children
+      kids.flat_map { |kid| target_names(kid) }
     end
 
     private def targets_block(name : String) : Array(String)
@@ -336,8 +352,16 @@ module KrikriJinja
       params = parse_param_list
       accept_python_compat_colon
       expect_block_end
+      outer_loaded, outer_stored = @caller_loaded, @caller_stored
+      @caller_loaded = @caller_stored = false
       body, _tag, _ = parse_until(["endmacro"], "macro")
       keep_hard(mark)
+      if @caller_loaded && params.any? { |(name, default)| name == "caller" && default.nil? }
+        fail("When defining macros or call blocks the special \"caller\" argument " \
+             "must be omitted or be given a default.", line)
+      end
+      @caller_loaded = outer_loaded || @caller_loaded
+      @caller_stored = outer_stored
       Nodes::MacroNode.new(macro_name, params, body, line)
     end
 
@@ -353,10 +377,6 @@ module KrikriJinja
           default = parse_expression
         elsif params.any? { |(_, value)| value }
           fail("non-default argument follows default argument", tok.line)
-        end
-        if pname == "caller" && default.nil?
-          fail("When defining macros or call blocks the special \"caller\" argument " \
-               "must be omitted or be given a default.", tok.line)
         end
         params << {pname, default}
         unless expect_separator(")")
@@ -509,7 +529,7 @@ module KrikriJinja
 
     private def parse_do(line : Int32) : Nodes::DoNode
       expect_expression
-      expr = parse_expression
+      expr = parse_tuple
       expect_block_end
       Nodes::DoNode.new(expr, line)
     end
@@ -665,11 +685,15 @@ module KrikriJinja
     private def parse_target_spec : TargetSpec
       if current.type == TokenType::Op && current.value == "("
         advance
-        children = [parse_target_spec]
-        while accept_op(",")
+        children = [] of TargetSpec
+        until accept_op(")")
           children << parse_target_spec
+          next if accept_op(",")
+          expect_op(")")
+          # `(a)` is only a parenthesized name
+          return children.first if children.size == 1
+          break
         end
-        expect_op(")")
         return TargetSpec.new("", children)
       end
       TargetSpec.new(parse_target_name)
@@ -688,6 +712,7 @@ module KrikriJinja
         fail("unexpected '#{describe(tok)}'", tok.line)
       end
       advance
+      @caller_stored = true if tok.value == "caller"
       tok.value
     end
 
@@ -742,34 +767,25 @@ module KrikriJinja
       parse_cond
     end
 
-    # Like parse_tuple_expression but the items cannot be `a if b else c`
-    # conditional expressions (used by {% for %} so the loop `if` filter
-    # is not swallowed by the ternary grammar).
-    def parse_tuple_no_cond : Nodes::ExprNode
-      first = parse_or
-      if current.type == TokenType::Op && current.value == ","
-        items = [first]
-        while accept_op(",")
-          break if at_block_or_var_end
-          items << parse_or
-        end
-        return Nodes::TupleExprNode.new(items, first.line)
+    # An expression, or the tuple `a, b` wherever Jinja2 takes one without
+    # parentheses. Without `cond` the items cannot be `a if b else c`, so
+    # that a following `if` stays with the tag. `stop` is a tag's own keyword
+    # that also ends a trailing comma.
+    private def parse_tuple(cond = true, stop : String? = nil) : Nodes::ExprNode
+      first = cond ? parse_expression : parse_or
+      return first unless current.type == TokenType::Op && current.value == ","
+      items = [first]
+      while accept_op(",")
+        break if at_tuple_end?(stop)
+        items << (cond ? parse_expression : parse_or)
       end
-      first
+      Nodes::TupleExprNode.new(items, first.line)
     end
 
-    # Tuple expressions: `a, b, c` only meaningful where tuples are allowed.
-    def parse_tuple_expression : Nodes::ExprNode
-      first = parse_expression
-      if current.type == TokenType::Op && current.value == ","
-        items = [first]
-        while accept_op(",")
-          break if at_block_or_var_end
-          items << parse_expression
-        end
-        return Nodes::TupleExprNode.new(items, first.line)
-      end
-      first
+    private def at_tuple_end?(stop : String?) : Bool
+      tok = current
+      tok.type.var_end? || tok.type.block_end? || (tok.type.op? && tok.value == ")") ||
+        (tok.type.ident? && tok.value == stop)
     end
 
     private def parse_cond : Nodes::ExprNode
@@ -1066,6 +1082,11 @@ module KrikriJinja
           end
         elsif tok.type == TokenType::Op && tok.value == "[" && !filtered
           advance
+          if accept_op("]")
+            # Jinja2 reads `a[]` as subscripting with an empty tuple
+            expr = Nodes::GetitemNode.new(expr, Nodes::TupleExprNode.new([] of ExprNode, line), line)
+            next
+          end
           start, stop, step, is_slice = parse_slice_parts
           if is_slice
             expr = Nodes::SliceNode.new(expr, start, stop, step, line)
@@ -1150,6 +1171,15 @@ module KrikriJinja
           end
         end
       end
+      # `a[b, c]` subscripts with a tuple
+      if !is_slice && start && current.type == TokenType::Op && current.value == ","
+        items = [start]
+        while accept_op(",")
+          break if current.type == TokenType::Op && current.value == "]"
+          items << parse_expression
+        end
+        start = Nodes::TupleExprNode.new(items, start.line)
+      end
       expected_token(",") unless accept_op("]")
       {start, stop, step, is_slice}
     end
@@ -1223,6 +1253,7 @@ module KrikriJinja
           Nodes::ConstNode.new(nil, line)
         else
           advance
+          @caller_loaded = true if tok.value == "caller" && !@caller_stored
           Nodes::NameNode.new(tok.value, line)
         end
       when TokenType::Op
