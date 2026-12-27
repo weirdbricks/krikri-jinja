@@ -2097,7 +2097,7 @@ module KrikriJinja
     private def nested_filter_propagation(name : String, value : AnyValue,
                                           args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
       unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short_filter_name(name))
-        if found = nested_propagated_undefined(value)
+        if found = nested_propagated_undefined(KrikriJinja.filter_reads(short_filter_name(name), value, args, kwargs))
           return found
         end
       end

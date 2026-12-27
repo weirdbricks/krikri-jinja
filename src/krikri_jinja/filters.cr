@@ -1771,6 +1771,21 @@ module KrikriJinja
   # The lookup behind a filter's `attribute=`: a dotted path whose numeric parts
   # are indexes. Like `value["name"]`, a mapping key comes before a method of
   # the same name.
+  # Position of the `attribute` argument in the filters that read only that
+  # attribute of each item.
+  ATTRIBUTE_FILTERS = {"sum" => 0, "groupby" => 0, "map" => nil, "join" => 1, "unique" => 1, "min" => 1, "max" => 1, "sort" => 2}
+
+  # What filter *name* reads of *value*: only the named attribute of each item
+  # when it is given one, else the whole value.
+  def self.filter_reads(name : String, value : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue
+    return value unless ATTRIBUTE_FILTERS.has_key?(name) && (items = value.raw.as?(Array))
+    position = ATTRIBUTE_FILTERS[name]
+    given = kwargs["attribute"]? || position.try { |index| args[index]? }
+    return value unless given && !given.raw.nil?
+    attribute = given.raw.as?(String) || stringify(given)
+    AnyValue.new(items.map { |item| item_attr(item, attribute) || AnyValue.new(nil) })
+  end
+
   private def self.item_attr(obj : AnyValue, name : String) : AnyValue?
     return item_attr_step(obj, name) unless name.includes?('.')
     name.split('.').reduce(obj) { |current, part| item_attr_step(current, part) || return }

@@ -26,6 +26,15 @@ describe KrikriJinja do
       assert_equal("'missing' is undefined", error.raw_message)
     end
 
+    it "reads only the named attribute of each item" do
+      engine = KrikriJinja::Engine.new
+      engine.undefined_propagation = true
+      rows = "[{'n': 1, 'v': missing}, {'n': 2, 'v': 5}]"
+      assert_equal("3", engine.render_string("{{ #{rows} | sum(attribute='n') }}"))
+      assert_equal("2", engine.render_string("{{ (#{rows} | max(attribute='n')).n }}"))
+      assert_raises(KrikriJinja::TemplateError) { engine.render_string("{{ #{rows} | sum(attribute='v') }}") }
+    end
+
     it "propagates a direct undefined value and argument without running the filter" do
       engine = KrikriJinja::Engine.new
       engine.undefined_propagation = true
