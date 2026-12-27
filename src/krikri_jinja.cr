@@ -421,6 +421,10 @@ module KrikriJinja
     copy.finalize = source.finalize
     copy.dict_pair_unpacking = source.dict_pair_unpacking
     copy.i18n_trimmed = source.i18n_trimmed
+    copy.undefined_propagation = source.undefined_propagation
+    copy.undefined_value_filters = source.undefined_value_filters.dup
+    copy.undefined_argument_filters = source.undefined_argument_filters.dup
+    copy.undefined_hook = source.undefined_hook
     source.rwlock.read do
       source.globals.each { |key, value| copy.globals[key] = value }
       source.filters.each { |key, value| copy.filters[key] = value }
