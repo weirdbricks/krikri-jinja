@@ -172,6 +172,10 @@ module KrikriJinja
   end
 
   register_filter("first") do |v, _a, _k, c|
+    if raw = v.raw.as?(RangeValue)
+      next raw.first_value.try { |n| AnyValue.new(n) } ||
+        empty_sequence_undefined(c, "No first item, sequence was empty.")
+    end
     to_iterable(v).first? || empty_sequence_undefined(c, "No first item, sequence was empty.")
   end
   register_filter("last") do |v, _a, _k, c|
@@ -181,6 +185,10 @@ module KrikriJinja
       next empty_sequence_undefined(c, "No last item, sequence was empty.")
     end
     raw = v.raw
+    if range = raw.as?(RangeValue)
+      next range.last_value.try { |n| AnyValue.new(n) } ||
+        empty_sequence_undefined(c, "No last item, sequence was empty.")
+    end
     unless raw.is_a?(Array) || raw.is_a?(String) || raw.is_a?(Markup) || raw.is_a?(Hash) ||
            raw.is_a?(TupleValue) || raw.is_a?(RangeValue) || raw.is_a?(Undefined)
       label = KrikriJinja.type_label(v)
@@ -931,10 +939,15 @@ module KrikriJinja
           bytes = BigIntValue.parse(stripped)
         elsif (f = stripped.to_f64?)
           bytes = f.trunc.to_i64
+        else
+          raise TemplateError.new("could not convert string to float: #{KrikriJinja.py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
         end
       end
     end
-    raise TemplateError.new("filesizeformat expects a number", 0, kind: ErrorKind::Type) unless bytes
+    unless bytes
+      raise TemplateError.new("float() argument must be a string or a real number, not '#{KrikriJinja.type_label(v)}'",
+        0, kind: ErrorKind::Type)
+    end
     base = binary ? 1024i64 : 1000i64
     prefixes = binary ? ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"] : ["kB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
     AnyValue.new(KrikriJinja.filesizeformat(bytes, base, prefixes, binary))
@@ -1008,8 +1021,6 @@ module KrikriJinja
     end
     rel = rel_parts.join(" ")
     target_attr = target && !target.empty? ? " target=\"#{escape_html(target)}\"" : ""
-    email_re = /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/
-    domain_re = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$/
     input_markup = v.raw.is_a?(Markup)
     pieces = text.split(/(\s+)/)
     rendered = pieces.map do |word|
@@ -1017,39 +1028,63 @@ module KrikriJinja
         word
       else
         token = word
+        lead = ""
+        while !token.empty? && "(<".includes?(token[0])
+          lead += token[0].to_s
+          token = token[1..]
+        end
         trail = ""
-        while !token.empty? && ".,;:!?)]}'\"".includes?(token[-1])
+        while !token.empty? && ".,)>".includes?(token[-1])
+          if token[-1] == '>' && token.count('>') <= token.count('<')
+            break
+          end
           trail = "#{token[-1]}#{trail}"
           token = token[0...-1]
         end
         href : String? = nil
+        display = token
+        link_kind = 0
         lowered = token.downcase
-        if token.starts_with?("http://") || token.starts_with?("https://") ||
-           extra_schemes.any? { |sc| token.starts_with?(sc) }
+        mailto_body = token.starts_with?("mailto:") ? token[7..] : nil
+        if mailto_body && urlize_email?(mailto_body, allow_colon: true)
+          href = "mailto:#{mailto_body}"
+          display = mailto_body
+          link_kind = 1
+        elsif extra_schemes.any? { |sc| token.starts_with?(sc) && token.size > sc.size }
           href = token
         elsif lowered.starts_with?("http://") || lowered.starts_with?("https://")
+          prefix_len = lowered.starts_with?("https://") ? 8 : 7
+          if urlize_host_valid?(token[prefix_len..], bare: false)
+            href = (token.starts_with?("http://") || token.starts_with?("https://")) ? token : "https://#{token}"
+          end
+        end
+        if href.nil? && lowered.starts_with?("www.")
+          href = "https://#{token}" if urlize_host_valid?(token, bare: false)
+        end
+        if href.nil? && urlize_host_valid?(token, bare: true)
           href = "https://#{token}"
-        elsif token.starts_with?("www.")
-          href = "https://#{token}"
-        elsif domain_re.matches?(token)
-          href = "https://#{token}"
-        elsif email_re.matches?(token)
-          href = nil
+        end
+        if href.nil? && !token.starts_with?("www.") && !lowered.starts_with?("http://") &&
+           !lowered.starts_with?("https://") && urlize_email?(token)
+          href = "mailto:#{token}"
+          link_kind = 1
         end
         if href
-          display = token
+          result_display = display
           if tl = trim_arg
             unless tl.raw.nil?
-              limit = tl.raw.as?(Int64) || (tl.raw.as?(Bool).try { |b| b ? 1i64 : 1i64 }) ||
+              limit = tl.raw.as?(Int64) || (tl.raw.as?(Bool).try { |_| 1i64 }) ||
                       raise TemplateError.new("'<' not supported between instances of '#{KrikriJinja.type_label(tl)}' and 'int'", 0, kind: ErrorKind::Type)
-              if display.size > limit
-                display = display[0, limit.to_i32.clamp(0, display.size)] + "..."
+              if result_display.size > limit
+                result_display = result_display[0, limit.to_i32.clamp(0, result_display.size)] + "..."
               end
             end
           end
-          %(<a href="#{escape_html(href.not_nil!)}" rel="#{escape_html(rel)}"#{target_attr}>#{escape_html(display)}</a>#{escape_html(trail)})
-        elsif email_re.matches?(token)
-          %(<a href="mailto:#{escape_html(token)}">#{escape_html(token)}</a>#{escape_html(trail)})
+          if link_kind == 1
+            %(#{escape_html(lead)}<a href="#{escape_html(href.not_nil!)}">#{escape_html(result_display)}</a>#{escape_html(trail)})
+          else
+            %(#{escape_html(lead)}<a href="#{escape_html(href.not_nil!)}" rel="#{escape_html(rel)}"#{target_attr}>#{escape_html(result_display)}</a>#{escape_html(trail)})
+          end
         else
           input_markup ? word : escape_html(word)
         end
@@ -1059,6 +1094,84 @@ module KrikriJinja
       AnyValue.new(Markup.new(rendered))
     else
       AnyValue.new(rendered)
+    end
+  end
+
+  private def self.urlize_valid_port?(s : String) : Bool
+    !s.empty? && s.size <= 5 && s.each_char.all?(&.ascii_number?)
+  end
+
+  private def self.urlize_email?(s : String, allow_colon : Bool = false) : Bool
+    idx = s.index('@')
+    return false unless idx
+    return false if !allow_colon && s[0...idx].includes?(':')
+    s.matches?(/\A[\p{L}\p{N}._%+\-!#$&'*\/=?^`{|}~:#]+@[\p{L}\p{N}_][\p{L}\p{N}_.\-]*\.[\p{L}\p{N}_]+\z/)
+  end
+
+  private def self.urlize_ipv4?(s : String) : Bool
+    s.matches?(/\A\d{1,3}(?:\.\d{1,3}){3}\z/)
+  end
+
+  private def self.urlize_ipv6?(s : String) : Bool
+    s.matches?(/\A\[[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,}\]\z/)
+  end
+
+  private def self.urlize_general_host?(host : String) : Bool
+    return true if urlize_ipv4?(host)
+    return false if host.empty?
+    if host.includes?('.')
+      return false if host.starts_with?('.') || host.ends_with?('.') || host.includes?("..")
+      labels = host.split('.')
+      return false if labels.any? { |l| !l.matches?(/\A[\p{L}\p{N}_-]+\z/) }
+      last = labels[-1]
+      last.matches?(/\A[A-Za-z]{2,}\z/) || last.matches?(/\A[xX][nN]--[A-Za-z0-9]{2,}\z/)
+    else
+      host.matches?(/\A[A-Za-z]{2,}\z/)
+    end
+  end
+
+  private def self.urlize_bare_host?(host : String) : Bool
+    return false unless host.includes?('.')
+    return false if host.starts_with?('.') || host.ends_with?('.') || host.includes?("..")
+    labels = host.split('.')
+    return false if labels.size < 2
+    tld = labels[-1].downcase
+    return false unless {"com", "org", "net", "edu", "gov", "mil", "int", "info"}.includes?(tld)
+    labels.all?(&.matches?(/\A[\p{L}\p{N}_-]{2,}\z/))
+  end
+
+  private def self.urlize_host_valid?(token : String, bare : Bool) : Bool
+    end_idx = token.size
+    token.each_char_with_index do |ch, i|
+      if ch == '/' || ch == '?' || ch == '#'
+        end_idx = i
+        break
+      end
+    end
+    authority = token[0, end_idx]
+    return false if authority.empty?
+    if authority.starts_with?('[')
+      return false if bare
+      close = authority.index(']')
+      return false unless close
+      bracket = authority[0..close]
+      return false unless urlize_ipv6?(bracket)
+      rest = authority[(close + 1)..]
+      return true if rest.empty?
+      return rest.starts_with?(':') && urlize_valid_port?(rest[1..])
+    end
+    colon_count = authority.count(':')
+    return false if colon_count > 1
+    host = authority
+    if ci = authority.index(':')
+      host = authority[0, ci]
+      port = authority[(ci + 1)..]
+      return false unless urlize_valid_port?(port)
+    end
+    if bare
+      urlize_bare_host?(host)
+    else
+      urlize_general_host?(host)
     end
   end
 
@@ -1588,7 +1701,45 @@ module KrikriJinja
       when "start" then AnyValue.new(raw.start)
       when "stop"  then AnyValue.new(raw.stop)
       when "step"  then AnyValue.new(raw.step)
-      else              nil
+      when "index"
+        object_method(obj, "range", name) do |a|
+          raise TemplateError.new("range.index() takes exactly one argument (#{a.size} given)", 0, kind: ErrorKind::Type) unless a.size == 1
+          target = a[0]
+          found = false
+          idx = 0i64
+          type = case target.raw
+                 when Int64       then target.raw.as(Int64)
+                 when BigIntValue then target.raw.as(BigIntValue).value.to_i64?
+                 when Bool        then target.raw.as(Bool) ? 1i64 : 0i64
+                 when Float64
+                   f = target.raw.as(Float64)
+                   (f.finite? && f == f.trunc && f >= Int64::MIN.to_f64 && f < 9223372036854775808.0) ? f.to_i64 : nil
+                 else nil
+                 end
+          if type && raw.includes?(type)
+            found = true
+            idx = ((type.to_i128 - raw.start.to_i128) // raw.step.to_i128).to_i64
+          end
+          unless found
+            raise TemplateError.new("#{stringify(target)} is not in range", 0, kind: ErrorKind::Runtime)
+          end
+          AnyValue.new(idx)
+        end
+      when "count"
+        object_method(obj, "range", name) do |a|
+          raise TemplateError.new("range.count() takes exactly one argument (#{a.size} given)", 0, kind: ErrorKind::Type) unless a.size == 1
+          target = a[0]
+          hit = case t = target.raw
+                when Int64       then raw.includes?(t)
+                when BigIntValue then (v = t.value.to_i64?) ? raw.includes?(v) : false
+                when Bool        then raw.includes?(t ? 1i64 : 0i64)
+                when Float64
+                  (t.finite? && t == t.trunc && t >= Int64::MIN.to_f64 && t < 9223372036854775808.0) ? raw.includes?(t.to_i64) : false
+                else false
+                end
+          AnyValue.new(hit ? 1i64 : 0i64)
+        end
+      else nil
       end
     when TupleValue
       if idx = name.to_i64?

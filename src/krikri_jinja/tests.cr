@@ -103,6 +103,10 @@ module KrikriJinja
     when {Int64, Int64}             then a == b
     when {BigIntValue, BigIntValue} then a.value == b.value
     when {String, String}           then a.same?(b) || a == b
+    when {TupleValue, TupleValue}   then a.same?(b)
+    when {RangeValue, RangeValue}   then a.same?(b)
+    when {Array, Array}             then a.same?(b)
+    when {Hash, Hash}               then a.same?(b)
     else                                 false
     end
   end
@@ -114,6 +118,8 @@ module KrikriJinja
   end
 
   private def self.num_mod(v : AnyValue, other : AnyValue) : Float64 | Int64
+    raise KrikriJinja.undefined_error(v.raw.as(Undefined)) if v.raw.is_a?(Undefined)
+    raise KrikriJinja.undefined_error(other.raw.as(Undefined)) if other.raw.is_a?(Undefined)
     if (xs = decimal_arg(v)) && (ys = decimal_arg(other))
       raise TemplateError.new("integer modulo by zero", 0) if ys == "0" || ys == "-0"
       _, r = KrikriJinja.big_divmod(xs, ys)

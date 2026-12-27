@@ -192,6 +192,55 @@ module KrikriJinja
       (@start.to_i128 - value.to_i128) % @step.to_i128 == 0
     end
 
+    def equals?(other : RangeValue) : Bool
+      len = length
+      return false unless len == other.length
+      return true if len == 0
+      return @start == other.start if len == 1
+      @start == other.start && @step == other.step
+    end
+
+    def first_value : Int64?
+      length == 0 ? nil : @start
+    end
+
+    def last_value : Int64?
+      len = length
+      return if len == 0
+      (@start.to_i128 + (len - 1).to_i128 * @step.to_i128).clamp(Int64::MIN, Int64::MAX).to_i64
+    end
+
+    # Python's range[start:stop:step]: the slice of a range is another range.
+    def slice(slice_start : Int64?, slice_stop : Int64?, slice_step : Int64) : RangeValue
+      len = length
+      lower = slice_step < 0 ? -1i128 : 0i128
+      upper = slice_step < 0 ? len.to_i128 - 1 : len.to_i128
+      s = slice_start.nil? ? (slice_step < 0 ? upper : lower) : slice_start.to_i128
+      if slice_start
+        if s < 0
+          s += len
+          s = lower if s < lower
+        elsif s > upper
+          s = upper
+        end
+      end
+      e = slice_stop.nil? ? (slice_step < 0 ? lower : upper) : slice_stop.to_i128
+      if slice_stop
+        if e < 0
+          e += len
+          e = lower if e < lower
+        elsif e > upper
+          e = upper
+        end
+      end
+      new_start = @start.to_i128 + s * @step.to_i128
+      new_stop = @start.to_i128 + e * @step.to_i128
+      new_step = @step.to_i128 * slice_step.to_i128
+      RangeValue.new(new_start.clamp(Int64::MIN, Int64::MAX).to_i64,
+        new_stop.clamp(Int64::MIN, Int64::MAX).to_i64,
+        new_step.clamp(Int64::MIN, Int64::MAX).to_i64)
+    end
+
     def to_a : Array(AnyValue)
       len = length
       raise TemplateError.new("range too large to materialize", 0) if len > 10_000_000_i64
@@ -426,11 +475,11 @@ module KrikriJinja
       property args : Array(ExprNode)
       property kwargs : Array(Tuple(String, ExprNode))
       property body : Array(Node)?
-      property call_params : Array(String)
+      property call_params : Array(Tuple(String, ExprNode?))
 
       def initialize(@macro_expr, @args, @kwargs, @body, line : Int32)
         super(line)
-        @call_params = [] of String
+        @call_params = [] of Tuple(String, ExprNode?)
       end
     end
 

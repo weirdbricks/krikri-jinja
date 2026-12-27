@@ -84,7 +84,8 @@ module KrikriJinja
 
   BUILTIN_GLOBALS["range"] = AnyValue.new(SimpleCallable.new("range") do |args, kwargs, _ctx|
     raise TemplateError.new("range() takes no keyword arguments", 0, kind: ErrorKind::Type) unless kwargs.empty?
-    raise TemplateError.new("range expects 1-3 arguments", 0, kind: ErrorKind::Type) unless args.size.in?(1..3)
+    raise TemplateError.new("range expected at least 1 argument, got 0", 0, kind: ErrorKind::Type) if args.empty?
+    raise TemplateError.new("range expected at most 3 arguments, got #{args.size}", 0, kind: ErrorKind::Type) if args.size > 3
     values = args.map do |arg|
       case raw = arg.raw
       when Int64 then raw

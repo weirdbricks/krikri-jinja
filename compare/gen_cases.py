@@ -3333,6 +3333,73 @@ add("print tag env", "{% print '<b>' %}|{% print missing %}", autoescape=True)
 add("print tag strict undefined", "{% print missing %}", undefined="strict")
 add("print tag trailing comma", "{% print 1, %}")
 
+# --- gap closures: call blocks, tuple tests, urlize hosts, in errors, slices, globals, ranges
+add("call block defaults", "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a, b=3) m() %}{{ a }}-{{ b }}{% endcall %}")
+add("call block default caller arg", "{% macro m() %}{{ caller(7) }}{% endmacro %}{% call(a, b=3) m() %}{{ a }}-{{ b }}{% endcall %}")
+add("call block default expr", "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a, b=x) m() %}{{ a }}-{{ b }}{% endcall %}", {"x": 7})
+add("call block caller keyword rejected", "{% macro m() %}{{ caller() }}{% endmacro %}{% call m(caller=1) %}x{% endcall %}")
+add("call block default ordering rejected", "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a=1, b) m() %}x{% endcall %}")
+add("tuple test var kept whole", "{{ x is eq y }} {{ x is sameas y }}", {"x": [1, 2]})
+add("tuple test double parens", "{{ 1 is eq ((1,2)) }} {{ 1 is eq (1,) }} {{ x is eq ((1,2)) }}", {"x": [1, 2]})
+add("tuple test arg expansion", "{{ 1 is in (1,2) }}")
+add("tuple test eq expansion", "{{ x is eq (1,2) }}", {"x": [1, 2]})
+add("tuple test macro arguments", "{% macro m(a,b) %}{% endmacro %}{{ m.arguments is sameas m.arguments }} {{ x is sameas m.arguments }}", {"x": [1, 2]})
+add("in non-container errors", "{{ 1 in none }}")
+add("in bool error", "{{ x in true }}")
+add("in int error", "{{ 1 in 5 }}")
+add("in float error", "{{ x in 1.5 }}")
+add("in dict unhashable list", "{{ [1] in {} }}")
+add("in dict unhashable dict", "{{ {} in {} }}")
+add("in dict tuple list", "{{ (1,[2]) in {} }}")
+add("in strict undefined right naming", "{{ x in y }}", undefined="strict")
+add("in strict undefined left list", "{{ x in [1] }}", undefined="strict")
+add("in strict empty list", "{{ x in [] }}", undefined="strict")
+add("divisibleby undefined left", "{{ x is divisibleby 2 }}")
+add("divisibleby undefined right", "{{ 4 is divisibleby x }}")
+add("dict slice lenient", "{{ {'a':1}[0:1] }}")
+add("dict slice default", "{{ {'a':1}[0:1] | default('d') }}")
+add("dict slice strict", "{{ {'a':1}[0:1] }}", undefined="strict")
+add("dict slice strict default", "{{ {'a':1}[0:1] | default('d') }}", undefined="strict")
+add("out of range list lenient", "{{ [1,2,3][-5] }}|{{ [1,2,3][5] }}|{{ (1,2,3)[5] }}|{{ range(5)[9] }}")
+add("out of range strict", "{{ [1,2,3][5] }}", undefined="strict")
+add("globals repr", "{{ range }}|{{ dict }}|{{ cycler }}|{{ joiner }}|{{ namespace }}|{{ lipsum }}")
+add("globals list and callable", "{{ [range, dict] }}|{{ range is callable }}|{{ range == range }}|{{ range == dict }}|{{ cycler is sameas joiner }}")
+for _u in [
+    "x http://a.b", "x http://a.bc", "x http://a.b/path", "x example.com", "x example.co",
+    "x foo.bar", "x foo.bar.com", "x a@b.com", "x a@b.c", "x a@localhost", "x mailto:a@b.com",
+    "x ftp://example.com", "x www.example.com", "x www.a.b", "x www.a.com", "x http://localhost",
+    "x http://127.0.0.1", "x http://1.2.3", "x http://[::1]", "x http://[1:2]",
+    "x http://example.com:80", "x http://example.com:65536", "x http://example.com:123456",
+    "x http://example.com.", "x http://example.com,", "x http://example.com!",
+    "x http://example.com)", "x http://example.com]", "x (http://example.com)", "x [http://example.com]",
+    "x <http://example.com>", "x http://x.com?a=<b>", "x http://example.com/a]b",
+    "x a@-b.cd", "x a@b-.cd", "x a@b..cd", "x mailto:user:pass@example.com", "x user:pass@example.com",
+    "x WWW.example.co", "x WWW.user@example.com", "x www.user@example.com", "x HTTP://EXAMPLE.COM",
+    "x HTTP://a.b", "x http://案例.jp", "x http://a.рф", "x http://xn--bcher-kva.de",
+]:
+    add("urlize gap " + _u, "{{ u | urlize }}", {"u": _u})
+for _t in [
+    "{{ range(3) == range(0,3,1) }}|{{ range(0,4,2) == range(0,5,2) }}|{{ range(0) == range(5,1) }}",
+    "{{ 2 in range(3) }}|{{ 2.0 in range(3) }}|{{ false in range(3) }}|{{ 'a' in range(3) }}|{{ [1] in range(3) }}",
+    "{{ range(0) or 'empty' }}|{{ range(1) or 'empty' }}",
+    "{{ range(3) + range(2) }}|{{ range(3) * 2 }}",
+    "{{ range(10)[2:5] }}|{{ range(10)[2:8:2] }}|{{ range(10)[::-1] }}|{{ range(10)[-1:-5:-1] }}|{{ range(0)[::-1] }}",
+    "{{ range(0,10,3)[::-1] }}|{{ range(0,10,3)[:27] }}|{{ range(10,0,-3)[::-1] }}|{{ range(10)[2:5:3] }}",
+    "{{ range(3)|list }}|{{ range(3)|join(',') }}|{{ range(3)|first }}|{{ range(3)|last }}|{{ range(3)|sum }}|{{ range(3)|min }}|{{ range(3)|max }}",
+    "{{ range(3)|reverse|list }}|{{ range(3)|sort }}|{{ range(3)|map('string')|list }}|{{ range(3)|select('odd')|list }}",
+    "{{ range(3)|batch(2)|list }}|{{ range(3)|slice(2)|list }}|{{ range(3)|capitalize }}|{{ range(3)|int }}|{{ range(3)|float }}",
+    "{{ [range(3)] }}|{{ {'a': range(3)} }}|{{ range(3).start }}|{{ range(3).stop }}|{{ range(3).step }}",
+    "{{ range(3).index(1) }}|{{ range(3).count(1) }}|{{ range(3).count(5) }}",
+    "{{ range(10**12)|length }}|{{ 5 in range(10**12) }}|{{ range(10**12)[-1] }}|{{ range(10**12)|first }}|{{ range(10**12)|last }}|{{ range(10**12)[5:10] }}",
+    "{% for i in range(3) %}{{ loop.index }}:{{ i }},{{ loop.length }},{{ loop.first }},{{ loop.last }};{% endfor %}",
+    "{% for i in range(2) recursive %}{{ i }}{% if i > 0 %}{{ loop(range(i)) }}{% endif %}{% endfor %}",
+    "{% set a, b = range(2) %}{{ a }}{{ b }}",
+    "{{ range() }}", "{{ range(1,2,3,4) }}", "{{ range(2, 10, 0) }}", "{{ range(3)[1.5:2] }}", "{{ range(3)|tojson }}",
+    "{{ range(3) is sequence }}|{{ range(3) is iterable }}|{{ range(3) is mapping }}|{{ range(3) is lower }}",
+]:
+    add("range gap " + _t, _t)
+
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

@@ -38,6 +38,8 @@ module KrikriJinja
     when TupleValue               then "tuple"
     when RangeValue               then "range"
     when Namespace                then "Namespace"
+    when Cycler                   then "Cycler"
+    when Joiner                   then "Joiner"
     when StrictUndefined          then "StrictUndefined"
     when Undefined                then "Undefined"
     when GeneratorValue           then "generator"
@@ -108,9 +110,22 @@ module KrikriJinja
         when BoundMethod   then v.text
         when MacroCallable then v.repr
         when Namespace     then v.repr
-        when Callable      then "<callable>"
-        when Markup        then v.value
-        when LoopObject    then "<loop>"
+        when Cycler        then "<jinja2.utils.Cycler object at 0x0>"
+        when Joiner        then "<jinja2.utils.Joiner object at 0x0>"
+        when SimpleCallable
+          case v.name
+          when "range"     then "<class 'range'>"
+          when "dict"      then "<class 'dict'>"
+          when "lipsum"    then "<function generate_lorem_ipsum at 0x0>"
+          when "cycler"    then "<class 'jinja2.utils.Cycler'>"
+          when "joiner"    then "<class 'jinja2.utils.Joiner'>"
+          when "namespace" then "<class 'jinja2.utils.Namespace'>"
+          else                  "<callable>"
+          end
+        when Callable then "<callable>"
+        when Markup   then v.value
+        when LoopObject, LoopCallable
+          "<LoopContext #{v.index + 1}/#{v.length}>"
         when GeneratorValue
           # Real ansible-core 2.19 materializes a lazy filter generator
           # (`list | unique`, `list | map(...)`) into a real list before
@@ -478,6 +493,8 @@ module KrikriJinja
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
       x.items.zip(y.items).all? { |p, q| values_equal(p, q) }
+    elsif x.is_a?(RangeValue) && y.is_a?(RangeValue)
+      x.equals?(y)
     elsif x.is_a?(BoundMethod) && y.is_a?(BoundMethod)
       x.same_method?(y)
     elsif x.is_a?(Callable) && y.is_a?(Callable)
@@ -666,16 +683,36 @@ module KrikriJinja
       c.any? { |x| values_equal(x, item) }
     when TupleValue
       c.items.any? { |x| values_equal(x, item) }
+    when GeneratorValue
+      c.materialize.any? { |x| values_equal(x, item) }
     when RangeValue
       case it = item.raw
-      when Int64, BigIntValue
-        val = it.is_a?(Int64) ? it : (it.value.to_i64? || return false)
+      when Undefined
+        if it.strict?
+          raise KrikriJinja.undefined_error(it) if c.length > 0
+          return false
+        end
+        false
+      when Int64
+        c.includes?(it)
+      when BigIntValue
+        val = it.value.to_i64? || return false
         c.includes?(val)
       when Bool
         c.includes?(it ? 1i64 : 0i64)
+      when Float64
+        return false unless it.finite? && it == it.trunc
+        return false unless it >= Int64::MIN.to_f64 && it < 9223372036854775808.0
+        c.includes?(it.to_i64)
       else false
       end
     when Hash
+      if ut = unhashable_type(item)
+        raise TemplateError.new("unhashable type: '#{ut}'", 0, kind: ErrorKind::Type)
+      end
+      if (raw_item = item.raw).is_a?(Undefined) && raw_item.strict?
+        raise KrikriJinja.undefined_error(raw_item)
+      end
       return true if c.has_key?(dict_key(item))
       if alternate = dict_key_alt(item)
         return true if c.has_key?(alternate)
@@ -689,6 +726,21 @@ module KrikriJinja
       false
     else
       raise TemplateError.new("argument of type '#{KrikriJinja.type_label(container)}' is not iterable", 0, kind: ErrorKind::Type)
+    end
+  end
+
+  def self.unhashable_type(v : AnyValue) : String?
+    case raw = v.raw
+    when Array then "list"
+    when Hash  then "dict"
+    when TupleValue
+      raw.items.each do |item|
+        if nested = unhashable_type(item)
+          return nested
+        end
+      end
+      nil
+    else nil
     end
   end
 end

@@ -16313,8 +16313,6 @@
   }
  },
  {
-<<<<<<< HEAD
-<<<<<<< HEAD
   "name": "macro and method 0",
   "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.name }}|{{ m['name'] }}",
   "data": {}
@@ -17138,7 +17136,8 @@
   "name": "macro and method 164",
   "template": "{{ 'a'.upper|trim }}",
   "data": {}
-=======
+ },
+ {
   "name": "structured error 0",
   "template": "{{ (1,2) + 3 }}",
   "data": {}
@@ -17466,7 +17465,179 @@
     "a": 1
    }
   },
-=======
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 1",
+  "template": "{{ nope in 'abc' }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 2",
+  "template": "{{ 1[0] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 3",
+  "template": "{{ 1[1:2] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 4",
+  "template": "{{ 1['a'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 5",
+  "template": "{{ None.foo }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 6",
+  "template": "{{ None[0] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 7",
+  "template": "{{ {}[1] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 8",
+  "template": "{{ [1,2][5] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 9",
+  "template": "{{ [1,2]['a'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 10",
+  "template": "{{ 'abc'[5] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 11",
+  "template": "{{ {'1': 'str-key'}[1] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 12",
+  "template": "{{ obj.missing }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 13",
+  "template": "{{ obj['missing'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 14",
+  "template": "{% set a, b = missing %}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
   "name": "range repr",
   "template": "{{ range(3) }}|{{ range(1, 5, 2) }}|{{ range(0) }}|{{ range(5, 0, -1) }}",
   "data": {}
@@ -17937,184 +18108,630 @@
   "name": "print tag strict undefined",
   "template": "{% print missing %}",
   "data": {},
->>>>>>> fix/diffs
   "env": {
    "undefined": "strict"
   }
  },
  {
-<<<<<<< HEAD
-  "name": "structured strict error 1",
-  "template": "{{ nope in 'abc' }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 2",
-  "template": "{{ 1[0] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 3",
-  "template": "{{ 1[1:2] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 4",
-  "template": "{{ 1['a'] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 5",
-  "template": "{{ None.foo }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 6",
-  "template": "{{ None[0] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 7",
-  "template": "{{ {}[1] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 8",
-  "template": "{{ [1,2][5] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 9",
-  "template": "{{ [1,2]['a'] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 10",
-  "template": "{{ 'abc'[5] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 11",
-  "template": "{{ {'1': 'str-key'}[1] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 12",
-  "template": "{{ obj.missing }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 13",
-  "template": "{{ obj['missing'] }}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
- },
- {
-  "name": "structured strict error 14",
-  "template": "{% set a, b = missing %}",
-  "data": {
-   "obj": {
-    "a": 1
-   }
-  },
-  "env": {
-   "undefined": "strict"
-  }
->>>>>>> fix/errors
-=======
   "name": "print tag trailing comma",
   "template": "{% print 1, %}",
   "data": {}
->>>>>>> fix/diffs
+ },
+ {
+  "name": "call block defaults",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a, b=3) m() %}{{ a }}-{{ b }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "call block default caller arg",
+  "template": "{% macro m() %}{{ caller(7) }}{% endmacro %}{% call(a, b=3) m() %}{{ a }}-{{ b }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "call block default expr",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a, b=x) m() %}{{ a }}-{{ b }}{% endcall %}",
+  "data": {
+   "x": 7
+  }
+ },
+ {
+  "name": "call block caller keyword rejected",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{% call m(caller=1) %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "call block default ordering rejected",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a=1, b) m() %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "tuple test var kept whole",
+  "template": "{{ x is eq y }} {{ x is sameas y }}",
+  "data": {
+   "x": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "tuple test double parens",
+  "template": "{{ 1 is eq ((1,2)) }} {{ 1 is eq (1,) }} {{ x is eq ((1,2)) }}",
+  "data": {
+   "x": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "tuple test arg expansion",
+  "template": "{{ 1 is in (1,2) }}",
+  "data": {}
+ },
+ {
+  "name": "tuple test eq expansion",
+  "template": "{{ x is eq (1,2) }}",
+  "data": {
+   "x": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "tuple test macro arguments",
+  "template": "{% macro m(a,b) %}{% endmacro %}{{ m.arguments is sameas m.arguments }} {{ x is sameas m.arguments }}",
+  "data": {
+   "x": [
+    1,
+    2
+   ]
+  }
+ },
+ {
+  "name": "in non-container errors",
+  "template": "{{ 1 in none }}",
+  "data": {}
+ },
+ {
+  "name": "in bool error",
+  "template": "{{ x in true }}",
+  "data": {}
+ },
+ {
+  "name": "in int error",
+  "template": "{{ 1 in 5 }}",
+  "data": {}
+ },
+ {
+  "name": "in float error",
+  "template": "{{ x in 1.5 }}",
+  "data": {}
+ },
+ {
+  "name": "in dict unhashable list",
+  "template": "{{ [1] in {} }}",
+  "data": {}
+ },
+ {
+  "name": "in dict unhashable dict",
+  "template": "{{ {} in {} }}",
+  "data": {}
+ },
+ {
+  "name": "in dict tuple list",
+  "template": "{{ (1,[2]) in {} }}",
+  "data": {}
+ },
+ {
+  "name": "in strict undefined right naming",
+  "template": "{{ x in y }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "in strict undefined left list",
+  "template": "{{ x in [1] }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "in strict empty list",
+  "template": "{{ x in [] }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "divisibleby undefined left",
+  "template": "{{ x is divisibleby 2 }}",
+  "data": {}
+ },
+ {
+  "name": "divisibleby undefined right",
+  "template": "{{ 4 is divisibleby x }}",
+  "data": {}
+ },
+ {
+  "name": "dict slice lenient",
+  "template": "{{ {'a':1}[0:1] }}",
+  "data": {}
+ },
+ {
+  "name": "dict slice default",
+  "template": "{{ {'a':1}[0:1] | default('d') }}",
+  "data": {}
+ },
+ {
+  "name": "dict slice strict",
+  "template": "{{ {'a':1}[0:1] }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "dict slice strict default",
+  "template": "{{ {'a':1}[0:1] | default('d') }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "out of range list lenient",
+  "template": "{{ [1,2,3][-5] }}|{{ [1,2,3][5] }}|{{ (1,2,3)[5] }}|{{ range(5)[9] }}",
+  "data": {}
+ },
+ {
+  "name": "out of range strict",
+  "template": "{{ [1,2,3][5] }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "globals repr",
+  "template": "{{ range }}|{{ dict }}|{{ cycler }}|{{ joiner }}|{{ namespace }}|{{ lipsum }}",
+  "data": {}
+ },
+ {
+  "name": "globals list and callable",
+  "template": "{{ [range, dict] }}|{{ range is callable }}|{{ range == range }}|{{ range == dict }}|{{ cycler is sameas joiner }}",
+  "data": {}
+ },
+ {
+  "name": "urlize gap x http://a.b",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://a.b"
+  }
+ },
+ {
+  "name": "urlize gap x http://a.bc",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://a.bc"
+  }
+ },
+ {
+  "name": "urlize gap x http://a.b/path",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://a.b/path"
+  }
+ },
+ {
+  "name": "urlize gap x example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x example.com"
+  }
+ },
+ {
+  "name": "urlize gap x example.co",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x example.co"
+  }
+ },
+ {
+  "name": "urlize gap x foo.bar",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x foo.bar"
+  }
+ },
+ {
+  "name": "urlize gap x foo.bar.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x foo.bar.com"
+  }
+ },
+ {
+  "name": "urlize gap x a@b.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@b.com"
+  }
+ },
+ {
+  "name": "urlize gap x a@b.c",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@b.c"
+  }
+ },
+ {
+  "name": "urlize gap x a@localhost",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@localhost"
+  }
+ },
+ {
+  "name": "urlize gap x mailto:a@b.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x mailto:a@b.com"
+  }
+ },
+ {
+  "name": "urlize gap x ftp://example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x ftp://example.com"
+  }
+ },
+ {
+  "name": "urlize gap x www.example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x www.example.com"
+  }
+ },
+ {
+  "name": "urlize gap x www.a.b",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x www.a.b"
+  }
+ },
+ {
+  "name": "urlize gap x www.a.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x www.a.com"
+  }
+ },
+ {
+  "name": "urlize gap x http://localhost",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://localhost"
+  }
+ },
+ {
+  "name": "urlize gap x http://127.0.0.1",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://127.0.0.1"
+  }
+ },
+ {
+  "name": "urlize gap x http://1.2.3",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://1.2.3"
+  }
+ },
+ {
+  "name": "urlize gap x http://[::1]",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://[::1]"
+  }
+ },
+ {
+  "name": "urlize gap x http://[1:2]",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://[1:2]"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com:80",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com:80"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com:65536",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com:65536"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com:123456",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com:123456"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com.",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com."
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com,",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com,"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com!",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com!"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com)",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com)"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com]",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com]"
+  }
+ },
+ {
+  "name": "urlize gap x (http://example.com)",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x (http://example.com)"
+  }
+ },
+ {
+  "name": "urlize gap x [http://example.com]",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x [http://example.com]"
+  }
+ },
+ {
+  "name": "urlize gap x <http://example.com>",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x <http://example.com>"
+  }
+ },
+ {
+  "name": "urlize gap x http://x.com?a=<b>",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://x.com?a=<b>"
+  }
+ },
+ {
+  "name": "urlize gap x http://example.com/a]b",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://example.com/a]b"
+  }
+ },
+ {
+  "name": "urlize gap x a@-b.cd",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@-b.cd"
+  }
+ },
+ {
+  "name": "urlize gap x a@b-.cd",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@b-.cd"
+  }
+ },
+ {
+  "name": "urlize gap x a@b..cd",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x a@b..cd"
+  }
+ },
+ {
+  "name": "urlize gap x mailto:user:pass@example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x mailto:user:pass@example.com"
+  }
+ },
+ {
+  "name": "urlize gap x user:pass@example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x user:pass@example.com"
+  }
+ },
+ {
+  "name": "urlize gap x WWW.example.co",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x WWW.example.co"
+  }
+ },
+ {
+  "name": "urlize gap x WWW.user@example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x WWW.user@example.com"
+  }
+ },
+ {
+  "name": "urlize gap x www.user@example.com",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x www.user@example.com"
+  }
+ },
+ {
+  "name": "urlize gap x HTTP://EXAMPLE.COM",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x HTTP://EXAMPLE.COM"
+  }
+ },
+ {
+  "name": "urlize gap x HTTP://a.b",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x HTTP://a.b"
+  }
+ },
+ {
+  "name": "urlize gap x http://\u6848\u4f8b.jp",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://\u6848\u4f8b.jp"
+  }
+ },
+ {
+  "name": "urlize gap x http://a.\u0440\u0444",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://a.\u0440\u0444"
+  }
+ },
+ {
+  "name": "urlize gap x http://xn--bcher-kva.de",
+  "template": "{{ u | urlize }}",
+  "data": {
+   "u": "x http://xn--bcher-kva.de"
+  }
+ },
+ {
+  "name": "range gap {{ range(3) == range(0,3,1) }}|{{ range(0,4,2) == range(0,5,2) }}|{{ range(0) == range(5,1) }}",
+  "template": "{{ range(3) == range(0,3,1) }}|{{ range(0,4,2) == range(0,5,2) }}|{{ range(0) == range(5,1) }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ 2 in range(3) }}|{{ 2.0 in range(3) }}|{{ false in range(3) }}|{{ 'a' in range(3) }}|{{ [1] in range(3) }}",
+  "template": "{{ 2 in range(3) }}|{{ 2.0 in range(3) }}|{{ false in range(3) }}|{{ 'a' in range(3) }}|{{ [1] in range(3) }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(0) or 'empty' }}|{{ range(1) or 'empty' }}",
+  "template": "{{ range(0) or 'empty' }}|{{ range(1) or 'empty' }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3) + range(2) }}|{{ range(3) * 2 }}",
+  "template": "{{ range(3) + range(2) }}|{{ range(3) * 2 }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(10)[2:5] }}|{{ range(10)[2:8:2] }}|{{ range(10)[::-1] }}|{{ range(10)[-1:-5:-1] }}|{{ range(0)[::-1] }}",
+  "template": "{{ range(10)[2:5] }}|{{ range(10)[2:8:2] }}|{{ range(10)[::-1] }}|{{ range(10)[-1:-5:-1] }}|{{ range(0)[::-1] }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(0,10,3)[::-1] }}|{{ range(0,10,3)[:27] }}|{{ range(10,0,-3)[::-1] }}|{{ range(10)[2:5:3] }}",
+  "template": "{{ range(0,10,3)[::-1] }}|{{ range(0,10,3)[:27] }}|{{ range(10,0,-3)[::-1] }}|{{ range(10)[2:5:3] }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3)|list }}|{{ range(3)|join(',') }}|{{ range(3)|first }}|{{ range(3)|last }}|{{ range(3)|sum }}|{{ range(3)|min }}|{{ range(3)|max }}",
+  "template": "{{ range(3)|list }}|{{ range(3)|join(',') }}|{{ range(3)|first }}|{{ range(3)|last }}|{{ range(3)|sum }}|{{ range(3)|min }}|{{ range(3)|max }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3)|reverse|list }}|{{ range(3)|sort }}|{{ range(3)|map('string')|list }}|{{ range(3)|select('odd')|list }}",
+  "template": "{{ range(3)|reverse|list }}|{{ range(3)|sort }}|{{ range(3)|map('string')|list }}|{{ range(3)|select('odd')|list }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3)|batch(2)|list }}|{{ range(3)|slice(2)|list }}|{{ range(3)|capitalize }}|{{ range(3)|int }}|{{ range(3)|float }}",
+  "template": "{{ range(3)|batch(2)|list }}|{{ range(3)|slice(2)|list }}|{{ range(3)|capitalize }}|{{ range(3)|int }}|{{ range(3)|float }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ [range(3)] }}|{{ {'a': range(3)} }}|{{ range(3).start }}|{{ range(3).stop }}|{{ range(3).step }}",
+  "template": "{{ [range(3)] }}|{{ {'a': range(3)} }}|{{ range(3).start }}|{{ range(3).stop }}|{{ range(3).step }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3).index(1) }}|{{ range(3).count(1) }}|{{ range(3).count(5) }}",
+  "template": "{{ range(3).index(1) }}|{{ range(3).count(1) }}|{{ range(3).count(5) }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(10**12)|length }}|{{ 5 in range(10**12) }}|{{ range(10**12)[-1] }}|{{ range(10**12)|first }}|{{ range(10**12)|last }}|{{ range(10**12)[5:10] }}",
+  "template": "{{ range(10**12)|length }}|{{ 5 in range(10**12) }}|{{ range(10**12)[-1] }}|{{ range(10**12)|first }}|{{ range(10**12)|last }}|{{ range(10**12)[5:10] }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {% for i in range(3) %}{{ loop.index }}:{{ i }},{{ loop.length }},{{ loop.first }},{{ loop.last }};{% endfor %}",
+  "template": "{% for i in range(3) %}{{ loop.index }}:{{ i }},{{ loop.length }},{{ loop.first }},{{ loop.last }};{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range gap {% for i in range(2) recursive %}{{ i }}{% if i > 0 %}{{ loop(range(i)) }}{% endif %}{% endfor %}",
+  "template": "{% for i in range(2) recursive %}{{ i }}{% if i > 0 %}{{ loop(range(i)) }}{% endif %}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range gap {% set a, b = range(2) %}{{ a }}{{ b }}",
+  "template": "{% set a, b = range(2) %}{{ a }}{{ b }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range() }}",
+  "template": "{{ range() }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(1,2,3,4) }}",
+  "template": "{{ range(1,2,3,4) }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(2, 10, 0) }}",
+  "template": "{{ range(2, 10, 0) }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3)[1.5:2] }}",
+  "template": "{{ range(3)[1.5:2] }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3)|tojson }}",
+  "template": "{{ range(3)|tojson }}",
+  "data": {}
+ },
+ {
+  "name": "range gap {{ range(3) is sequence }}|{{ range(3) is iterable }}|{{ range(3) is mapping }}|{{ range(3) is lower }}",
+  "template": "{{ range(3) is sequence }}|{{ range(3) is iterable }}|{{ range(3) is mapping }}|{{ range(3) is lower }}",
+  "data": {}
  }
 ]

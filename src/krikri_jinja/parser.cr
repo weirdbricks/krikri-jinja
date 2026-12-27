@@ -390,16 +390,10 @@ module KrikriJinja
     end
 
     private def parse_call(line : Int32) : Nodes::CallNode
-      call_params = [] of String
+      call_params = [] of Tuple(String, ExprNode?)
       if current.type == TokenType::Op && current.value == "("
-        # {% call(x, y) macro() %} - caller body parameter names
-        advance
-        loop do
-          break if accept_op(")")
-          call_params << parse_target_name
-          break if accept_op(")")
-          expected_token(",") unless accept_op(",")
-        end
+        # {% call(x, y=1) macro() %} - caller body parameter names/defaults
+        call_params = parse_param_list
       end
       mark = @features.size
       parsed = parse_expression
@@ -408,6 +402,9 @@ module KrikriJinja
                        macro_expr = parsed.func
                        call_args = parsed.args
                        call_kwargs = parsed.kwargs
+                       if call_kwargs.any? { |(key, _)| key == "caller" }
+                         fail("keyword argument repeated: caller", line)
+                       end
                        {call_args, call_kwargs}
                      else
                        macro_expr = parsed
