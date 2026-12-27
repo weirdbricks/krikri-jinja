@@ -5,6 +5,8 @@ require "./krikri_jinja/nodes"
 require "./krikri_jinja/parser"
 require "./krikri_jinja/context"
 require "./krikri_jinja/value_helpers"
+require "./krikri_jinja/bound_method"
+require "./krikri_jinja/name_usage"
 require "./krikri_jinja/arg_validation"
 require "./krikri_jinja/debug_dump"
 require "./krikri_jinja/filters"
@@ -299,6 +301,7 @@ module KrikriJinja
       object = {} of String => JSON::Any
       raw.each { |key, item| object[KrikriJinja.dict_key_wire(key)] = to_json_any(item) }
       JSON::Any.new(object)
+    when BoundMethod                       then raw.to_json_any
     when BigIntValue                       then JSON::Any.new(BIGINT_SENTINEL_PREFIX + raw.value)
     when HostObject                        then raw.to_json_any
     when Markup                            then JSON::Any.new(raw.value)
@@ -383,6 +386,8 @@ module KrikriJinja
     copy.finalize = source.finalize
     copy.dict_pair_unpacking = source.dict_pair_unpacking
     copy.i18n_trimmed = source.i18n_trimmed
+    copy.bound_method_text = source.bound_method_text
+    copy.bound_method_json = source.bound_method_json
     source.rwlock.read do
       source.globals.each { |key, value| copy.globals[key] = value }
       source.filters.each { |key, value| copy.filters[key] = value }

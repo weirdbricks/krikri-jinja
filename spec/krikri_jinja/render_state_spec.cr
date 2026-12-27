@@ -139,7 +139,7 @@ describe "Engine#render_result" do
   it "counts call, filter and trans statements as result output" do
     assert_equal({"~", 2, 1, 1},
       output_report("{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}{{ none }}{% endcall %}"))
-    assert_equal({"", 0, 0, 1}, output_report("{% macro c() %}{% endmacro %}{% call c() %}{% endcall %}"))
+    assert_equal({"", 0, 0, 1}, output_report("{% macro c(caller=none) %}{% endmacro %}{% call c() %}{% endcall %}"))
     assert_equal({"", 0, 0, 1}, output_report("{% filter upper %}{% endfilter %}"))
     assert_equal({"~", 1, 1, 1}, output_report("{% filter upper %}{{ none }}{% endfilter %}"))
     assert_equal({"a", 1, 0, 1}, output_report("{% trans x='a' %}{{ x }}{% endtrans %}"))

@@ -114,7 +114,7 @@ module KrikriJinja
     sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
     attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
     parts = to_iterable(v).map do |item|
-      item = item_attr(item, attr) || AnyValue.new(c.undefined) if attr && !item.raw.nil?
+      item = c.adopt(item_attr(item, attr) || AnyValue.new(c.undefined)) if attr && !item.raw.nil?
       stringify(item)
     end
     AnyValue.new(parts.join(sep))
@@ -492,7 +492,7 @@ module KrikriJinja
                  if found.nil? || found.raw.is_a?(Undefined)
                    has_default ? default : AnyValue.new(c.undefined)
                  else
-                   found
+                   c.adopt(found)
                  end
                end
              elsif tname = kwargs["test"]?.try(&.raw.as?(String))
@@ -626,7 +626,7 @@ module KrikriJinja
       end
       AnyValue.new(c.undefined)
     else
-      get_attr(v, name) || AnyValue.new(c.undefined)
+      c.adopt(get_attr(v, name) || AnyValue.new(c.undefined))
     end
   end
   register_filter("tojson") do |v, _a, kwargs, _c|
@@ -998,7 +998,8 @@ module KrikriJinja
     when Undefined
       raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
       0i64
-    else raise TemplateError.new("object of type #{raw.class} has no length", 0)
+    when BoundMethod then raise TemplateError.new("object of type '#{raw.type_name}' has no len()", 0)
+    else                  raise TemplateError.new("object of type #{raw.class} has no length", 0)
     end
   end
 
@@ -1008,6 +1009,7 @@ module KrikriJinja
     when GeneratorValue then raw.materialize
     when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
     when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0)
+    when BoundMethod    then raise TemplateError.new("'#{raw.type_name}' object is not iterable", 0)
     when Markup         then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
     when TupleValue     then raw.items
     when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
@@ -1140,6 +1142,15 @@ module KrikriJinja
     raise TemplateError.new("unsupported operand type(s) for +", 0)
   end
 
+  private def self.loop_method(obj : AnyValue, name : String, &block : Array(AnyValue) -> AnyValue) : AnyValue
+    object_method(obj, "LoopContext", name, &block)
+  end
+
+  private def self.object_method(obj : AnyValue, type : String, name : String, &block : Array(AnyValue) -> AnyValue) : AnyValue
+    target = SimpleCallable.new(name) { |args, _kwargs, _ctx| block.call(args) }
+    AnyValue.new(BoundMethod.new(obj, type, name, false, target))
+  end
+
   def self.get_attr(obj : AnyValue, name : String?) : AnyValue?
     return unless name
     case raw = obj.raw
@@ -1148,43 +1159,44 @@ module KrikriJinja
     when LoopObject
       case name
       when "cycle"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("cycle") do |args, _k, _c|
+        loop_method(obj, name) do |args|
           args[raw.index % args.size]
-        end)
+        end
       when "changed"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("changed") do |args, _k, _c|
+        loop_method(obj, name) do |args|
           current = args[0]?
           changed = raw.last_changed.nil? || !KrikriJinja.values_equal(raw.last_changed.not_nil!, current || AnyValue.new(nil))
           raw.last_changed = current
           AnyValue.new(changed)
-        end)
+        end
       else
         raw.get(name)
       end
     when LoopCallable
       case name
       when "cycle"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("cycle") do |args, _k, _c|
-          idx = raw.index % args.size
-          args[idx]
-        end)
+        loop_method(obj, name) do |args|
+          args[raw.index % args.size]
+        end
       when "changed"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("changed") do |args, _k, _c|
+        loop_method(obj, name) do |args|
           current = args[0]?
           changed = raw.last_changed.nil? || !KrikriJinja.values_equal(raw.last_changed.not_nil!, current || AnyValue.new(nil))
           raw.last_changed = current
           AnyValue.new(changed)
-        end)
+        end
       else
         raw.get(name)
       end
-    when Namespace then raw.data[name]?
+    when Namespace     then raw.data[name]?
+    when MacroCallable then raw.attribute(name)
+    when BoundMethod   then AnyValue.new(raw.name) if name == "__name__"
     when Cycler
       case name
       when "next"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("next") { |_a, _k, _c| raw.next_item })
+        object_method(obj, "Cycler", name) { |_args| raw.next_item }
       when "reset"
-        AnyValue.new(KrikriJinja::SimpleCallable.new("reset") { |_a, _k, _c| raw.reset })
+        object_method(obj, "Cycler", name) { |_args| raw.reset }
       when "current"
         raw.current_value
       else nil
@@ -1288,8 +1300,9 @@ module KrikriJinja
     when String  then json_string(io, v)
     when Markup
       json_string(io, v.value)
-    when HostObject then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, indent, depth)
-    when TupleValue then json_write(io, v.items, indent, depth)
+    when HostObject  then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, indent, depth)
+    when TupleValue  then json_write(io, v.items, indent, depth)
+    when BoundMethod then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, indent, depth)
     when Array
       io << "["
       if indent && !v.empty?

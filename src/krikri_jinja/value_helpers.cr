@@ -31,6 +31,8 @@ module KrikriJinja
     when Array              then "list"
     when Hash               then "dict"
     when TupleValue         then "tuple"
+    when BoundMethod        then value.raw.as(BoundMethod).type_name
+    when MacroCallable      then "Macro"
     else                         value.raw.class.name.split("::").last
     end
   end
@@ -59,10 +61,12 @@ module KrikriJinja
           else
             "(" + v.items.map { |x| stringify_repr(x) }.join(", ") + ")"
           end
-        when Hash       then "{" + v.map { |k, x| "#{dict_key_repr(k)}: #{stringify_repr(x)}" }.join(", ") + "}"
-        when Callable   then "<callable>"
-        when Markup     then v.value
-        when LoopObject then "<loop>"
+        when Hash          then "{" + v.map { |k, x| "#{dict_key_repr(k)}: #{stringify_repr(x)}" }.join(", ") + "}"
+        when BoundMethod   then v.text
+        when MacroCallable then v.repr
+        when Callable      then "<callable>"
+        when Markup        then v.value
+        when LoopObject    then "<loop>"
         when GeneratorValue
           # Real ansible-core 2.19 materializes a lazy filter generator
           # (`list | unique`, `list | map(...)`) into a real list before
@@ -430,6 +434,10 @@ module KrikriJinja
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
       x.items.zip(y.items).all? { |p, q| values_equal(p, q) }
+    elsif x.is_a?(BoundMethod) && y.is_a?(BoundMethod)
+      x.same_method?(y)
+    elsif x.is_a?(Callable) && y.is_a?(Callable)
+      x.same?(y)
     elsif (x.is_a?(Bool) && y.is_a?(Int64)) || (x.is_a?(Int64) && y.is_a?(Bool))
       (x.is_a?(Bool) ? (x ? 1 : 0) : x.as(Int64)) == (y.is_a?(Bool) ? (y ? 1 : 0) : y.as(Int64))
     elsif (x.is_a?(Markup) && y.is_a?(String))
@@ -513,6 +521,9 @@ module KrikriJinja
       end
       x.items.size <=> y.items.size
     else
+      if x.is_a?(BoundMethod) || y.is_a?(BoundMethod)
+        raise TemplateError.new("'<' not supported between instances of '#{type_label(a)}' and '#{type_label(b)}'", 0)
+      end
       raise TemplateError.new("cannot compare #{x.class} and #{y.class}", 0)
     end
   end

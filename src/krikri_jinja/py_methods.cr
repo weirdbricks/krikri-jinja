@@ -31,25 +31,33 @@ module KrikriJinja
     def self.lookup(obj : AnyValue, name : String) : AnyValue?
       case raw = obj.raw
       when String
-        bind(name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_METHODS.includes?(name)
+        bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_METHODS.includes?(name)
       when Array
-        bind_ctx(name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_METHODS.includes?(name)
+        bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_METHODS.includes?(name)
       when TupleValue
-        bind(name) { |args, kwargs| tuple_call(raw.items, name, args, kwargs) } if TUPLE_METHODS.includes?(name)
+        bind(obj, "tuple", name) { |args, kwargs| tuple_call(raw.items, name, args, kwargs) } if TUPLE_METHODS.includes?(name)
       when Hash
-        bind(name) { |args, kwargs| dict_call(raw, name, args, kwargs) } if DICT_METHODS.includes?(name)
-      when Int64, BigIntValue then int_attribute(obj, name)
-      when Bool               then int_attribute(AnyValue.new(raw ? 1_i64 : 0_i64), name)
-      when Float64            then float_attribute(raw, name)
+        bind(obj, "dict", name) { |args, kwargs| dict_call(raw, name, args, kwargs) } if DICT_METHODS.includes?(name)
+      when Int64, BigIntValue then int_attribute(obj, obj, "int", name)
+      when Bool               then int_attribute(obj, AnyValue.new(raw ? 1_i64 : 0_i64), "bool", name)
+      when Float64            then float_attribute(obj, raw, name)
       end
     end
 
-    private def self.bind(name : String, &block : Args, Kwargs -> AnyValue) : AnyValue
-      AnyValue.new(SimpleCallable.new(name) { |args, kwargs, _ctx| block.call(args, kwargs) })
+    # Class and static methods, whose Python owner is the type itself.
+    TYPE_METHODS = Set{"fromhex", "fromkeys", "from_bytes", "maketrans"}
+
+    private def self.bind(owner : AnyValue, type : String, name : String, &block : Args, Kwargs -> AnyValue) : AnyValue
+      wrap(owner, type, name, SimpleCallable.new(name) { |args, kwargs, _ctx| block.call(args, kwargs) })
     end
 
-    private def self.bind_ctx(name : String, &block : Args, Kwargs, Context -> AnyValue) : AnyValue
-      AnyValue.new(SimpleCallable.new(name) { |args, kwargs, ctx| block.call(args, kwargs, ctx) })
+    private def self.bind_ctx(owner : AnyValue, type : String, name : String, &block : Args, Kwargs, Context -> AnyValue) : AnyValue
+      wrap(owner, type, name, SimpleCallable.new(name) { |args, kwargs, ctx| block.call(args, kwargs, ctx) })
+    end
+
+    private def self.wrap(owner : AnyValue, type : String, name : String, target : Callable) : AnyValue
+      type = "type" if TYPE_METHODS.includes?(name)
+      AnyValue.new(BoundMethod.new(owner, type, name, true, target))
     end
 
     private def self.fail(message : String) : NoReturn
@@ -770,13 +778,13 @@ module KrikriJinja
       val(BigIntValue.parse(n.to_s))
     end
 
-    private def self.int_attribute(value : AnyValue, name : String) : AnyValue?
+    private def self.int_attribute(owner : AnyValue, value : AnyValue, type : String, name : String) : AnyValue?
       case name
       when "real", "numerator" then value
       when "imag"              then val(0_i64)
       when "denominator"       then val(1_i64)
       else
-        bind(name) { |args, kwargs| int_call(value, name, args, kwargs) } if INT_METHODS.includes?(name)
+        bind(owner, type, name) { |args, kwargs| int_call(value, name, args, kwargs) } if INT_METHODS.includes?(name)
       end
     end
 
@@ -826,12 +834,12 @@ module KrikriJinja
       int_of(n)
     end
 
-    private def self.float_attribute(f : Float64, name : String) : AnyValue?
+    private def self.float_attribute(owner : AnyValue, f : Float64, name : String) : AnyValue?
       case name
       when "real" then val(f)
       when "imag" then val(0.0)
       else
-        bind(name) { |args, kwargs| float_call(f, name, args, kwargs) } if FLOAT_METHODS.includes?(name)
+        bind(owner, "float", name) { |args, kwargs| float_call(f, name, args, kwargs) } if FLOAT_METHODS.includes?(name)
       end
     end
 

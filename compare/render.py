@@ -57,6 +57,8 @@ for case in cases:
     try:
         template = env.from_string(case["template"])
         output = template.render(case["data"])
+        # object addresses can never match
+        output = re.sub(r"(?i)(at 0x)[0-9a-f]+(>|&gt;)", r"\g<1>0\2", output)
         print(json.dumps({"name": name, "output": output, "error": None}))
     except Exception as e:  # noqa: BLE001 - we record errors as results
         error_kind = "undefined" if type(e).__name__ == "UndefinedError" else "runtime"

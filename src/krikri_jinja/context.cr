@@ -6,6 +6,8 @@ module KrikriJinja
   # macros trips the guard instead of overflowing the stack.
   class CallDepth
     property depth : Int32 = 0
+    # Nesting of `{% call %}` bodies, bounded separately from macros.
+    property caller_depth : Int32 = 0
   end
 
   # Maximum nested template calls before a recursive cycle aborts. Real
@@ -121,6 +123,34 @@ module KrikriJinja
     # take, not a private one.
     getter rwlock : Sync::RWLock
     property call_depth : CallDepth
+    # The engine's bound method settings, stamped on methods read in templates.
+    property bound_method_text : Proc(BoundMethod, String)?
+    property bound_method_json : Proc(BoundMethod, JSON::Any)?
+
+    def adopt(value : AnyValue) : AnyValue
+      if method = value.raw.as?(BoundMethod)
+        method.text_hook = @bound_method_text
+        method.json_hook = @bound_method_json
+      end
+      value
+    end
+
+    # Runs the block with only the outermost *depth* scopes visible.
+    def with_scope_depth(depth : Int32, & : -> T) : T forall T
+      hidden = [] of Tuple(Hash(String, AnyValue), Bool)
+      while @scopes.size > depth
+        hidden << {@scopes.pop, @scope_is_local.pop}
+      end
+      begin
+        yield
+      ensure
+        hidden.reverse_each do |(scope, local)|
+          @scopes.push(scope)
+          @scope_is_local.push(local)
+        end
+      end
+    end
+
     # Set only for a render that reports what it output.
     property output_counts : OutputCounts?
 
