@@ -2,6 +2,15 @@ require "../spec_helper"
 require "../../src/krikri_jinja"
 
 describe KrikriJinja do
+  it "compares members of containers by identity first" do
+    undefined = KrikriJinja::AnyValue.new(KrikriJinja::StrictUndefined.new("nope"))
+    list = KrikriJinja::AnyValue.new([undefined, KrikriJinja::AnyValue.new("b")])
+    assert KrikriJinja.values_equal(list, list)
+    refute KrikriJinja.values_equal(list, KrikriJinja::AnyValue.new([] of KrikriJinja::AnyValue))
+    other = KrikriJinja::AnyValue.new([KrikriJinja::AnyValue.new("a"), KrikriJinja::AnyValue.new("b")])
+    assert_raises(KrikriJinja::TemplateError) { KrikriJinja.values_equal(list, other) }
+  end
+
   describe "undefined propagation setting" do
     it "stays off by default" do
       engine = KrikriJinja::Engine.new

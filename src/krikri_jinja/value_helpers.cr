@@ -432,6 +432,12 @@ module KrikriJinja
     end
   end
 
+  # Python compares members of containers by identity first, so an undefined
+  # or NaN member equals itself.
+  private def self.items_equal(a : AnyValue, b : AnyValue) : Bool
+    a.same?(b) || values_equal(a, b)
+  end
+
   # Python-like equality/comparison across values.
   def self.values_equal(a : AnyValue, b : AnyValue) : Bool # ameba:disable Metrics/CyclomaticComplexity
     x = a.raw
@@ -486,13 +492,13 @@ module KrikriJinja
       x == y
     elsif x.is_a?(Array) && y.is_a?(Array)
       return false unless x.size == y.size
-      x.zip(y).all? { |p, q| values_equal(p, q) }
+      x.zip(y).all? { |p, q| items_equal(p, q) }
     elsif x.is_a?(Hash) && y.is_a?(Hash)
       return false unless x.size == y.size
-      x.all? { |k, v| y.has_key?(k) && values_equal(v, y[k]) }
+      x.all? { |k, v| y.has_key?(k) && items_equal(v, y[k]) }
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
-      x.items.zip(y.items).all? { |p, q| values_equal(p, q) }
+      x.items.zip(y.items).all? { |p, q| items_equal(p, q) }
     elsif x.is_a?(RangeValue) && y.is_a?(RangeValue)
       x.equals?(y)
     elsif x.is_a?(BoundMethod) && y.is_a?(BoundMethod)
