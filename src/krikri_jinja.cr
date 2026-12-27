@@ -385,6 +385,7 @@ module KrikriJinja
     copy = Engine.new(loader, {} of String => AnyV, options, false, undefined, host_context)
     copy.finalize = source.finalize
     copy.dict_pair_unpacking = source.dict_pair_unpacking
+    copy.strict_subscripts = source.strict_subscripts
     copy.i18n_trimmed = source.i18n_trimmed
     copy.bound_method_text = source.bound_method_text
     copy.bound_method_json = source.bound_method_json

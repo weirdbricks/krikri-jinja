@@ -224,8 +224,8 @@ module KrikriJinja
 
     # An undefined for an item *key* that *obj* has no element for, with
     # Jinja's own message ("list object has no element 5"). strict_always
-    # keeps the historical strict failure for out-of-range sequence
-    # subscripts even under a lenient environment.
+    # makes it strict even in a lenient environment
+    # (`Engine#strict_subscripts`).
     def missing_element(obj : AnyValue, key_text : String, strict_always : Bool = false) : AnyValue
       label = KrikriJinja.type_label(obj)
       prefix = obj.raw.nil? ? "None" : "#{label} object"

@@ -14,6 +14,19 @@ end
 
 describe KrikriJinja do
   describe "out-of-range subscripts" do
+    it "is strict in a lenient engine with strict_subscripts, also in a derived one" do
+      engine = KrikriJinja::Engine.new
+      engine.strict_subscripts = true
+      vars = KrikriJinja.context({"items" => [1, 2, 3]})
+      [engine, engine.with_undefined(KrikriJinja::Undefined.new)].each do |each_engine|
+        ["{{ items[9] }}", "{{ items[9] or 1 }}", "{{ range(3)[9] or 1 }}"].each do |source|
+          error = assert_raises(KrikriJinja::TemplateError) { each_engine.render_string(source, vars) }
+          assert_match(/has no element 9/, error.message.to_s)
+        end
+        assert_equal("D", each_engine.render_string("{{ items[9] | default('D') }}{{ nope }}", vars))
+      end
+    end
+
     it "renders empty for a lenient out-of-range list index" do
       ctx = KrikriJinja.context({"items" => [1, 2, 3]})
       assert_equal("", KrikriJinja.render("{{ items[9] }}", ctx))

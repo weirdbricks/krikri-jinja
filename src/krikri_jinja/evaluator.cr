@@ -407,6 +407,9 @@ module KrikriJinja
     # value) pairs instead of failing to unpack its keys, a lenient form
     # some Ansible roles depend on.
     property dict_pair_unpacking : Bool = false
+    # An index past the end of a list, tuple or range is a strict undefined
+    # even where undefined names are lenient. Off by default, as in Jinja.
+    property strict_subscripts : Bool = false
     # Jinja's `ext.i18n.trimmed` policy: when set, every `{% trans %}` block
     # trims its text unless the block itself says `notrimmed`.
     property i18n_trimmed : Bool = false
@@ -469,6 +472,7 @@ module KrikriJinja
       copy = Engine.new(@loader, {} of String => AnyV, @options, @autoescape, undefined, @host_context)
       copy.finalize = @finalize
       copy.dict_pair_unpacking = @dict_pair_unpacking
+      copy.strict_subscripts = @strict_subscripts
       copy.i18n_trimmed = @i18n_trimmed
       copy.bound_method_text = @bound_method_text
       copy.bound_method_json = @bound_method_json
@@ -2253,7 +2257,7 @@ module KrikriJinja
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
                  if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s)
+                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
                  else
                    pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                    (0 <= pos < raw.size) ? raw[pos.to_i32] : nil
@@ -2273,7 +2277,7 @@ module KrikriJinja
                  if val = raw.at(k)
                    AnyValue.new(val)
                  else
-                   return @ctx.missing_element(obj, k.to_s)
+                   return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
@@ -2287,14 +2291,14 @@ module KrikriJinja
                  end
                  idx = k
                  if idx < -raw.items.size.to_i64 || idx >= raw.items.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s)
+                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
                  else
                    pos = (idx < 0 ? raw.items.size.to_i64 + idx : idx)
                    (0 <= pos < raw.items.size) ? raw.items[pos] : nil
                  end
                when Nil
                  if (nil_k = key.raw.as?(Int64) || as_int(key.raw))
-                   return @ctx.missing_element(obj, nil_k.to_s)
+                   return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
                  elsif key.raw.is_a?(String) || key.raw.is_a?(Markup)
                    return @ctx.missing_attribute(obj, key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String))
                  else
