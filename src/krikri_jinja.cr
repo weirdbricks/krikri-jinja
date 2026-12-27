@@ -8,6 +8,8 @@ require "./krikri_jinja/value_helpers"
 require "./krikri_jinja/arg_validation"
 require "./krikri_jinja/debug_dump"
 require "./krikri_jinja/filters"
+require "./krikri_jinja/py_methods"
+require "./krikri_jinja/str_format"
 require "./krikri_jinja/tests"
 require "./krikri_jinja/evaluator"
 require "./krikri_jinja/globals"
@@ -264,46 +266,6 @@ module KrikriJinja
     else
       io << stringify(arg)
     end
-  end
-
-  # str.format: positional ({} and {N}) replacement with {{ }} escapes.
-  def self.str_format(fmt : String, args : Array(AnyValue)) : String
-    auto_idx = 0
-    out = String.build do |io|
-      i = 0
-      while i < fmt.size
-        c = fmt[i]
-        if c == '{' && i + 1 < fmt.size
-          if fmt[i + 1] == '{'
-            io << '{'
-            i += 2
-          else
-            j = i + 1
-            while j < fmt.size && fmt[j].ascii_number?
-              j += 1
-            end
-            if j < fmt.size && fmt[j] == '}'
-              spec = fmt[(i + 1)...j]
-              idx = spec.empty? ? auto_idx : spec.to_i
-              auto_idx += 1 if spec.empty?
-              arg = args[idx]? || raise TemplateError.new("format string index out of range", 0)
-              io << stringify(arg)
-              i = j + 1
-            else
-              io << c
-              i += 1
-            end
-          end
-        elsif c == '}' && i + 1 < fmt.size && fmt[i + 1] == '}'
-          io << '}'
-          i += 2
-        else
-          io << c
-          i += 1
-        end
-      end
-    end
-    out
   end
 
   # Deep-converts plain Crystal values (nested hashes/arrays of mixed types)

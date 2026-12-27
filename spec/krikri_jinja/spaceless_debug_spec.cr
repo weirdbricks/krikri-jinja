@@ -61,7 +61,10 @@ describe "{% debug %}" do
   end
 
   it "is deterministic" do
-    assert_equal(KrikriJinja.render("{% debug %}", {"a" => 1}), KrikriJinja.render("{% debug %}", {"a" => 1}))
+    # Not the shared default engine: another spec may be adding globals to it.
+    engine = KrikriJinja::Engine.new
+    vars = {"a" => KrikriJinja::AnyValue.new(1_i64)}
+    assert_equal(engine.render_string("{% debug %}", vars), engine.render_string("{% debug %}", vars))
   end
 
   it "orders mapping keys the way Python does" do

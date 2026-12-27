@@ -1546,6 +1546,7 @@ module KrikriJinja
       when {BigIntValue, Float64}     then a.to_f64 + b
       when {Float64, BigIntValue}     then a + b.to_f64
       when {Array, Array}             then a + b
+      when {TupleValue, TupleValue}   then TupleValue.new(a.items + b.items)
       else
         x = as_int(a)
         y = as_int(b)
@@ -1929,10 +1930,10 @@ module KrikriJinja
                  # Shared lookup so the JSON-round-trip plain-string
                  # fallback (value_helpers.cr) stays in sync with the
                  # type-preserving encodings here.
-                 KrikriJinja.dict_lookup(raw, key) || dict_subscript_miss(obj, raw, key)
+                 KrikriJinja.dict_lookup(raw, key) || method_subscript(obj, key) || dict_subscript_miss(obj, raw, key)
                when Array
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return @ctx.undefined_any unless k.is_a?(Int64)
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
                  if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
                    # Real Jinja2 3.1.6 (verified): a failed list subscript
@@ -1955,14 +1956,14 @@ module KrikriJinja
                  end
                when String
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return @ctx.undefined_any unless k.is_a?(Int64)
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
                  return @ctx.undefined_any if idx < -raw.size.to_i64
                  pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                  (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
                when TupleValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return @ctx.undefined_any unless k.is_a?(Int64)
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
                  if idx < -raw.items.size.to_i64 || idx >= raw.items.size.to_i64
                    # Same strict out-of-range treatment as the Array branch
@@ -1994,6 +1995,16 @@ module KrikriJinja
                  get_attr(obj, key.raw.as?(String) || stringify(key)) || @ctx.undefined_any
                end
       result || @ctx.undefined_any
+    end
+
+    # Jinja2's `value['name']`: with no such item, the Python method or
+    # attribute of that name.
+    private def method_subscript(obj : AnyValue, key : AnyValue) : AnyValue?
+      key.raw.as?(String).try { |name| PyMethods.lookup(obj, name) }
+    end
+
+    private def non_index_subscript(obj : AnyValue, key : AnyValue) : AnyValue
+      method_subscript(obj, key) || @ctx.undefined_any
     end
 
     # The miss for a dict subscript that found no entry. A string key
@@ -2116,6 +2127,9 @@ module KrikriJinja
         raw.call(args, kwargs, @ctx)
       when Markup
         AnyValue.new(raw)
+      when Undefined
+        # Calling a missing name or attribute reports what was missing.
+        raise TemplateError.new(KrikriJinja.undefined_message(raw), expr.line, kind: ErrorKind::Undefined)
       else
         raise TemplateError.new("#{stringify(func)} is not callable", expr.line)
       end

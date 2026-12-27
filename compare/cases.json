@@ -13080,5 +13080,260 @@
   "env": {
    "i18n": true
   }
+ },
+ {
+  "name": "tuple add",
+  "template": "{{ (1,2) + (3,) }} {{ () + () }} {{ (1,) + () + (2,) }}",
+  "data": {}
+ },
+ {
+  "name": "tuple add through filters",
+  "template": "{% set t = (3,2) + (1,) %}{{ t }} {{ t|length }} {{ t|sort }} {{ t|join(',') }} {{ t[:2] }}",
+  "data": {}
+ },
+ {
+  "name": "tuple add unpack",
+  "template": "{% set a, b = (1,) + (2,) %}{{ b }}{{ a }} {{ '%s-%s' % ((a,) + (b,)) }}",
+  "data": {}
+ },
+ {
+  "name": "tuple add nested",
+  "template": "{{ [(1,) + (2,)] }} {{ {'a': ((1,),) + ((2,),)} }}",
+  "data": {}
+ },
+ {
+  "name": "tuple add sum",
+  "template": "{{ [(1,), (2,)]|sum(start=()) }}",
+  "data": {}
+ },
+ {
+  "name": "tuple repeat#2",
+  "template": "{{ (1,2) * 2 }} {{ 2 * (1,2) }} {{ (1,2) * -1 }}",
+  "data": {}
+ },
+ {
+  "name": "tuple add list error",
+  "template": "{{ (1,2) + [3] }}",
+  "data": {}
+ },
+ {
+  "name": "int attributes",
+  "template": "{{ (5).real }} {{ (5).imag }} {{ (5).numerator }} {{ (5).denominator }} {{ (5).conjugate() }} {{ true.real }} {{ (-4).bit_length() }} {{ (-5).bit_count() }} {{ (5).as_integer_ratio() }}",
+  "data": {}
+ },
+ {
+  "name": "int from_bytes",
+  "template": "{{ (0).from_bytes([1,2]) }} {{ (0).from_bytes([255], signed=true) }} {{ (0).from_bytes((1,2), 'little') }}",
+  "data": {}
+ },
+ {
+  "name": "float methods",
+  "template": "{{ (2.0).is_integer() }} {{ (0.1).as_integer_ratio() }} {{ (-2.5).hex() }} {{ (5e-324).hex() }} {{ (1.0).fromhex('0x1.8p1') }} {{ (2.5).real }} {{ (2.5).imag }}",
+  "data": {}
+ },
+ {
+  "name": "tuple methods",
+  "template": "{{ (1,2,1).count(1) }} {{ (1,2,1).index(1, 1) }}",
+  "data": {}
+ },
+ {
+  "name": "tuple index error",
+  "template": "{{ (1,2).index(5) }}",
+  "data": {}
+ },
+ {
+  "name": "list copy clear",
+  "template": "{% set a = [1,2] %}{% set b = a %}{% set c = a.copy() %}{% do a.clear() %}{{ b }} {{ c }}",
+  "data": {}
+ },
+ {
+  "name": "list sort key reverse",
+  "template": "{% macro k(v) %}{{ 3 - v }}{% endmacro %}{% set x = [3,1,2] %}{% do x.sort(reverse=true) %}{{ x }}{% do x.sort(key=k) %}{{ x }}",
+  "data": {}
+ },
+ {
+  "name": "list method arity error",
+  "template": "{{ [1].append() }}",
+  "data": {}
+ },
+ {
+  "name": "dict setdefault",
+  "template": "{% set x = {} %}{% set y = x %}{% do x.setdefault((1,2), []).append(3) %}{{ x.setdefault(1, 'a') }} {{ y }}",
+  "data": {}
+ },
+ {
+  "name": "dict popitem",
+  "template": "{% set x = {1: 'a', none: 4} %}{{ x.popitem() }} {{ x }}",
+  "data": {}
+ },
+ {
+  "name": "dict popitem empty error",
+  "template": "{{ {}.popitem() }}",
+  "data": {}
+ },
+ {
+  "name": "dict clear fromkeys",
+  "template": "{% set x = {'a': 1} %}{% do x.clear() %}{{ x }} {{ {}.fromkeys([1,2], 0) }} {{ x.fromkeys('ab') }}",
+  "data": {}
+ },
+ {
+  "name": "dict method name vs key",
+  "template": "{{ d.clear is callable }} {{ d['clear'] }} {{ d['popitem'] is callable }} {{ d['nope'] is defined }}",
+  "data": {
+   "d": {
+    "clear": "K"
+   }
+  }
+ },
+ {
+  "name": "dict method named key in filters",
+  "template": "{{ users|map(attribute='clear')|list }} {{ users|sum(attribute='clear') }}",
+  "data": {
+   "users": [
+    {
+     "clear": 1
+    },
+    {
+     "clear": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "method through subscript",
+  "template": "{{ [1,2]['count'](1) }} {{ 'a'['upper']() }} {{ (5)['real'] }}",
+  "data": {}
+ },
+ {
+  "name": "call missing attribute error",
+  "template": "{{ (5).nope() }}",
+  "data": {}
+ },
+ {
+  "name": "call missing name error",
+  "template": "{{ nothing() }}",
+  "data": {}
+ },
+ {
+  "name": "str split variants",
+  "template": "{{ '  a b  c '.split(none, 1) }} {{ '  a b  c '.rsplit(none, 1) }} {{ 'a,b,c'.rsplit(',', 1) }} {{ 'aaa'.rsplit('aa') }} {{ 'a,b,c'.split(sep=',', maxsplit=1) }}",
+  "data": {}
+ },
+ {
+  "name": "str affix and search",
+  "template": "{{ 'abc'.startswith(('x','a')) }} {{ 'abc'.endswith('b', 0, -1) }} {{ 'abc'.find('', 4) }} {{ 'abcabc'.rindex('b') }} {{ 'abcabc'.count('b', -3) }}",
+  "data": {}
+ },
+ {
+  "name": "str case methods",
+  "template": "{{ '\u00df Ab'.swapcase() }} {{ '\u00df'.casefold() }} {{ 'HELLO wORLD'.capitalize() }} {{ \"they're 3rd\".title() }}",
+  "data": {}
+ },
+ {
+  "name": "str predicates",
+  "template": "{{ '\u00b2'.isdigit() }} {{ '\u00b2'.isdecimal() }} {{ '\u00bd'.isnumeric() }} {{ ''.isascii() }} {{ 'a\\n'.isprintable() }} {{ '1a'.isidentifier() }} {{ 'ab1'.islower() }} {{ 'AbC'.istitle() }}",
+  "data": {}
+ },
+ {
+  "name": "str padding",
+  "template": "{{ '+-4'.zfill(5) }} {{ 'ab'.center(7,'*') }} {{ 'a\\tb\\n\\tc'.expandtabs(4) }} {{ 'aaa'.replace('', '-', 2) }}",
+  "data": {}
+ },
+ {
+  "name": "str translate",
+  "template": "{{ 'abc'.translate(''.maketrans('ab', 'xy', 'c')) }} {{ ''.maketrans({'a': 'b', 99: none}) }} {{ 'abc'.translate({97: 'XY', 98: none, 99: 100}) }}",
+  "data": {}
+ },
+ {
+  "name": "str join type error",
+  "template": "{{ ','.join([1]) }}",
+  "data": {}
+ },
+ {
+  "name": "str format fields",
+  "template": "{{ '{a}{b}'.format(a=1, b=2) }} {{ '{1}{0}'.format('a','b') }} {{ '{0[a]:03}'.format({'a':1}) }} {{ '{0[1]}'.format([4,5]) }} {{ '{:{w}.{p}f}|'.format(3.14159, w=8, p=2) }}",
+  "data": {}
+ },
+ {
+  "name": "str format specs",
+  "template": "{{ '{:=+08.2f}|{:^+#12_x}|{:010,}|{:%}|{:.3}|{:^7.2}|{!r}'.format(3.14159, 48879, 1234567, 0.5, 100.0, 'abc', 'a') }}",
+  "data": {}
+ },
+ {
+  "name": "str format error",
+  "template": "{{ '{}{0}'.format(1) }}",
+  "data": {}
+ },
+ {
+  "name": "str format_map",
+  "template": "{{ '{a:>3}|'.format_map(d) }}",
+  "data": {
+   "d": {
+    "a": 1
+   }
+  }
+ },
+ {
+  "name": "dotted attribute",
+  "template": "{{ u|map(attribute='a.b')|list }} {{ u|map(attribute='l.1')|list }} {{ u|sort(attribute='a.b')|map(attribute='n')|list }} {{ u|sum(attribute='a.b') }} {{ u|map(attribute='a.items')|list }}",
+  "data": {
+   "u": [
+    {
+     "n": 1,
+     "a": {
+      "b": 5,
+      "items": 2
+     },
+     "l": [
+      7,
+      8
+     ]
+    },
+    {
+     "n": 2,
+     "a": {
+      "b": 3,
+      "items": 4
+     },
+     "l": [
+      9,
+      6
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "dotted attribute select",
+  "template": "{{ u|selectattr('a.b')|list|length }} {{ u|rejectattr('a.b', 'eq', 1)|list|length }} {{ u|groupby('a.b')|length }} {{ (u|max(attribute='a.b')).n }}",
+  "data": {
+   "u": [
+    {
+     "n": 1,
+     "a": {
+      "b": 1
+     }
+    },
+    {
+     "n": 2,
+     "a": {
+      "b": 0
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "dotted attribute missing",
+  "template": "{{ u|map(attribute='a.x.y', default='D')|list }} {{ u|map(attribute='z.b', default='D')|list }}",
+  "data": {
+   "u": [
+    {
+     "a": {
+      "b": 1
+     }
+    }
+   ]
+  }
  }
 ]
