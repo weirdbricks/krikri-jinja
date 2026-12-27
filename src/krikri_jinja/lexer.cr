@@ -53,16 +53,64 @@ module KrikriJinja
     property kind : ErrorKind
     property operation : String?
     property template_name : String?
+    property operand_types : Array(String)?
+    property undefined_name : String?
+    property object_type : String?
+    property attribute : String?
+    property key : String?
 
     def initialize(message : String, @line : Int32, @column : Int32? = nil,
                    @kind : ErrorKind = ErrorKind::Runtime, @operation : String? = nil,
-                   @template_name : String? = nil)
+                   @template_name : String? = nil,
+                   @operand_types : Array(String)? = nil,
+                   @undefined_name : String? = nil,
+                   @object_type : String? = nil,
+                   @attribute : String? = nil,
+                   @key : String? = nil,
+                   left_type : String? = nil,
+                   right_type : String? = nil,
+                   object_type_name : String? = nil,
+                   attribute_name : String? = nil,
+                   item_key : String? = nil)
+      if @operand_types.nil? && (left_type || right_type)
+        types = [] of String
+        if lt = left_type
+          types << lt
+        end
+        if rt = right_type
+          types << rt
+        end
+        @operand_types = types
+      end
+      @object_type ||= object_type_name
+      @attribute ||= attribute_name
+      @key ||= item_key
       @raw_message = message
       super("line #{@line}: #{message}")
     end
 
     def raw_message : String
       @raw_message
+    end
+
+    def left_type : String?
+      @operand_types.try(&.[0]?)
+    end
+
+    def right_type : String?
+      @operand_types.try(&.[1]?)
+    end
+
+    def object_type_name : String?
+      @object_type
+    end
+
+    def attribute_name : String?
+      @attribute
+    end
+
+    def item_key : String?
+      @key
     end
 
     def to_json : String
@@ -79,6 +127,21 @@ module KrikriJinja
           end
           if template_name = @template_name
             json.field "template", template_name
+          end
+          if operand_types = @operand_types
+            json.field "operand_types", operand_types
+          end
+          if undefined_name = @undefined_name
+            json.field "undefined_name", undefined_name
+          end
+          if object_type = @object_type
+            json.field "object_type", object_type
+          end
+          if attribute = @attribute
+            json.field "attribute", attribute
+          end
+          if key = @key
+            json.field "key", key
           end
         end
       end

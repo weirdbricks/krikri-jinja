@@ -74,7 +74,7 @@ describe KrikriJinja do
         engine.render_string("{% set k = lazy_builtin() %}{{ k | length }}",
           KrikriJinja.context({} of String => String))
       end
-      assert(ex.message.not_nil!.includes?("GeneratorValue has no length"))
+      assert(ex.message.not_nil!.includes?("object of type 'generator' has no len()"))
     end
   end
 end

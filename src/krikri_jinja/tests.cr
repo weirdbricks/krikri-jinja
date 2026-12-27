@@ -77,10 +77,14 @@ module KrikriJinja
       end
       return r == "0" ? 0i64 : 1i64
     end
-    x = v.raw.as?(Int64) || v.raw.as?(Float64) || (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil) ||
-        raise TemplateError.new("unsupported operand type(s) for %", 0)
-    y = other.raw.as?(Int64) || other.raw.as?(Float64) || (other.raw.is_a?(Bool) ? (other.raw.as(Bool) ? 1i64 : 0i64) : nil) ||
-        raise TemplateError.new("unsupported operand type(s) for %", 0)
+    x = v.raw.as?(Int64) || v.raw.as?(Float64) || (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil)
+    y = other.raw.as?(Int64) || other.raw.as?(Float64) || (other.raw.is_a?(Bool) ? (other.raw.as(Bool) ? 1i64 : 0i64) : nil)
+    unless x && y
+      lt = KrikriJinja.type_label(v)
+      rt = KrikriJinja.type_label(other)
+      raise TemplateError.new("unsupported operand type(s) for %: '#{lt}' and '#{rt}'", 0,
+        kind: ErrorKind::Type, operand_types: [lt, rt])
+    end
     if x.is_a?(Int64) && y.is_a?(Int64)
       r = x % y
       r = r + y.abs if r != 0 && (r < 0) != (y < 0)

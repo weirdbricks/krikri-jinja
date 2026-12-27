@@ -148,7 +148,7 @@ describe KrikriJinja::HostObject do
       KrikriJinja.render("{{ a - 1 }}", variables)
     end
 
-    assert(err.message.not_nil!.includes?("unsupported operand types for -"))
+    assert(err.message.not_nil!.includes?("unsupported operand type(s) for -: 'object' and 'int'"))
   end
 end
 

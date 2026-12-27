@@ -16313,6 +16313,7 @@
   }
  },
  {
+<<<<<<< HEAD
   "name": "macro and method 0",
   "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.name }}|{{ m['name'] }}",
   "data": {}
@@ -17136,5 +17137,505 @@
   "name": "macro and method 164",
   "template": "{{ 'a'.upper|trim }}",
   "data": {}
+=======
+  "name": "structured error 0",
+  "template": "{{ (1,2) + 3 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 1",
+  "template": "{{ [1] + 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 2",
+  "template": "{{ 'a' + 1 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 3",
+  "template": "{{ 1 + 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 4",
+  "template": "{{ 1 - 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 5",
+  "template": "{{ 1 / 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 6",
+  "template": "{{ 1 // 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 7",
+  "template": "{{ 1 % 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 8",
+  "template": "{{ 1 ** 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 9",
+  "template": "{{ 'a' * 'b' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 10",
+  "template": "{{ 1.5 * 'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 11",
+  "template": "{{ {} * 2 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 12",
+  "template": "{{ -'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 13",
+  "template": "{{ +'a' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 14",
+  "template": "{{ 'a' + None }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 15",
+  "template": "{{ None - 1 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 16",
+  "template": "{{ [1] + (1,) }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 17",
+  "template": "{{ (1,) + [1] }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 18",
+  "template": "{{ {} < [] }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 19",
+  "template": "{{ [1] > (1,) }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 20",
+  "template": "{{ 'a' <= 1 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 21",
+  "template": "{{ None < None }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 22",
+  "template": "{{ 1 in 2 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 23",
+  "template": "{{ 1 in 'abc' }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 24",
+  "template": "{{ 1() }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 25",
+  "template": "{{ 'a'() }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 26",
+  "template": "{{ [1]() }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 27",
+  "template": "{{ None() }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 28",
+  "template": "{{ 1 | length }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 29",
+  "template": "{{ None | length }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 30",
+  "template": "{{ 1 | list }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 31",
+  "template": "{{ 1 | join(',') }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 32",
+  "template": "{{ 1 | sort }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 33",
+  "template": "{{ 1 | min }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 34",
+  "template": "{{ 1 | max }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 35",
+  "template": "{{ 1 | first }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 36",
+  "template": "{{ 1 | last }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 37",
+  "template": "{{ 1 | reverse }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 38",
+  "template": "{{ [1, 'a'] | sort }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 39",
+  "template": "{{ [1, 'a'] | min }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 40",
+  "template": "{{ [1, 'a'] | max }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 41",
+  "template": "{{ [1, 'a'] | sum }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 42",
+  "template": "{{ [1, 2] | sum(start='a') }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 43",
+  "template": "{{ range('a') }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 44",
+  "template": "{{ dict(1) }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 45",
+  "template": "{{ dict('a') }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 46",
+  "template": "{% set a, b = 1 %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 47",
+  "template": "{% set a, b = [1,2,3] %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 48",
+  "template": "{% set a, b = [1] %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 49",
+  "template": "{% set a, b = None %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 50",
+  "template": "{% for x in 1 %}{{ x }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 51",
+  "template": "{% for a, b in [[1,2,3]] %}{{ a }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "structured error 52",
+  "template": "{{ 1 / 0 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 53",
+  "template": "{{ 1.0 // 0 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 54",
+  "template": "{{ [1,2][1:2:0] }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 55",
+  "template": "{{ nope[1:2] }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 56",
+  "template": "{{ nope + 1 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 57",
+  "template": "{{ nope() }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 58",
+  "template": "{{ nope.foo }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 59",
+  "template": "{{ 'x' | abs }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 60",
+  "template": "{{ 'x' | round }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 61",
+  "template": "{{ 'x' | center('a') }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 62",
+  "template": "{{ 'abc' % 1 }}",
+  "data": {}
+ },
+ {
+  "name": "structured error 63",
+  "template": "{{ 'in string' }} {{ 1 in 'abc' }}",
+  "data": {}
+ },
+ {
+  "name": "structured strict error 0",
+  "template": "{{ nope in [1] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 1",
+  "template": "{{ nope in 'abc' }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 2",
+  "template": "{{ 1[0] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 3",
+  "template": "{{ 1[1:2] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 4",
+  "template": "{{ 1['a'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 5",
+  "template": "{{ None.foo }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 6",
+  "template": "{{ None[0] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 7",
+  "template": "{{ {}[1] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 8",
+  "template": "{{ [1,2][5] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 9",
+  "template": "{{ [1,2]['a'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 10",
+  "template": "{{ 'abc'[5] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 11",
+  "template": "{{ {'1': 'str-key'}[1] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 12",
+  "template": "{{ obj.missing }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 13",
+  "template": "{{ obj['missing'] }}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "structured strict error 14",
+  "template": "{% set a, b = missing %}",
+  "data": {
+   "obj": {
+    "a": 1
+   }
+  },
+  "env": {
+   "undefined": "strict"
+  }
+>>>>>>> fix/errors
  }
 ]

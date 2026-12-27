@@ -7,10 +7,12 @@ require "../../src/krikri_jinja"
 # "dict object has no element 1" / "object of type 'dict' has no attribute 1".
 describe "dict key type fidelity" do
   it "does not let an integer key match the literal string key '1' (TF-030)" do
+    assert_equal("", KrikriJinja.render("{{ {'1': 'str-key'}[1] }}"))
+    engine = KrikriJinja::Engine.new(undefined: KrikriJinja::StrictUndefined.new)
     err = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ {'1': 'str-key'}[1] }}")
+      engine.render_string("{{ {'1': 'str-key'}[1] }}", {} of String => KrikriJinja::AnyValue)
     end
-    assert_equal("'dict object' has no attribute 1", err.raw_message)
+    assert_equal("dict object has no element 1", err.raw_message)
   end
 
   it "still lets default consume that failed subscript" do

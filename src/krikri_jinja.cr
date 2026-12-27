@@ -121,7 +121,7 @@ module KrikriJinja
       # counts even when it holds a dict, and neither does an empty or
       # non-mapping one.
       mapping = (!tuple_arg && args.size == 1) ? args[0].raw.as?(Hash) : nil
-      raise TemplateError.new("format requires a mapping", 0) unless mapping
+      raise TemplateError.new("format requires a mapping", 0, kind: ErrorKind::Type) unless mapping
       return py_format_named(fmt, mapping)
     end
     idx = 0
@@ -136,7 +136,7 @@ module KrikriJinja
     if conversions == 0 && !tuple_arg && args.size == 1
       a = args[0].raw
       return fmt if a.is_a?(Array) || a.is_a?(Hash) || a.is_a?(Undefined) || a.is_a?(GeneratorValue)
-      raise TemplateError.new("not all arguments converted during string formatting", 0)
+      raise TemplateError.new("not all arguments converted during string formatting", 0, kind: ErrorKind::Type)
     end
     out = String.build do |io|
       pos = 0
@@ -155,27 +155,27 @@ module KrikriJinja
         width : Int64? = nil
         prec : Int64? = nil
         if width_spec == "*"
-          w = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0)
+          w = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
           idx += 1
           width = w.raw.as?(Int64)
         elsif width_spec
           width = width_spec.try(&.to_i?).try(&.to_i64)
         end
         if prec_spec == "*"
-          pv = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0)
+          pv = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
           idx += 1
           prec = pv.raw.as?(Int64)
         elsif prec_spec
           prec = prec_spec.try(&.to_i?).try(&.to_i64)
         end
-        arg = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0)
+        arg = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
         idx += 1
         write_format_conversion(io, conv, flags, width, prec, arg)
       end
       io << fmt[pos..]
     end
     if idx < args.size
-      raise TemplateError.new("not all arguments converted during string formatting", 0)
+      raise TemplateError.new("not all arguments converted during string formatting", 0, kind: ErrorKind::Type)
     end
     out
   end
@@ -199,7 +199,7 @@ module KrikriJinja
         flags = match[2]? || ""
         width_spec = match[3]?
         prec_spec = match[4]?
-        raise TemplateError.new("* wants int", 0) if width_spec == "*" || prec_spec == "*"
+        raise TemplateError.new("* wants int", 0, kind: ErrorKind::Type) if width_spec == "*" || prec_spec == "*"
         width = width_spec.try(&.to_i?).try(&.to_i64)
         prec = prec_spec.try(&.to_i?).try(&.to_i64)
         name = match[1]
@@ -229,7 +229,7 @@ module KrikriJinja
       end
       tail = text[(k + 1)..]
       if tail.match(/\A[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([sdixXoeEfFgGr%])/)
-        raise TemplateError.new("not enough arguments for format string", 0)
+        raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
       end
       stripped = tail.lstrip
       if stripped.starts_with?("(")
@@ -255,15 +255,15 @@ module KrikriJinja
     when 'd', 'i', 'u'
       n = arg.raw.as?(Int64) || arg.raw.as?(Float64).try(&.to_i64) ||
           (arg.raw.is_a?(Bool) ? (arg.raw ? 1i64 : 0i64) : nil) ||
-          raise TemplateError.new("%d format: a number is required", 0)
+          raise TemplateError.new("%d format: a number is required", 0, kind: ErrorKind::Type)
       io << ::sprintf(cfmt, n)
     when 'x', 'X', 'o'
-      n = arg.raw.as?(Int64) || raise TemplateError.new("an integer is required", 0)
+      n = arg.raw.as?(Int64) || raise TemplateError.new("an integer is required", 0, kind: ErrorKind::Type)
       io << ::sprintf(cfmt, n)
     when 'e', 'E', 'f', 'F', 'g', 'G'
       f = arg.raw.as?(Float64) || arg.raw.as?(Int64).try(&.to_f64) ||
           (arg.raw.is_a?(Bool) ? (arg.raw ? 1.0 : 0.0) : nil) ||
-          raise TemplateError.new("a float is required", 0)
+          raise TemplateError.new("a float is required", 0, kind: ErrorKind::Type)
       io << ::sprintf(cfmt, f)
     else
       io << stringify(arg)
@@ -284,7 +284,7 @@ module KrikriJinja
     when Nil, Bool, Int64, Float64, String then AnyValue.new(v)
     when Int32                             then AnyValue.new(v.to_i64)
     else
-      raise TemplateError.new("value of type #{v.class} is not JSON-compatible", 0, kind: ErrorKind::Conversion)
+      raise TemplateError.new("value of type '#{KrikriJinja.crystal_type_label(v)}' is not JSON-compatible", 0, kind: ErrorKind::Conversion)
     end
   end
 
@@ -292,7 +292,7 @@ module KrikriJinja
   def self.to_json_any(value : AnyValue) : JSON::Any
     case raw = value.raw
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
       JSON::Any.new(nil)
     when TupleValue     then JSON::Any.new(raw.items.map { |item| to_json_any(item) })
     when GeneratorValue then JSON::Any.new(raw.materialize.map { |item| to_json_any(item) })
@@ -307,7 +307,7 @@ module KrikriJinja
     when Markup                            then JSON::Any.new(raw.value)
     when Nil, Bool, Int64, Float64, String then JSON::Any.new(raw)
     else
-      raise TemplateError.new("value of type #{raw.class} is not JSON-compatible", 0, kind: ErrorKind::Conversion)
+      raise TemplateError.new("value of type '#{KrikriJinja.type_label(raw)}' is not JSON-compatible", 0, kind: ErrorKind::Conversion)
     end
   end
 
@@ -334,7 +334,7 @@ module KrikriJinja
       raw.each { |k, e| h[k] = from_json_any(e) }
       AnyValue.new(h)
     else
-      raise TemplateError.new("JSON value of type #{raw.class} is unsupported", 0, kind: ErrorKind::Conversion)
+      raise TemplateError.new("JSON value of type '#{KrikriJinja.crystal_type_label(raw)}' is unsupported", 0, kind: ErrorKind::Conversion)
     end
   end
 

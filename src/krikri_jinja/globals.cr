@@ -9,7 +9,7 @@ module KrikriJinja
     end
 
     def call(args, kwargs, ctx) : AnyValue
-      raise TemplateError.new("namespace object is not callable", 0)
+      raise TemplateError.new("'namespace' object is not callable", 0, kind: ErrorKind::Type)
     end
   end
 
@@ -82,7 +82,9 @@ module KrikriJinja
       when Int64 then raw
       when Bool  then raw ? 1i64 : 0i64
       else
-        raise TemplateError.new("'#{raw.class}' object cannot be interpreted as an integer", 0)
+        label = KrikriJinja.type_label(arg)
+        raise TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0,
+          kind: ErrorKind::Type, operand_types: [label])
       end
     end
     start, stop, step = if values.size == 1
@@ -119,25 +121,57 @@ module KrikriJinja
     end
   end)
 
+  def self.dict_sequence_items(value : AnyValue, index : Int32) : Array(AnyValue)
+    case raw = value.raw
+    when Array          then raw
+    when TupleValue     then raw.items
+    when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
+    when Markup         then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
+    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
+    when GeneratorValue then raw.materialize
+    when Undefined
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
+      [] of AnyValue
+    else
+      label = KrikriJinja.type_label(value)
+      raise TemplateError.new("cannot convert dictionary update sequence element ##{index} to a sequence", 0,
+        kind: ErrorKind::Type, operand_types: [label])
+    end
+  end
+
   BUILTIN_GLOBALS["dict"] = AnyValue.new(SimpleCallable.new("dict") do |args, kwargs, _ctx|
     h = {} of String => AnyValue
     args.each do |arg|
       case raw = arg.raw
       when Hash then raw.each { |k, v| h[k] = v }
-      when Array
-        raw.each do |pair|
-          ppair = pair.raw.as?(Array) || pair.raw.as?(TupleValue).try(&.items)
-          if ppair && ppair.size == 2
-            h[KrikriJinja.dict_key_literal(ppair[0])] = ppair[1]
+      when Array, TupleValue, String, Markup, GeneratorValue, Undefined
+        items = if raw.is_a?(Array)
+                  raw
+                elsif raw.is_a?(TupleValue)
+                  raw.items
+                elsif raw.is_a?(String)
+                  raw.chars.map { |c| AnyValue.new(c.to_s) }
+                elsif raw.is_a?(Markup)
+                  raw.value.chars.map { |c| AnyValue.new(c.to_s) }
+                elsif raw.is_a?(GeneratorValue)
+                  raw.materialize
+                elsif raw.is_a?(Undefined)
+                  raise KrikriJinja.undefined_error(raw) if raw.strict?
+                  [] of AnyValue
+                else
+                  [] of AnyValue
+                end
+        items.each_with_index do |pair, idx|
+          ppair = KrikriJinja.dict_sequence_items(pair, idx)
+          unless ppair.size == 2
+            raise TemplateError.new("dictionary update sequence element ##{idx} has length #{ppair.size}; 2 is required", 0)
           end
+          h[KrikriJinja.dict_key_literal(ppair[0])] = ppair[1]
         end
-      when TupleValue
-        raw.items.each do |pair|
-          ppair = pair.raw.as?(Array) || pair.raw.as?(TupleValue).try(&.items)
-          if ppair && ppair.size == 2
-            h[KrikriJinja.dict_key_literal(ppair[0])] = ppair[1]
-          end
-        end
+      else
+        label = KrikriJinja.type_label(arg)
+        raise TemplateError.new("'#{label}' object is not iterable", 0,
+          kind: ErrorKind::Type, operand_types: [label])
       end
     end
     kwargs.each { |k, v| h[k] = v }

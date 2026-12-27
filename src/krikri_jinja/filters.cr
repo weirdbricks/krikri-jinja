@@ -35,7 +35,7 @@ module KrikriJinja
   end
   register_filter("trim") do |v, args, kwargs, _c|
     if (c0 = args[0]?) && !c0.raw.is_a?(String) && !c0.raw.nil?
-      raise TemplateError.new("strip arg must be None or str", 0)
+      raise TemplateError.new("strip arg must be None or str", 0, kind: ErrorKind::Type)
     end
     chars = args[0]?.try(&.raw.as?(String)) || kwargs["chars"]?.try(&.raw.as?(String)) || " \t\r\n"
     r = stringify(v).strip(chars)
@@ -64,7 +64,7 @@ module KrikriJinja
     end
   end
   register_filter("int") do |v, args, kwargs, _c|
-    raise TemplateError.new(KrikriJinja.undefined_message(v.raw.as(Undefined)), 0, kind: ErrorKind::Undefined) if v.raw.is_a?(Undefined)
+    raise KrikriJinja.undefined_error(v.raw.as(Undefined)) if v.raw.is_a?(Undefined)
     raw = v.raw
     if raw.is_a?(BigIntValue)
       v
@@ -81,7 +81,7 @@ module KrikriJinja
     end
   end
   register_filter("float") do |v, args, kwargs, _c|
-    raise TemplateError.new(KrikriJinja.undefined_message(v.raw.as(Undefined)), 0, kind: ErrorKind::Undefined) if v.raw.is_a?(Undefined)
+    raise KrikriJinja.undefined_error(v.raw.as(Undefined)) if v.raw.is_a?(Undefined)
     # A wide integer (BigIntValue) can exceed Float64's range outright -
     # Python's float(int) raises OverflowError("int too large to convert
     # to float") there, and OverflowError is NOT one of the exceptions
@@ -100,13 +100,14 @@ module KrikriJinja
             when GeneratorValue then raw.materialize
             when TupleValue     then raw.items
             when Undefined
-              raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+              raise KrikriJinja.undefined_error(raw) if raw.strict?
               [] of AnyValue
-            when String      then raw.chars.map { |c| AnyValue.new(c.to_s) }
-            when BigIntValue then raise TemplateError.new("'int' object is not iterable", 0)
-            when Hash        then raw.keys.map { |k| KrikriJinja.decode_key(k) }
+            when String then raw.chars.map { |c| AnyValue.new(c.to_s) }
+            when Hash   then raw.keys.map { |k| KrikriJinja.decode_key(k) }
             else
-              raise TemplateError.new("cannot convert #{raw.class} to list", 0)
+              label = KrikriJinja.type_label(v)
+              raise TemplateError.new("'#{label}' object is not iterable", 0,
+                kind: ErrorKind::Type, operand_types: [label])
             end
     AnyValue.new(items)
   end
@@ -114,7 +115,7 @@ module KrikriJinja
     sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
     attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
     parts = to_iterable(v).map do |item|
-      item = c.adopt(item_attr(item, attr) || AnyValue.new(c.undefined)) if attr && !item.raw.nil?
+      item = c.adopt(item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) if attr && !item.raw.nil?
       stringify(item)
     end
     AnyValue.new(parts.join(sep))
@@ -142,20 +143,48 @@ module KrikriJinja
     AnyValue.new(value)
   end
 
+  private def self.missing_item_attr(item : AnyValue, name : String, base : Undefined) : AnyValue
+    label = KrikriJinja.type_label(item)
+    hint = if item.raw.nil?
+             "'None' has no attribute '#{name}'"
+           else
+             "'#{label} object' has no attribute '#{name}'"
+           end
+    value = if base.strict?
+              StrictUndefined.new(nil, base.chainable)
+            else
+              Undefined.new(nil, base.chainable)
+            end
+    value.hint = hint
+    value.object_type = label
+    value.attribute = name
+    AnyValue.new(value)
+  end
+
   register_filter("first") do |v, _a, _k, c|
     to_iterable(v).first? || empty_sequence_undefined(c, "No first item, sequence was empty.")
   end
   register_filter("last") do |v, _a, _k, c|
     raise TemplateError.new("'generator' object is not reversible", 0) if v.raw.is_a?(GeneratorValue)
+    raw = v.raw
+    unless raw.is_a?(Array) || raw.is_a?(String) || raw.is_a?(Markup) || raw.is_a?(Hash) ||
+           raw.is_a?(TupleValue) || raw.is_a?(Undefined)
+      label = KrikriJinja.type_label(v)
+      raise TemplateError.new("'#{label}' object is not reversible", 0,
+        kind: ErrorKind::Type, operand_types: [label])
+    end
     to_iterable(v).last? || empty_sequence_undefined(c, "No last item, sequence was empty.")
   end
   register_filter("reverse") do |v, _a, _k, _c|
     case raw = v.raw
     when String then AnyValue.new(raw.reverse)
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
       AnyValue.new(GeneratorValue.new([] of AnyValue))
     else
+      unless raw.is_a?(Array) || raw.is_a?(TupleValue) || raw.is_a?(Hash) || raw.is_a?(GeneratorValue)
+        raise TemplateError.new("argument must be iterable", 0)
+      end
       AnyValue.new(GeneratorValue.new(to_iterable(v).reverse))
     end
   end
@@ -185,7 +214,7 @@ module KrikriJinja
       next AnyValue.new(GeneratorValue.new([] of AnyValue, "object is not iterable"))
     end
     src.each do |item|
-      key = attr ? (item_attr(item, attr) || AnyValue.new(c.undefined)) : item
+      key = attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item
       key = AnyValue.new(stringify(key).downcase) if !case_sensitive && key.raw.is_a?(String)
       if scalar = unique_hash_key(key)
         encoded = KrikriJinja.dict_key(scalar)
@@ -220,11 +249,11 @@ module KrikriJinja
                            undefined : Undefined = Undefined.new) : AnyValue?
     return if items.empty?
     best = items[0]
-    best_key = sort_key(attr ? (item_attr(best, attr) || AnyValue.new(undefined)) : best, case_sensitive)
+    best_key = sort_key(attr ? (item_attr(best, attr) || missing_item_attr(best, attr.not_nil!, undefined)) : best, case_sensitive)
     items.each_with_index do |item, index|
       next if index == 0
-      key = sort_key(attr ? (item_attr(item, attr) || AnyValue.new(undefined)) : item, case_sensitive)
-      comparison = compare_values(key, best_key)
+      key = sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr.not_nil!, undefined)) : item, case_sensitive)
+      comparison = compare_values(key, best_key, choose_max ? ">" : "<")
       if (choose_max && comparison >= 0) || (!choose_max && comparison <= 0)
         best = item
         best_key = key
@@ -243,11 +272,22 @@ module KrikriJinja
     end
   end
 
-  private def self.stable_sort(items : Array(AnyValue), &cmp : (AnyValue, AnyValue -> Int32)) : Array(AnyValue)
+  private def self.stable_sort(items : Array(AnyValue), reverse : Bool = false, &cmp : (AnyValue, AnyValue -> Int32)) : Array(AnyValue)
     decorated = items.map_with_index { |item, i| {item, i} }
-    decorated.sort! do |a, b|
-      c = cmp.call(a[0], b[0])
-      c == 0 ? a[1] <=> b[1] : c
+    i = 1
+    while i < decorated.size
+      j = i
+      while j > 0
+        c = if reverse
+              cmp.call(decorated[j - 1][0], decorated[j][0])
+            else
+              cmp.call(decorated[j][0], decorated[j - 1][0])
+            end
+        break unless c < 0
+        decorated[j - 1], decorated[j] = decorated[j], decorated[j - 1]
+        j -= 1
+      end
+      i += 1
     end
     decorated.map(&.[0])
   end
@@ -258,25 +298,37 @@ module KrikriJinja
     case_sensitive = (kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
     items = to_iterable(v)
     decorated = items.map_with_index do |item, index|
-      key = sort_key(attr ? (item_attr(item, attr) || AnyValue.new(c.undefined)) : item, case_sensitive)
+      key = sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item, case_sensitive)
       {item, key, index}
     end
-    decorated.sort! do |a, b|
-      comparison = compare_values(a[1], b[1])
-      comparison == 0 ? a[2] <=> b[2] : comparison
+    i = 1
+    while i < decorated.size
+      j = i
+      while j > 0
+        comparison = if reverse
+                       compare_values(decorated[j - 1][1], decorated[j][1])
+                     else
+                       compare_values(decorated[j][1], decorated[j - 1][1])
+                     end
+        break unless comparison < 0
+        decorated[j - 1], decorated[j] = decorated[j], decorated[j - 1]
+        j -= 1
+      end
+      i += 1
     end
-    sorted = decorated.map(&.[0])
-    sorted.reverse! if reverse
-    AnyValue.new(sorted)
+    AnyValue.new(decorated.map(&.[0]))
   end
 
   register_filter("sum") do |v, args, kwargs, c|
     attr = kwargs["attribute"]?.try(&.raw.as?(String))
     items = to_iterable(v)
     if attr
-      items = items.map { |i| item_attr(i, attr) || AnyValue.new(c.undefined) }
+      items = items.map { |i| item_attr(i, attr.not_nil!) || missing_item_attr(i, attr.not_nil!, c.undefined) }
     end
     start = (kwargs["start"]? || args[0]? || AnyValue.new(0i64)).raw
+    if start.is_a?(String) || start.is_a?(Markup)
+      raise TemplateError.new("sum() can't sum strings [use ''.join(seq) instead]", 0, kind: ErrorKind::Type)
+    end
     AnyValue.new(items.reduce(start) { |acc, item| numeric_add(acc, item.raw) })
   end
   register_filter("abs") do |v, _a, _k, _c|
@@ -286,7 +338,10 @@ module KrikriJinja
     when Float64     then AnyValue.new(raw.abs)
     when true        then AnyValue.new(1i64)
     when false       then AnyValue.new(0i64)
-    else                  raise TemplateError.new("abs expects a number", 0)
+    else
+      label = KrikriJinja.type_label(v)
+      raise TemplateError.new("bad operand type for abs(): '#{label}'", 0,
+        kind: ErrorKind::Type, operand_types: [label])
     end
   end
   register_filter("round") do |v, args, kwargs, _c|
@@ -313,7 +368,8 @@ module KrikriJinja
       AnyValue.new(v.raw.as(Bool) ? 1i64 : 0i64)
     else
       method = kwargs["method"]?.try(&.raw.as?(String)) || args[1]?.try(&.raw.as?(String)) || "common"
-      x = v.raw.as?(Float64) || raise TemplateError.new("round expects a number", 0)
+      label = KrikriJinja.type_label(v)
+      x = v.raw.as?(Float64) || raise TemplateError.new("type #{label} doesn't define __round__ method", 0, kind: ErrorKind::Type)
       result = case method
                when "ceil"  then (x * 10.0 ** precision).ceil / 10.0 ** precision
                when "floor" then (x * 10.0 ** precision).floor / 10.0 ** precision
@@ -375,7 +431,7 @@ module KrikriJinja
               when Array      then r.size.to_i64
               when Hash       then r.size.to_i64
               when TupleValue then r.items.size.to_i64
-              else                 raise TemplateError.new("object of type '#{r}' has no len()", 0)
+              else                 raise TemplateError.new("object of type '#{KrikriJinja.type_label(AnyValue.new(r))}' has no len()", 0, kind: ErrorKind::Type)
               end
     leeway = (args[3]?.try(&.raw.as?(Int64)) || kwargs["leeway"]?.try(&.raw.as?(Int64)) || 5i64)
     case length_raw
@@ -384,7 +440,9 @@ module KrikriJinja
     when Float64
       raise TemplateError.new("expected length >= #{end_len}, got #{format_float(length_raw)}", 0) if length_raw < end_len
     else
-      raise TemplateError.new("'>=' not supported between instances of 'int' and 'X'", 0)
+      label = KrikriJinja.type_label(AnyValue.new(length_raw))
+      raise TemplateError.new("'>=' not supported between instances of '#{label}' and 'int'", 0,
+        kind: ErrorKind::Type, operand_types: [label, "int"])
     end
     if v.raw.is_a?(Undefined)
       next AnyValue.new("")
@@ -401,7 +459,7 @@ module KrikriJinja
              when Array      then r.size.to_i64
              when Hash       then r.size.to_i64
              when TupleValue then r.items.size.to_i64
-             else                 raise TemplateError.new("object of type '#{r}' has no len()", 0)
+             else                 raise TemplateError.new("object of type '#{KrikriJinja.type_label(AnyValue.new(r))}' has no len()", 0, kind: ErrorKind::Type)
              end
            end
     s = body || stringify(v)
@@ -429,7 +487,7 @@ module KrikriJinja
     raise TemplateError.new("unsupported operand type(s) for +=: 'int' and 'str'", 0) unless v.raw.is_a?(String) || v.raw.is_a?(Markup)
     amount = (args[0]?.try(&.raw.as?(Int64)) || kwargs["width"]?.try(&.raw.as?(Int64)))
     if args[0]? && amount.nil?
-      raise TemplateError.new("can't multiply sequence by non-int of type '#{args[0].raw.class}'", 0) unless args[0].raw.is_a?(String)
+      raise TemplateError.new("can't multiply sequence by non-int of type '#{KrikriJinja.type_label(args[0])}'", 0, kind: ErrorKind::Type) unless args[0].raw.is_a?(String)
       next v if v.raw.is_a?(Markup)
       next AnyValue.new(stringify(v))
     end
@@ -490,7 +548,7 @@ module KrikriJinja
                to_iterable(v).map do |item|
                  found = item_attr(item, attr_s)
                  if found.nil? || found.raw.is_a?(Undefined)
-                   has_default ? default : AnyValue.new(c.undefined)
+                   has_default ? default : missing_item_attr(item, attr_s, c.undefined)
                  else
                    c.adopt(found)
                  end
@@ -536,11 +594,11 @@ module KrikriJinja
     groups = [] of Tuple(AnyValue, String, Array(AnyValue))
     group_index = {} of String => Int32
     sorted_items = stable_sort(to_iterable(v)) do |a, b|
-      compare_values(item_attr(a, attr) || kwargs["default"]? || AnyValue.new(c.undefined),
-        item_attr(b, attr) || kwargs["default"]? || AnyValue.new(c.undefined))
+      compare_values(item_attr(a, attr) || kwargs["default"]? || missing_item_attr(a, attr, c.undefined),
+        item_attr(b, attr) || kwargs["default"]? || missing_item_attr(b, attr, c.undefined))
     end
     sorted_items.each do |item|
-      key = item_attr(item, attr) || kwargs["default"]? || AnyValue.new(c.undefined)
+      key = item_attr(item, attr) || kwargs["default"]? || missing_item_attr(item, attr, c.undefined)
       gkey = !case_sensitive && key.raw.is_a?(String) ? key.raw.as(String).downcase : stringify(key)
       if (gi = group_index[gkey]?)
         groups[gi][2] << item
@@ -596,7 +654,7 @@ module KrikriJinja
     begin
       items = to_iterable(v)
     rescue
-      next AnyValue.new(GeneratorValue.new([] of AnyValue, "object of type '#{v.raw.class}' is not iterable"))
+      next AnyValue.new(GeneratorValue.new([] of AnyValue, "object of type '#{KrikriJinja.type_label(v)}' is not iterable"))
     end
     if count > 4_000_000 && count > items.size
       # python would lazily emit trillions of empty slices; fail on touch
@@ -620,13 +678,14 @@ module KrikriJinja
   end
   register_filter("attr") do |v, args, _k, c|
     name = args[0]?.try(&.raw.as?(String)) || raise TemplateError.new("attr requires a name", 0)
-    if v.raw.is_a?(Hash) || v.raw.is_a?(Undefined)
-      if raw = v.raw
-        raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), 0, kind: ErrorKind::Undefined) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
-      end
+    if v.raw.is_a?(Undefined)
+      raw = v.raw.as(Undefined)
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
       AnyValue.new(c.undefined)
+    elsif v.raw.is_a?(Hash)
+      c.missing_attribute(v, name)
     else
-      c.adopt(get_attr(v, name) || AnyValue.new(c.undefined))
+      c.adopt(get_attr(v, name) || c.missing_attribute(v, name))
     end
   end
   register_filter("tojson") do |v, _a, kwargs, _c|
@@ -720,12 +779,7 @@ module KrikriJinja
       end
       ka = sort_key(ka, case_sensitive) unless ka.raw.is_a?(Int64) || ka.raw.is_a?(Float64)
       kb = sort_key(kb, case_sensitive) unless kb.raw.is_a?(Int64) || kb.raw.is_a?(Float64)
-      cmp = begin
-        compare_values(ka, kb)
-      rescue TemplateError
-        (case_sensitive ? stringify(ka) : stringify(ka).downcase) <=>
-        (case_sensitive ? stringify(kb) : stringify(kb).downcase)
-      end
+      cmp = compare_values(ka, kb)
       reverse ? -(cmp) : cmp
     end
     AnyValue.new(entries)
@@ -757,8 +811,10 @@ module KrikriJinja
   register_filter("center") do |v, args, kwargs, _c|
     raise TemplateError.new("center() takes at most 1 positional argument(s)", 0) if args.size > 1
     width_raw = args[0]?.try(&.raw) || kwargs["width"]?.try(&.raw) || 80i64
+    width_value = args[0]? || kwargs["width"]?
     width = width_raw.as?(Int64) || (width_raw.as?(Bool).try { |b| b ? 1i64 : 0i64 }) ||
-            raise TemplateError.new("object cannot be interpreted as an integer", 0)
+            (label = KrikriJinja.type_label(width_value || AnyValue.new(width_raw))
+            raise TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type))
     s = stringify(v)
     pad = width - s.size
     result = if pad <= 0
@@ -848,7 +904,7 @@ module KrikriJinja
       when Int64 then numbers << raw
       when Bool  then numbers << (raw ? 1i64 : 0i64)
       else
-        raise TemplateError.new("'#{raw.class}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
+        raise TemplateError.new("'#{KrikriJinja.type_label(value)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
       end
     end
 
@@ -940,13 +996,13 @@ module KrikriJinja
       raise TemplateError.new("No test named '#{fname}'.", 0) unless test
       rest = args.size > 2 ? args[2..] : [] of AnyValue
       items.select do |item|
-        val = item_attr(item, attr) || AnyValue.new(ctx.undefined)
+        val = item_attr(item, attr) || missing_item_attr(item, attr, ctx.undefined)
         result = test.call(val, rest, kwargs, ctx)
         keep ? result : !result
       end
     else
       items.select do |item|
-        val = item_attr(item, attr) || AnyValue.new(ctx.undefined)
+        val = item_attr(item, attr) || missing_item_attr(item, attr, ctx.undefined)
         result = !undefined?(val) && truthy?(val)
         keep ? result : !result
       end
@@ -990,16 +1046,18 @@ module KrikriJinja
   def self.length_of(v : AnyValue) : Int64
     case raw = v.raw
     when String      then raw.size.to_i64
-    when BigIntValue then raise TemplateError.new("object of type Int has no length", 0)
+    when BigIntValue then raise TemplateError.new("object of type 'int' has no len()", 0, kind: ErrorKind::Type)
     when Array       then raw.size.to_i64
     when Hash        then raw.size.to_i64
     when TupleValue  then raw.items.size.to_i64
     when Markup      then raw.value.size.to_i64
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
       0i64
-    when BoundMethod then raise TemplateError.new("object of type '#{raw.type_name}' has no len()", 0)
-    else                  raise TemplateError.new("object of type #{raw.class} has no length", 0)
+    else
+      label = KrikriJinja.type_label(v)
+      raise TemplateError.new("object of type '#{label}' has no len()", 0,
+        kind: ErrorKind::Type, operand_types: [label])
     end
   end
 
@@ -1008,15 +1066,20 @@ module KrikriJinja
     when Array          then raw
     when GeneratorValue then raw.materialize
     when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
-    when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0)
-    when BoundMethod    then raise TemplateError.new("'#{raw.type_name}' object is not iterable", 0)
-    when Markup         then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
-    when TupleValue     then raw.items
-    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
+    when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0, kind: ErrorKind::Type)
+    when BoundMethod
+      raise TemplateError.new("'#{raw.type_name}' object is not iterable", 0,
+        kind: ErrorKind::Type, operand_types: [raw.type_name])
+    when Markup     then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
+    when TupleValue then raw.items
+    when Hash       then raw.keys.map { |k| KrikriJinja.decode_key(k) }
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
       [] of AnyValue
-    else raise TemplateError.new("#{raw.class} object is not iterable", 0)
+    else
+      label = KrikriJinja.type_label(v)
+      raise TemplateError.new("'#{label}' object is not iterable", 0,
+        kind: ErrorKind::Type, operand_types: [label])
     end
   end
 
@@ -1139,7 +1202,10 @@ module KrikriJinja
       end
       return x.to_f64 + y.to_f64
     end
-    raise TemplateError.new("unsupported operand type(s) for +", 0)
+    lt = KrikriJinja.type_label(a)
+    rt = KrikriJinja.type_label(b)
+    raise TemplateError.new("unsupported operand type(s) for +: '#{lt}' and '#{rt}'", 0,
+      kind: ErrorKind::Type, operand_types: [lt, rt])
   end
 
   private def self.loop_method(obj : AnyValue, name : String, &block : Array(AnyValue) -> AnyValue) : AnyValue
