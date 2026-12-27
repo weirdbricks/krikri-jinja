@@ -16311,5 +16311,830 @@
     "opts": "o"
    }
   }
+ },
+ {
+  "name": "macro and method 0",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.name }}|{{ m['name'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 1",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.arguments }}|{{ m['arguments'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 2",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.catch_kwargs }}|{{ m['catch_kwargs'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 3",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.catch_varargs }}|{{ m['catch_varargs'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 4",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.caller }}|{{ m['caller'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 5",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.upper }}|{{ m['upper'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 6",
+  "template": "{% macro m(a,b=2) %}{% endmacro %}{{ m.__name__ }}|{{ m['__name__'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 7",
+  "template": "{% macro m() %}{{ caller }}{{ varargs }}{{ kwargs }}{% endmacro %}{{ m.arguments }} {{m.caller}} {{m.catch_kwargs}} {{m.catch_varargs}}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 8",
+  "template": "{% macro m(caller=none) %}{% endmacro %}{{ m.arguments }} {{m.caller}} {{m.catch_kwargs}} {{m.catch_varargs}}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 9",
+  "template": "{% macro m() %}{% if false %}{{ kwargs }}{% endif %}{% endmacro %}{{m.catch_kwargs}} {{ m(x=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 10",
+  "template": "{% macro m() %}{{ kwargs }}|{{ kwargs is mapping }}{% endmacro %}{{ m(x=1,y=none) }}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 11",
+  "template": "{% macro m() %}{{ varargs }}{{ varargs is sequence }}{% endmacro %}{{ m(1, none) }}{{ m() }}{{ m(1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 12",
+  "template": "{% macro m(a) %}{{ a }}{% endmacro %}{{ m(1,2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 13",
+  "template": "{% macro m() %}{% endmacro %}{{ m(1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 14",
+  "template": "{% macro m(a) %}{{ a }}{% endmacro %}{{ m(z=2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 15",
+  "template": "{% macro m(a) %}{{ a }}{% endmacro %}{{ m(1,a=2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 16",
+  "template": "{% macro m(a) %}{{ a }}{% endmacro %}{{ m(1,z=2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 17",
+  "template": "{% macro m() %}{% endmacro %}{{ m(caller=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 18",
+  "template": "{% macro m() %}{{ caller }}{% endmacro %}{{ m(caller=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 19",
+  "template": "{% macro m() %}{% endmacro %}{% call m() %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 20",
+  "template": "{% macro m() %}{% endmacro %}{{ m }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 21",
+  "template": "{% macro m() %}{% endmacro %}{{ [m]|string }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 22",
+  "template": "{% macro m() %}{{ caller is defined }}{% endmacro %}{{ m() }}|{% call m() %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 23",
+  "template": "{% macro m() %}{{ name }}{{ varargs }}{% endmacro %}{% macro c() %}{{ caller(1,2) }}{% endmacro %}{% call(a) c() %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 24",
+  "template": "{% macro c() %}{{ caller(1,z=2) }}{% endmacro %}{% call(a) c() %}{{ a }}{{varargs}}{{kwargs}}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 25",
+  "template": "{% macro c() %}{{ caller.name }}|{{ caller.arguments }}{{caller}}{% endmacro %}{% call(x,y) c() %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 26",
+  "template": "{% macro c() %}{% for i in [1,2] %}{{ caller(i) }}{% endfor %}{% endmacro %}{% call(v) c() %}{% call(q) c() %}{{ v }}{{ q }},{% endcall %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 27",
+  "template": "{% macro c(t) %}<{{t}}:{{ caller() }}>{% endmacro %}{% call c(1) %}{% call c(2) %}{% call c(3) %}x{% endcall %}{% endcall %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 28",
+  "template": "{% macro inr() %}[{{ caller() }}]{% endmacro %}{% macro o() %}{% call inr() %}o:{{ caller() }}{% endcall %}{% endmacro %}{% call o() %}body{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 29",
+  "template": "{% macro p() %}{{ caller is defined }}{% endmacro %}{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}{{ p() }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 30",
+  "template": "{% macro p() %}{{ caller is defined }}{% endmacro %}{% macro c() %}{{ p() }}{{ caller() }}{% endmacro %}{% call c() %}y{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 31",
+  "template": "{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}{{ caller is defined }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 32",
+  "template": "{% macro w(f) %}{{ f() }}{% endmacro %}{% macro c() %}{{ w(caller) }}{% endmacro %}{% call c() %}z{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 33",
+  "template": "{% macro w() %}{{ caller() }}{% endmacro %}{% macro c() %}{% call w() %}{{ caller() }}{% endcall %}{% endmacro %}{% call c() %}z{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 34",
+  "template": "{% macro a() %}{% macro b() %}{{ caller is defined }}{% endmacro %}{{ b() }}{{ caller() }}{% endmacro %}{% call a() %}q{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 35",
+  "template": "{% macro m(n) %}{% call m(n) %}x{% endcall %}{% endmacro %}{{ m(1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 36",
+  "template": "{% macro m() %}{{ m() }}{% endmacro %}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 37",
+  "template": "{% macro m() %}{% call m() %}{{ caller() }}{% endcall %}{% endmacro %}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 38",
+  "template": "{% macro c() %}{{ caller() }}{% endmacro %}{% set caller=5 %}{% call c() %}{{ caller }}{% endcall %}{{ caller }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 39",
+  "template": "{% macro c() %}{{ caller() }}{% endmacro %}{% for i in [1] %}{% set x=i %}{% call c() %}{{ x }}{{ loop.index }}{% set y=2 %}{% endcall %}{{ y }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 40",
+  "template": "{% macro c(a) %}{{ caller() }}{% endmacro %}{% set a=0 %}{% call c(1) %}{{ a }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 41",
+  "template": "{% macro c() %}{% set z=1 %}{{ caller() }}{% endmacro %}{% call c() %}[{{ z }}]{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 42",
+  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 43",
+  "template": "{% macro m() %}{% set kwargs = 1 %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 44",
+  "template": "{% macro m() %}{{ kwargs }}{% set kwargs = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 45",
+  "template": "{% macro m() %}{% if 0 %}{% set kwargs = 1 %}{% endif %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 46",
+  "template": "{% macro m() %}{% for kwargs in [1] %}{{ kwargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 47",
+  "template": "{% macro m() %}{% macro b() %}{{ kwargs }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 48",
+  "template": "{% macro m() %}{% call f() %}{{ kwargs }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 49",
+  "template": "{% macro m() %}{% set x %}{{ kwargs }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 50",
+  "template": "{% macro m() %}{% filter upper %}{{ kwargs }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 51",
+  "template": "{% macro m() %}{% with kwargs=1 %}{{ kwargs }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 52",
+  "template": "{% macro m() %}{% with a=kwargs %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 53",
+  "template": "{% macro m() %}{% for i in [1] %}{{ kwargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 54",
+  "template": "{% macro m() %}{% block q %}{{ kwargs }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 55",
+  "template": "{% macro m() %}{% include 'x' ignore missing %}{{ x.kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 56",
+  "template": "{% macro m() %}{{ kwargs|d(1) }}{{ {'a':kwargs}[kwargs:1] if kwargs is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 57",
+  "template": "{% macro m() %}{{ f(k=kwargs) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 58",
+  "template": "{% macro m() %}{% call kwargs() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 59",
+  "template": "{% macro m(kwargs) %}{{ 1 }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 60",
+  "template": "{% macro m(kwargs=1) %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 61",
+  "template": "{% macro m() %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 62",
+  "template": "{% macro m() %}{% set varargs = 1 %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 63",
+  "template": "{% macro m() %}{{ varargs }}{% set varargs = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 64",
+  "template": "{% macro m() %}{% if 0 %}{% set varargs = 1 %}{% endif %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 65",
+  "template": "{% macro m() %}{% for varargs in [1] %}{{ varargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 66",
+  "template": "{% macro m() %}{% macro b() %}{{ varargs }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 67",
+  "template": "{% macro m() %}{% call f() %}{{ varargs }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 68",
+  "template": "{% macro m() %}{% set x %}{{ varargs }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 69",
+  "template": "{% macro m() %}{% filter upper %}{{ varargs }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 70",
+  "template": "{% macro m() %}{% with varargs=1 %}{{ varargs }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 71",
+  "template": "{% macro m() %}{% with a=varargs %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 72",
+  "template": "{% macro m() %}{% for i in [1] %}{{ varargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 73",
+  "template": "{% macro m() %}{% block q %}{{ varargs }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 74",
+  "template": "{% macro m() %}{% include 'x' ignore missing %}{{ x.varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 75",
+  "template": "{% macro m() %}{{ varargs|d(1) }}{{ {'a':varargs}[varargs:1] if varargs is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 76",
+  "template": "{% macro m() %}{{ f(k=varargs) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 77",
+  "template": "{% macro m() %}{% call varargs() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 78",
+  "template": "{% macro m(varargs) %}{{ 1 }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 79",
+  "template": "{% macro m(varargs=1) %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 80",
+  "template": "{% macro m() %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 81",
+  "template": "{% macro m() %}{% set caller = 1 %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 82",
+  "template": "{% macro m() %}{{ caller }}{% set caller = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 83",
+  "template": "{% macro m() %}{% if 0 %}{% set caller = 1 %}{% endif %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 84",
+  "template": "{% macro m() %}{% for caller in [1] %}{{ caller }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 85",
+  "template": "{% macro m() %}{% macro b() %}{{ caller }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 86",
+  "template": "{% macro m() %}{% call f() %}{{ caller }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 87",
+  "template": "{% macro m() %}{% set x %}{{ caller }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 88",
+  "template": "{% macro m() %}{% filter upper %}{{ caller }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 89",
+  "template": "{% macro m() %}{% with caller=1 %}{{ caller }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 90",
+  "template": "{% macro m() %}{% with a=caller %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 91",
+  "template": "{% macro m() %}{% for i in [1] %}{{ caller }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 92",
+  "template": "{% macro m() %}{% block q %}{{ caller }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 93",
+  "template": "{% macro m() %}{% include 'x' ignore missing %}{{ x.caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 94",
+  "template": "{% macro m() %}{{ caller|d(1) }}{{ {'a':caller}[caller:1] if caller is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 95",
+  "template": "{% macro m() %}{{ f(k=caller) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 96",
+  "template": "{% macro m() %}{% call caller() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 97",
+  "template": "{% macro m(caller=1) %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 98",
+  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 99",
+  "template": "{% macro m() %}{{ varargs }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 100",
+  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{{ m(caller=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 101",
+  "template": "{% macro m() %}{{ kwargs }}{{caller}}{% endmacro %}{{ m(caller=1,z=2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 102",
+  "template": "{% macro m(caller=none) %}{{ caller() }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 103",
+  "template": "{% macro m(caller=none) %}{{ caller }}{% endmacro %}{{ m(5) }}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 104",
+  "template": "{% macro m(a,caller=none) %}{{a}}{{ caller() }}{% endmacro %}{% call m(1) %}x{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 105",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 106",
+  "template": "{% macro m() %}{{ caller }}|{{ caller is defined }}{% endmacro %}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 107",
+  "template": "{% macro m() %}{{ caller.x }}{% endmacro %}{{ m() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 108",
+  "template": "{% macro m(a) %}{{a}}{{varargs}}{% endmacro %}{{ m(1,2,3) }}{{ m(a=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 109",
+  "template": "{% macro m(a) %}{{a}}{{kwargs}}{% endmacro %}{{ m(1,z=3) }}{{ m(1,a=3) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 110",
+  "template": "{% macro m(a,b=a) %}{{a}}{{b}}{% endmacro %}{{ m(1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 111",
+  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,2,3,z=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 112",
+  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,z=1,y=2) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 113",
+  "template": "{% macro m() %}{{varargs}}{% endmacro %}{{ m(z=1) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 114",
+  "template": "{% macro m(a) %}{% endmacro %}{{ m.arguments|tojson }} {{ m|attr('name') }} {{ m.arguments[0] }} {{ m|string }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 115",
+  "template": "{% macro c() %}{{ caller|string }} {{ caller.catch_kwargs }}{{ caller.catch_varargs }}{{ caller.caller }}{% endmacro %}{% call c() %}{{ kwargs }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 116",
+  "template": "{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{{ varargs }}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 117",
+  "template": "{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 118",
+  "template": "{{ 'abc'.upper }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 119",
+  "template": "{{ [1].append }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 120",
+  "template": "{{ (1,).count }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 121",
+  "template": "{{ {'a':1}.get }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 122",
+  "template": "{{ (1).bit_length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 123",
+  "template": "{{ (1.5).hex }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 124",
+  "template": "{{ true.bit_length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 125",
+  "template": "{{ ''.maketrans }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 126",
+  "template": "{{ {}.fromkeys }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 127",
+  "template": "{{ (1).from_bytes }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 128",
+  "template": "{{ (1.0).fromhex }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 129",
+  "template": "{{ cycler(1).next }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 130",
+  "template": "{{ cycler(1).reset }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 131",
+  "template": "{{ 'a'.format }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 132",
+  "template": "{{ 'a'.format_map }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 133",
+  "template": "{% for i in [1,2] %}{{ loop.cycle }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 134",
+  "template": "{% for i in [1,2] %}{{ loop.changed }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 135",
+  "template": "{% set m='abc'.upper %}{{ m == 'abc'.upper }} {{ m == m }} {{ 'abc'.upper == 'abd'.upper }} {{ [1].append == [1].append }} {% set l=[] %}{{ l.append == l.append }} {{ m is sameas m }} {{ 'abc'.upper is sameas 'abc'.upper }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 136",
+  "template": "{% set l=[1] %}{% set k=[1] %}{{ l.append == k.append }} {{ (1,).count == (1,).count }} {{ {}.get == {}.get }} {{ (1).bit_length == (1).bit_length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 137",
+  "template": "{{ 'a'.upper != 'a'.upper }} {{ 'a'.upper == 'a'.lower }} {{ 'a'.upper is eq 'a'.upper }} {{ 'a'.upper in ['a'.upper] }} {{ ['a'.upper, 'a'.upper]|unique|list|length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 138",
+  "template": "{{ 'a'.upper is callable }} {{ 'a'.upper is string }} {{ 'a'.upper is defined }} {{ 'a'.upper is none }} {{ 'a'.upper is sequence }} {{ 'a'.upper is iterable }} {{ 'a'.upper is mapping }} {{ 'a'.upper is number }} {{ not 'a'.upper }} {{ 'y' if 'a'.upper }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 139",
+  "template": "{{ ['b'.upper,'a'.upper]|sort }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 140",
+  "template": "{{ 'a'.upper < 'b'.upper }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 141",
+  "template": "{{ ['a'.upper]|sort|length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 142",
+  "template": "{{ ['a'.upper, 1]|max }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 143",
+  "template": "{{ 'a'.upper|tojson }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 144",
+  "template": "{{ {'k':'a'.upper}|tojson }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 145",
+  "template": "{{ 'a'.upper|pprint }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 146",
+  "template": "{{ ['a'.upper]|pprint }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 147",
+  "template": "{{ 'a'.upper|string }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 148",
+  "template": "{{ 'a'.upper ~ '' }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 149",
+  "template": "{{ ['a'.upper] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 150",
+  "template": "{{ 'a'.upper|length }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 151",
+  "template": "{{ 'a'.upper|list }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 152",
+  "template": "{{ 'a'.upper + 'x' }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 153",
+  "template": "{{ 'a'.upper|upper }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 154",
+  "template": "{{ 'a'.upper.__name__ }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 155",
+  "template": "{{ 'a'.upper() }} {% set f='a'.upper %}{{ f() }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 156",
+  "template": "{{ 'a'.upper|safe }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 157",
+  "template": "{% autoescape true %}{{ 'a'.upper }}{% endautoescape %}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 158",
+  "template": "{{ '%s|%r' % ('a'.upper, 'a'.upper) }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 159",
+  "template": "{{ 'a'.upper|int }} {{ 'a'.upper|default('d') }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 160",
+  "template": "{{ ['a']|map(attribute='upper')|list }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 161",
+  "template": "{{ 'a'|attr('upper') }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 162",
+  "template": "{{ 'a'['upper'] }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 163",
+  "template": "{{ 'a'.upper.foo is defined }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 164",
+  "template": "{{ 'a'.upper|trim }}",
+  "data": {}
  }
 ]

@@ -280,7 +280,8 @@ module KrikriJinja
       # leaves the parameter undefined instead).
       if require_parameters?
         @params.each_with_index do |(pname, default), i|
-          next if i < args.size || kwargs.has_key?(pname) || default
+          # (`caller` only lacks a default when the body never reads it.)
+          next if i < args.size || kwargs.has_key?(pname) || default || pname == "caller"
           raise TemplateError.new("parameter '#{pname}' was not provided", 0)
         end
       end
@@ -379,6 +380,24 @@ module KrikriJinja
     # What converting such a method to JSON gives (the hook may raise its own
     # error); nil raises Python's "not JSON serializable".
     property bound_method_json : Proc(BoundMethod, JSON::Any)?
+    # Opt-in undefined propagation through filters: an undefined value or
+    # argument makes the call return that undefined without running, and an
+    # undefined found inside a container the filter reads propagates as the
+    # call's result instead of being rendered as a placeholder. Off by
+    # default so ordinary rendering keeps Jinja's behavior exactly.
+    property undefined_propagation : Bool = false
+    # Filter names whose undefined VALUE (or a container holding one) the
+    # filter handles itself, leaving propagation to it.
+    property undefined_value_filters : Set(String) = Set(String).new
+    # Filter names whose undefined ARGUMENTS the filter handles itself.
+    property undefined_argument_filters : Set(String) = Set(String).new
+    # Called before a filter or test runs with
+    # ("filter"/"test", name, value, args, kwargs), returning the value to
+    # use. A host with lazy members can resolve them here or raise a
+    # TemplateError with kind Undefined: filter calls turn that into a
+    # propagated undefined, test calls re-raise it. The host decides which
+    # names to skip.
+    property undefined_hook : Proc(String, String, AnyValue, Array(AnyValue), Hash(String, AnyValue), AnyValue)?
 
     @@cache_limit = 4096
     @template_cache : Hash(String, Nodes::TemplateNode)
@@ -418,6 +437,10 @@ module KrikriJinja
       copy.i18n_trimmed = @i18n_trimmed
       copy.bound_method_text = @bound_method_text
       copy.bound_method_json = @bound_method_json
+      copy.undefined_propagation = @undefined_propagation
+      copy.undefined_value_filters = @undefined_value_filters.dup
+      copy.undefined_argument_filters = @undefined_argument_filters.dup
+      copy.undefined_hook = @undefined_hook
       @rwlock.read do
         @globals.each { |key, value| copy.globals[key] = value }
         @filters.each { |key, value| copy.filters[key] = value }
@@ -1879,13 +1902,157 @@ module KrikriJinja
       true
     end
 
+    # Built-in filters whose value is a container they never read: a
+    # container holding an undefined still answers (length/count), while a
+    # direct undefined value still propagates.
+    CONTAINER_NON_CONSUMING_FILTERS = Set{"length", "count", "first", "last"}
+
+    private def short_filter_name(name : String) : String
+      (name.count('.') >= 2 ? name.rpartition('.')[2] : name).downcase
+    end
+
+    private def filter_accepts_undefined_value?(name : String) : Bool
+      names = @engine.undefined_value_filters
+      names.includes?(name.downcase) || names.includes?(short_filter_name(name))
+    end
+
+    private def filter_accepts_undefined_argument?(name : String) : Bool
+      names = @engine.undefined_argument_filters
+      names.includes?(name.downcase) || names.includes?(short_filter_name(name))
+    end
+
+    private def direct_propagated_undefined(value : AnyValue) : AnyValue?
+      raw = value.raw
+      raw.is_a?(Undefined) && !raw.is_a?(CondExprUndefined) ? value : nil
+    end
+
+    # The first undefined reachable inside a value's containers (list, dict
+    # or tuple), skipping the container itself.
+    private def nested_propagated_undefined(value : AnyValue) : AnyValue?
+      case raw = value.raw
+      when Array
+        raw.each do |item|
+          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+            return found
+          end
+        end
+      when Hash
+        raw.each_value do |item|
+          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+            return found
+          end
+        end
+      when TupleValue
+        raw.items.each do |item|
+          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+            return found
+          end
+        end
+      when GeneratorValue
+        raw.items.each do |item|
+          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+            return found
+          end
+        end
+      end
+      nil
+    end
+
+    private def propagated_undefined_from(error : TemplateError) : AnyValue
+      undefined = StrictUndefined.new(nil, chainable: true)
+      undefined.hint = error.raw_message
+      AnyValue.new(undefined)
+    end
+
+    # A propagated undefined must still fail when it reaches output without
+    # being handled, so a lenient input marker is promoted to a strict one.
+    private def strict_propagated_undefined(found : AnyValue) : AnyValue
+      raw = found.raw
+      return found if !raw.is_a?(Undefined) || raw.is_a?(StrictUndefined)
+      undefined = StrictUndefined.new(raw.name, raw.chainable)
+      undefined.hint = raw.hint
+      AnyValue.new(undefined)
+    end
+
+    private def call_undefined_hook(kind : String, name : String, value : AnyValue,
+                                    args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue
+      hook = @engine.undefined_hook
+      hook ? hook.call(kind, name, value, args, kwargs) : value
+    end
+
+    private def direct_filter_propagation(name : String, value : AnyValue,
+                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
+      unless filter_accepts_undefined_value?(name)
+        if found = direct_propagated_undefined(value)
+          return found
+        end
+      end
+      unless filter_accepts_undefined_argument?(name)
+        args.each do |arg|
+          if found = direct_propagated_undefined(arg)
+            return found
+          end
+        end
+        kwargs.each_value do |arg|
+          if found = direct_propagated_undefined(arg)
+            return found
+          end
+        end
+      end
+      nil
+    end
+
+    private def nested_filter_propagation(name : String, value : AnyValue,
+                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
+      unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short_filter_name(name))
+        if found = nested_propagated_undefined(value)
+          return found
+        end
+      end
+      unless filter_accepts_undefined_argument?(name)
+        args.each do |arg|
+          if found = nested_propagated_undefined(arg)
+            return found
+          end
+        end
+        kwargs.each_value do |arg|
+          if found = nested_propagated_undefined(arg)
+            return found
+          end
+        end
+      end
+      nil
+    end
+
     private def eval_filter(expr : Nodes::FilterNode) : AnyValue
       value = eval(expr.target)
       f = @ctx.filter(expr.name) ||
           raise KrikriJinja.unknown_name_error("filter", expr.name, expr.line, expr.soft?)
       args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
       ArgValidation.validate_filter(expr.name, args, kwargs)
-      result = f.call(value, args, kwargs, @ctx)
+      if @engine.undefined_propagation
+        if found = direct_filter_propagation(expr.name, value, args, kwargs)
+          return found
+        end
+        begin
+          value = call_undefined_hook("filter", expr.name, value, args, kwargs)
+        rescue e : TemplateError
+          raise e unless e.kind == ErrorKind::Undefined
+          return propagated_undefined_from(e)
+        end
+        if found = nested_filter_propagation(expr.name, value, args, kwargs)
+          return strict_propagated_undefined(found)
+        end
+      end
+      result = begin
+        f.call(value, args, kwargs, @ctx)
+      rescue e : TemplateError
+        if @engine.undefined_propagation && e.kind == ErrorKind::Undefined &&
+           !filter_accepts_undefined_value?(expr.name) && !filter_accepts_undefined_argument?(expr.name)
+          return propagated_undefined_from(e)
+        end
+        raise e
+      end
       # ansible-core 2.19 consumes the iterator/generator result of every
       # filter call at the call boundary (_wrap_plugin_output in
       # ansible/_internal/_templating/_jinja_bits.py), so `x | select(...)`
@@ -1931,6 +2098,9 @@ module KrikriJinja
       end
       kwargs = eval_kwargs(expr.kwargs)
       ArgValidation.validate_test(expr.name, args, kwargs)
+      if @engine.undefined_propagation
+        value = call_undefined_hook("test", expr.name, value, args, kwargs)
+      end
       result = t.call(value, args, kwargs, @ctx)
       expr.negated ? !result : result
     end
