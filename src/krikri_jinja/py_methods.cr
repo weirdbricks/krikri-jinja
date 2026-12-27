@@ -124,7 +124,7 @@ module KrikriJinja
       when String then raw
       when Markup then raw.value
       when Undefined
-        raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
+        raise KrikriJinja.undefined_error(raw) if raw.strict?
       end
     end
 
@@ -672,7 +672,7 @@ module KrikriJinja
       key = kwargs["key"]?
       key = nil if key && key.raw.nil?
       if key && (undefined = key.raw.as?(Undefined))
-        raise TemplateError.new(KrikriJinja.undefined_message(undefined), 0, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(undefined)
       end
       pairs = a.map do |item|
         next {item, item} unless key

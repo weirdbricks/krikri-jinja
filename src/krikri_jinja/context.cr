@@ -178,7 +178,37 @@ module KrikriJinja
     # An undefined for an attribute or key *name* that *obj* lacks, with
     # Jinja's own message ("'dict object' has no attribute 'x'").
     def missing_attribute(obj : AnyValue, name : String) : AnyValue
-      undefined_named(name, "'#{KrikriJinja.type_label(obj)} object' has no attribute '#{name}'")
+      label = KrikriJinja.type_label(obj)
+      hint = if obj.raw.nil?
+               "'None' has no attribute '#{name}'"
+             else
+               "'#{label} object' has no attribute '#{name}'"
+             end
+      result = undefined_named(name, hint)
+      if undefined = result.raw.as?(Undefined)
+        undefined.object_type = label
+        undefined.attribute = name
+      end
+      result
+    end
+
+    # An undefined for an item *key* that *obj* has no element for, with
+    # Jinja's own message ("list object has no element 5"). strict_always
+    # keeps the historical strict failure for out-of-range sequence
+    # subscripts even under a lenient environment.
+    def missing_element(obj : AnyValue, key_text : String, strict_always : Bool = false) : AnyValue
+      label = KrikriJinja.type_label(obj)
+      prefix = obj.raw.nil? ? "None" : "#{label} object"
+      base = @undefined
+      value = if strict_always || base.strict?
+                StrictUndefined.new(nil, base.chainable)
+              else
+                Undefined.new(nil, base.chainable)
+              end
+      value.hint = "#{prefix} has no element #{key_text}"
+      value.object_type = label
+      value.key = key_text
+      AnyValue.new(value)
     end
 
     def []?(name : String) : AnyValue?

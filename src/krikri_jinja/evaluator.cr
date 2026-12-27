@@ -338,13 +338,25 @@ module KrikriJinja
       return
     end
     unpacked : Array(AnyValue) = case raw = value.raw
-    when Array      then raw
-    when TupleValue then raw.items
-    when String     then raw.chars.map { |c| AnyValue.new(c.to_s) }
-    else                 raise TemplateError.new("cannot unpack #{raw.class}", 0)
+    when Array          then raw
+    when TupleValue     then raw.items
+    when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
+    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
+    when GeneratorValue then raw.materialize
+    when Undefined
+      raise KrikriJinja.undefined_error(raw) if raw.strict?
+      [] of AnyValue
+    else
+      label = KrikriJinja.type_label(raw)
+      raise TemplateError.new("cannot unpack non-iterable #{label} object", 0,
+        kind: ErrorKind::Type, operand_types: [label])
     end
     kids = target.children.not_nil!
-    raise TemplateError.new("too many values to unpack", 0) if unpacked.size != kids.size
+    if unpacked.size > kids.size
+      raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
+    elsif unpacked.size < kids.size
+      raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{unpacked.size})", 0)
+    end
     kids.each_with_index { |t, i| assign_one(ctx, t, unpacked[i]) }
   end
 
@@ -537,7 +549,7 @@ module KrikriJinja
       # and a consuming `| default(...)` catches the value before it can
       # become the top-level result.
       if (raw = result.raw).is_a?(Undefined) && raw.strict?
-        raise TemplateError.new(KrikriJinja.undefined_message(raw), expression.line, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(raw.as(Undefined), expression.line)
       end
       result
     rescue error : TemplateError
@@ -717,8 +729,8 @@ module KrikriJinja
       KrikriJinja.values_equal(a, b)
     end
 
-    private def compare_values(a : AnyValue, b : AnyValue) : Int32
-      KrikriJinja.compare_values(a, b)
+    private def compare_values(a : AnyValue, b : AnyValue, op : String = "<") : Int32
+      KrikriJinja.compare_values(a, b, op)
     end
 
     private def contains?(a : AnyValue, b : AnyValue) : Bool
@@ -940,7 +952,7 @@ module KrikriJinja
       when Nodes::TransNode
         render_trans(node)
       else
-        raise TemplateError.new("cannot render #{node.class}", node.line)
+        raise TemplateError.new("cannot render template node", node.line)
       end
     end
 
@@ -1005,10 +1017,13 @@ module KrikriJinja
         end
       when TupleValue then raw.items
       when Undefined
-        raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), node.line, kind: ErrorKind::Undefined) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
+        raise KrikriJinja.undefined_error(raw.as(Undefined), node.line) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
         [] of AnyValue
       when GeneratorValue then raw.materialize
-      else                     raise TemplateError.new("#{raw.class} is not iterable", node.line)
+      else
+        label = KrikriJinja.type_label(iterable)
+        raise TemplateError.new("'#{label}' object is not iterable", node.line,
+          kind: ErrorKind::Type, operand_types: [label])
       end
 
       if node.test
@@ -1139,7 +1154,8 @@ module KrikriJinja
           elsif obj.raw.is_a?(Array) && key.raw.is_a?(Int64)
             obj.raw.as(Array)[key.raw.as(Int64)] = value
           else
-            raise TemplateError.new("cannot set item on #{obj.raw.class}", node.line)
+            label = KrikriJinja.type_label(obj)
+            raise TemplateError.new("cannot set item on '#{label}' object", node.line, kind: ErrorKind::Type)
           end
         else
           raise TemplateError.new("invalid set target", node.line)
@@ -1440,13 +1456,16 @@ module KrikriJinja
           # Real Jinja2 raises the undefined value's own message for unary
           # +/- too (same Undefined hooks as the binary operators).
           raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
-          AnyValue.new(negate(raw))
+          AnyValue.new(negate(raw, expr.line))
         when "+"
           raw = eval(expr.operand).raw
           raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
           case raw
           when Int64, Float64, Bool then AnyValue.new(raw)
-          else                           raise TemplateError.new("bad operand type for unary +: #{raw.class}", expr.line)
+          else
+            label = KrikriJinja.type_label(raw)
+            raise TemplateError.new("bad operand type for unary +: '#{label}'", expr.line,
+              kind: ErrorKind::Type, operand_types: [label])
           end
         else eval(expr.operand)
         end
@@ -1486,7 +1505,7 @@ module KrikriJinja
       when Nodes::CallExprNode
         eval_call(expr)
       else
-        raise TemplateError.new("cannot evaluate #{expr.class}", expr.line)
+        raise TemplateError.new("cannot evaluate expression node", expr.line)
       end
     end
 
@@ -1495,7 +1514,34 @@ module KrikriJinja
     # attribute/key-miss hint it chains), with the engine's Undefined
     # error kind so hosts can route it like a failed variable lookup.
     private def undefined_operand_error(value : AnyV, line : Int32) : TemplateError
-      TemplateError.new(KrikriJinja.undefined_message(value.as(Undefined)), line, kind: ErrorKind::Undefined)
+      KrikriJinja.undefined_error(value.as(Undefined), line)
+    end
+
+    # Python's TypeError for an unsupported binary operator.
+    private def operand_error(a : AnyV, b : AnyV, op : String, line : Int32) : TemplateError
+      lt = KrikriJinja.type_label(a)
+      rt = KrikriJinja.type_label(b)
+      TemplateError.new("unsupported operand type(s) for #{op}: '#{lt}' and '#{rt}'", line,
+        kind: ErrorKind::Type, operand_types: [lt, rt])
+    end
+
+    private def concat_error(a : AnyV, b : AnyV, kind : String, line : Int32) : TemplateError
+      lt = KrikriJinja.type_label(a)
+      rt = KrikriJinja.type_label(b)
+      TemplateError.new("can only concatenate #{kind} (not \"#{rt}\") to #{kind}", line,
+        kind: ErrorKind::Type, operand_types: [lt, rt])
+    end
+
+    private def sequence_type(v : AnyV) : String?
+      case v
+      when String, Markup then "str"
+      when Array          then "list"
+      when TupleValue     then "tuple"
+      end
+    end
+
+    private def integer_operand?(v : AnyV) : Bool
+      v.is_a?(Int64) || v.is_a?(Bool) || v.is_a?(BigIntValue)
     end
 
     private def eval_binop(expr : Nodes::BinOpNode) : AnyValue
@@ -1517,11 +1563,8 @@ module KrikriJinja
           result = left.as?(HostObject).try(&.binary_op(expr.op, right_value, false)) ||
                    right.as?(HostObject).try(&.binary_op(expr.op, left_value, true))
           return result if result
-          raise TemplateError.new("unsupported operand types for #{expr.op}", expr.line)
+          raise operand_error(left, right, expr.op, expr.line)
         end
-        # python bools are ints in arithmetic
-        left = as_int(left) if left.is_a?(Bool)
-        right = as_int(right) if right.is_a?(Bool)
         # String % value is %-formatting in python; big-int decimal strings
         # are numeric and use numeric modulo instead; Markup formats too
         fmt_left : String? = case left
@@ -1552,13 +1595,13 @@ module KrikriJinja
           raise undefined_operand_error(offending, expr.line)
         end
         result = case expr.op
-                 when "+"  then add(left, right)
-                 when "-"  then subtract(left, right)
-                 when "*"  then multiply(left, right)
-                 when "/"  then divide(left, right)
-                 when "//" then floor_divide(left, right)
-                 when "%"  then modulo(left, right)
-                 when "**" then power(left, right)
+                 when "+"  then add(left, right, expr.line)
+                 when "-"  then subtract(left, right, expr.line)
+                 when "*"  then multiply(left, right, expr.line)
+                 when "/"  then divide(left, right, expr.line)
+                 when "//" then floor_divide(left, right, expr.line)
+                 when "%"  then modulo(left, right, expr.line)
+                 when "**" then power(left, right, expr.line)
                  else           raise TemplateError.new("unknown operator #{expr.op}", expr.line)
                  end
         AnyValue.wrap(result)
@@ -1578,7 +1621,7 @@ module KrikriJinja
       v.as?(Int64).try(&.to_s) || v.as?(BigIntValue).try(&.value)
     end
 
-    private def add(a : AnyV, b : AnyV) : AnyV
+    private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
       case {a, b}
       when {Float64, Float64}         then a + b
       when {Int64, Float64}           then a.to_f64 + b
@@ -1612,12 +1655,19 @@ module KrikriJinja
         elsif (s2 = big_dec_str(b)) && (a.is_a?(Float64) || x)
           s2.to_f64 + (a.as?(Float64) || x.not_nil!.to_f64)
         else
-          raise TemplateError.new("unsupported operands for +: #{a.class} and #{b.class}", 0)
+          if a.is_a?(String) || a.is_a?(Markup)
+            raise concat_error(a, b, "str", line)
+          elsif a.is_a?(Array)
+            raise concat_error(a, b, "list", line)
+          elsif a.is_a?(TupleValue)
+            raise concat_error(a, b, "tuple", line)
+          end
+          raise operand_error(a, b, "+", line)
         end
       end
     end
 
-    private def subtract(a : AnyV, b : AnyV) : AnyV
+    private def subtract(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       x = as_int(a)
       y = as_int(b)
       if x && y
@@ -1637,11 +1687,31 @@ module KrikriJinja
       elsif (s2 = big_dec_str(b)) && (a.is_a?(Float64) || x)
         (a.as?(Float64) || x.not_nil!.to_f64) - s2.to_f64
       else
-        raise TemplateError.new("unsupported operands for -: #{a.class} and #{b.class}", 0)
+        raise operand_error(a, b, "-", line)
       end
     end
 
-    private def multiply(a : AnyV, b : AnyV) : AnyV # ameba:disable Metrics/CyclomaticComplexity
+    private def repeat_string(s : String, n : Int64) : String
+      raise TemplateError.new("memory error", 0) if n > 0 && s.bytesize > 0 && n > (2_000_000_000 // s.bytesize)
+      n <= 0 ? "" : s * n
+    end
+
+    private def repeat_array(items : Array(AnyValue), n : Int64) : Array(AnyValue)
+      return [] of AnyValue if items.empty?
+      raise TemplateError.new("memory error", 0) if n > 0 && n > (50_000_000 // Math.max(1, items.size))
+      out_arr = [] of AnyValue
+      (n > 0 ? n : 0).times { out_arr.concat(items) }
+      out_arr
+    end
+
+    private def repeat_tuple(items : TupleValue, n : Int64) : TupleValue
+      raise TemplateError.new("memory error", 0) if n > 0 && n > (50_000_000 // Math.max(1, items.items.size))
+      out_items = [] of AnyValue
+      (n > 0 ? n : 0).times { out_items.concat(items.items) }
+      TupleValue.new(out_items)
+    end
+
+    private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
       # big-int decimal strings are numbers, not strings: check before the
       # sequence-repeat cases so 9223372036854775808 * 2 multiplies
       if (sa = a.as?(BigIntValue))
@@ -1665,34 +1735,33 @@ module KrikriJinja
       end
       case {a, b}
       when {String, Int64}
-        raise TemplateError.new("memory error", 0) if b > 0 && a.bytesize > 0 && b > (2_000_000_000 // a.bytesize)
-        b <= 0 ? "" : a * b
+        repeat_string(a, b)
+      when {String, Bool}
+        repeat_string(a, b ? 1i64 : 0i64)
       when {Int64, String}
-        raise TemplateError.new("memory error", 0) if a > 0 && b.bytesize > 0 && a > (2_000_000_000 // b.bytesize)
-        a <= 0 ? "" : b * a
+        repeat_string(b, a)
+      when {Bool, String}
+        repeat_string(b, a ? 1i64 : 0i64)
       when {Markup, Int64} then b <= 0 ? "" : a.value * b
+      when {Markup, Bool}  then n = b ? 1i64 : 0i64; n <= 0 ? "" : a.value * n
       when {Int64, Markup} then a <= 0 ? "" : b.value * a
+      when {Bool, Markup}  then n = a ? 1i64 : 0i64; n <= 0 ? "" : b.value * n
       when {Array, Int64}
-        return [] of AnyValue if a.empty?
-        raise TemplateError.new("memory error", 0) if b > 0 && b > (50_000_000 // Math.max(1, a.size))
-        out_arr = [] of AnyValue
-        (b > 0 ? b : 0).times { out_arr.concat(a) }
-        out_arr
+        repeat_array(a, b)
+      when {Array, Bool}
+        repeat_array(a, b ? 1i64 : 0i64)
       when {Int64, Array}
-        raise TemplateError.new("memory error", 0) if a > 0 && a > (50_000_000 // Math.max(1, b.size))
-        out_arr = [] of AnyValue
-        (a > 0 ? a : 0).times { out_arr.concat(b) }
-        out_arr
+        repeat_array(b, a)
+      when {Bool, Array}
+        repeat_array(b, a ? 1i64 : 0i64)
       when {TupleValue, Int64}
-        raise TemplateError.new("memory error", 0) if b > 0 && b > (50_000_000 // Math.max(1, a.items.size))
-        out_items = [] of AnyValue
-        (b > 0 ? b : 0).times { out_items.concat(a.items) }
-        TupleValue.new(out_items)
+        repeat_tuple(a, b)
+      when {TupleValue, Bool}
+        repeat_tuple(a, b ? 1i64 : 0i64)
       when {Int64, TupleValue}
-        raise TemplateError.new("memory error", 0) if a > 0 && a > (50_000_000 // Math.max(1, b.items.size))
-        out_items = [] of AnyValue
-        (a > 0 ? a : 0).times { out_items.concat(b.items) }
-        TupleValue.new(out_items)
+        repeat_tuple(b, a)
+      when {Bool, TupleValue}
+        repeat_tuple(b, a ? 1i64 : 0i64)
       else
         x = as_int(a)
         y = as_int(b)
@@ -1711,7 +1780,18 @@ module KrikriJinja
           (x || (a.is_a?(Float64) ? a.as(Float64) : a.as(BigIntValue).to_f64)) *
             (y || (b.is_a?(Float64) ? b.as(Float64) : b.as(BigIntValue).to_f64))
         else
-          raise TemplateError.new("unsupported operands for *: #{a.class} and #{b.class}", 0)
+          if sequence_type(a) && !integer_operand?(b)
+            lt = KrikriJinja.type_label(a)
+            rt = KrikriJinja.type_label(b)
+            raise TemplateError.new("can't multiply sequence by non-int of type '#{rt}'", line,
+              kind: ErrorKind::Type, operand_types: [lt, rt])
+          elsif sequence_type(b) && !integer_operand?(a)
+            lt = KrikriJinja.type_label(a)
+            rt = KrikriJinja.type_label(b)
+            raise TemplateError.new("can't multiply sequence by non-int of type '#{lt}'", line,
+              kind: ErrorKind::Type, operand_types: [lt, rt])
+          end
+          raise operand_error(a, b, "*", line)
         end
       end
     end
@@ -1726,10 +1806,10 @@ module KrikriJinja
     # zero" for ints and uses "float floor division by zero" with a float;
     # `%` uses "integer modulo by zero" for ints and "float modulo by zero"
     # with a float. Big-int values count as ints.
-    private def divide(a : AnyV, b : AnyV) : AnyV
+    private def divide(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       x = numish(a)
       y = numish(b)
-      raise TemplateError.new("unsupported operand for /", 0) unless x && y
+      raise operand_error(a, b, "/", line) unless x && y
       if y == 0.0
         float_operand = a.is_a?(Float64) || b.is_a?(Float64)
         raise TemplateError.new(float_operand ? "float division by zero" : "division by zero", 0)
@@ -1737,7 +1817,7 @@ module KrikriJinja
       x / y
     end
 
-    private def floor_divide(a : AnyV, b : AnyV) : AnyV
+    private def floor_divide(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       if (x = as_int(a)) && (y = as_int(b))
         raise TemplateError.new("integer division or modulo by zero", 0) if y == 0
         x // y
@@ -1746,8 +1826,9 @@ module KrikriJinja
         q, _ = KrikriJinja.big_divmod(s1, s2)
         KrikriJinja.norm_decimal(q)
       else
-        x = numish(a) || raise TemplateError.new("unsupported operand", 0)
-        y = numish(b) || raise TemplateError.new("unsupported operand", 0)
+        x = numish(a)
+        y = numish(b)
+        raise operand_error(a, b, "//", line) unless x && y
         raise TemplateError.new("float floor division by zero", 0) if y == 0.0
         r = PyLibM.fmod(x, y)
         q = ((x - r) / y).floor
@@ -1757,7 +1838,7 @@ module KrikriJinja
       end
     end
 
-    private def modulo(a : AnyV, b : AnyV) : AnyV
+    private def modulo(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       if (x = as_int(a)) && (y = as_int(b))
         raise TemplateError.new("integer modulo by zero", 0) if y == 0
         r = x % y
@@ -1768,8 +1849,9 @@ module KrikriJinja
         _, r = KrikriJinja.big_divmod(s1, s2)
         KrikriJinja.norm_decimal(r)
       else
-        x = numish(a) || raise TemplateError.new("unsupported operand", 0)
-        y = numish(b) || raise TemplateError.new("unsupported operand", 0)
+        x = numish(a)
+        y = numish(b)
+        raise operand_error(a, b, "%", line) unless x && y
         raise TemplateError.new("float modulo by zero", 0) if y == 0.0
         r = PyLibM.fmod(x, y)
         r = r + y if r != 0 && (r < 0) != (y < 0)
@@ -1778,7 +1860,7 @@ module KrikriJinja
       end
     end
 
-    private def power(a : AnyV, b : AnyV) : AnyV
+    private def power(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       if (x = as_int(a)) && (y = as_int(b))
         if y >= 0
           raise TemplateError.new("integer power result too large", 0) if y > 1 && x.to_s.size * y > 40_000
@@ -1801,21 +1883,25 @@ module KrikriJinja
         return x if x == 0 || x == 1
         return (big_exp.digits[-1] - '0') % 2 == 0 ? 1i64 : -1i64 if x == -1
       end
-      af = numish(a) || raise TemplateError.new("unsupported operand", 0)
-      bf = numish(b) || raise TemplateError.new("unsupported operand", 0)
+      af = numish(a)
+      bf = numish(b)
+      raise operand_error(a, b, "** or pow()", line) unless af && bf
       raise TemplateError.new("0.0 cannot be raised to a negative power", 0) if af == 0.0 && bf < 0
       r = af ** bf
       raise TemplateError.new("numerical result out of range", 0) if r.infinite? && !af.infinite? && !bf.infinite?
       r
     end
 
-    private def negate(v : AnyV) : AnyV
+    private def negate(v : AnyV, line : Int32 = 0) : AnyV
       case v
       when Int64       then -v
       when Float64     then -v
       when Bool        then v ? -1i64 : 0i64
       when BigIntValue then v.negated
-      else                  raise TemplateError.new("cannot negate #{v.class}", 0)
+      else
+        label = KrikriJinja.type_label(v)
+        raise TemplateError.new("bad operand type for unary -: '#{label}'", line,
+          kind: ErrorKind::Type, operand_types: [label])
       end
     end
 
@@ -1826,10 +1912,10 @@ module KrikriJinja
         ok = case op
              when "==" then values_equal(left, right)
              when "!=" then !values_equal(left, right)
-             when "<"  then compare_values(left, right) < 0
-             when ">"  then compare_values(left, right) > 0
-             when "<=" then compare_values(left, right) <= 0
-             when ">=" then compare_values(left, right) >= 0
+             when "<"  then compare_values(left, right, "<") < 0
+             when ">"  then compare_values(left, right, ">") > 0
+             when "<=" then compare_values(left, right, "<=") <= 0
+             when ">=" then compare_values(left, right, ">=") >= 0
                # Python's `x in list` never raises for an undefined LEFT
                # operand: membership simply reports False, which is what real
                # Ansible's own `{{ undefined_var in some_list }}` does. A
@@ -1845,20 +1931,20 @@ module KrikriJinja
                  # the non-string containers, where the membership check
                  # itself consumes the value (live-verified matrix:
                  # `d.missing in [1]` fails with the attribute error).
-                 if right.raw.is_a?(String)
-                   raise TemplateError.new("'in <string>' requires string as left operand, not UndefinedMarker", expr.line)
+                 if right.raw.is_a?(String) || right.raw.is_a?(Markup)
+                   raise KrikriJinja.string_in_error(left, expr.line)
                  end
-                 raise TemplateError.new(KrikriJinja.undefined_message(left.raw.as(Undefined)), expr.line, kind: ErrorKind::Undefined) if left.raw.as(Undefined).strict?
+                 raise KrikriJinja.undefined_error(left.raw.as(Undefined), expr.line) if left.raw.as(Undefined).strict?
                  false
                else
                  contains?(right, left)
                end
              when "not in"
                if left.raw.is_a?(Undefined)
-                 if right.raw.is_a?(String)
-                   raise TemplateError.new("'in <string>' requires string as left operand, not UndefinedMarker", expr.line)
+                 if right.raw.is_a?(String) || right.raw.is_a?(Markup)
+                   raise KrikriJinja.string_in_error(left, expr.line)
                  end
-                 raise TemplateError.new(KrikriJinja.undefined_message(left.raw.as(Undefined)), expr.line, kind: ErrorKind::Undefined) if left.raw.as(Undefined).strict?
+                 raise KrikriJinja.undefined_error(left.raw.as(Undefined), expr.line) if left.raw.as(Undefined).strict?
                  true
                else
                  !contains?(right, left)
@@ -1915,7 +2001,7 @@ module KrikriJinja
       # test raises.
       if (raw = value.raw).is_a?(Undefined) && raw.as(Undefined).strict? &&
          expr.name != "defined" && expr.name != "undefined"
-        raise TemplateError.new(KrikriJinja.undefined_message(raw.as(Undefined)), expr.line, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(raw.as(Undefined), expr.line)
       end
       args = expr.args.flat_map do |a|
         v = eval(a)
@@ -1936,13 +2022,15 @@ module KrikriJinja
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
         undefined = obj.raw.as(Undefined)
-        return @ctx.undefined_named(undefined.name || expr.attr || "value", undefined.hint) if undefined.chainable
-        raise TemplateError.new(KrikriJinja.undefined_message(undefined), expr.line, kind: ErrorKind::Undefined)
+        if undefined.chainable
+          return KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || expr.attr || "value", undefined.hint), undefined)
+        end
+        raise KrikriJinja.undefined_error(undefined, expr.line)
       end
       get_attr(obj, expr.attr) || (expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any)
     end
 
-    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue
+    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue # ameba:disable Metrics/CyclomaticComplexity
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
         undefined = obj.raw.as(Undefined)
@@ -1956,11 +2044,14 @@ module KrikriJinja
           if undefined.strict?
             chained = StrictUndefined.new(undefined.name || "value", chainable: true)
             chained.hint = undefined.hint
+            chained.object_type = undefined.object_type
+            chained.attribute = undefined.attribute
+            chained.key = undefined.key
             return AnyValue.new(chained)
           end
-          return @ctx.undefined_named(undefined.name || "value", undefined.hint)
+          return KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || "value", undefined.hint), undefined)
         end
-        raise TemplateError.new(KrikriJinja.undefined_message(undefined), expr.line, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(undefined, expr.line)
       end
       key = eval(expr.key)
       # A lazy generator (`list | unique`) indexes like the list it
@@ -1983,20 +2074,7 @@ module KrikriJinja
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
                  if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
-                   # Real Jinja2 3.1.6 (verified): a failed list subscript
-                   # produces an Undefined whose message is "list object
-                   # has no element 9" - a STRICT undefined, so rendering
-                   # it raises (ansible-core's StrictUndefined fails the
-                   # task) while a consuming `| default(...)` still catches
-                   # it (real: `{{ [1,2,3][99] | default('x') }}` renders
-                   # 'x'). The old plain `nil` here flowed into the lenient
-                   # undefined convention instead, rendering the "undefined"
-                   # sentinel where real Ansible hard-fails (differential-
-                   # fuzz triage: the strict side is the real-Ansible-
-                   # matching one).
-                   oob = StrictUndefined.new(nil, chainable: true)
-                   oob.hint = "list object has no element #{idx}"
-                   AnyValue.new(oob)
+                   return @ctx.missing_element(obj, idx.to_s, strict_always: true)
                  else
                    pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                    (0 <= pos < raw.size) ? raw[pos.to_i32] : nil
@@ -2005,43 +2083,42 @@ module KrikriJinja
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  idx = k
-                 return @ctx.undefined_any if idx < -raw.size.to_i64
+                 if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
+                   return @ctx.missing_element(obj, idx.to_s)
+                 end
                  pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                  (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
                when TupleValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  unless k.is_a?(Int64)
-                   return key.raw.as?(String).try { |field| raw.field(field) } || non_index_subscript(obj, key)
+                   if key.raw.is_a?(String)
+                     if found = raw.field(key.raw.as(String))
+                       return found
+                     end
+                   end
+                   return non_index_subscript(obj, key)
                  end
                  idx = k
                  if idx < -raw.items.size.to_i64 || idx >= raw.items.size.to_i64
-                   # Same strict out-of-range treatment as the Array branch
-                   # above (real message: "tuple object has no element N").
-                   oob = StrictUndefined.new(nil, chainable: true)
-                   oob.hint = "tuple object has no element #{idx}"
-                   AnyValue.new(oob)
+                   return @ctx.missing_element(obj, idx.to_s, strict_always: true)
                  else
                    pos = (idx < 0 ? raw.items.size.to_i64 + idx : idx)
                    (0 <= pos < raw.items.size) ? raw.items[pos] : nil
                  end
                when Nil
-                 # A JSON-null (Python None) base subscripted by an
-                 # INTEGER index is a real task failure in real Jinja2
-                 # ("None has no element 1", verified against 3.1.6 with
-                 # StrictUndefined) - a strict undefined, catchable by
-                 # `| default(...)` like the list/tuple out-of-range case
-                 # above. A STRING key stays the lenient undefined (the
-                 # codebase's long-standing lenient dict-key-miss
-                 # convention).
                  if (nil_k = key.raw.as?(Int64) || as_int(key.raw))
-                   nil_oob = StrictUndefined.new(nil, chainable: true)
-                   nil_oob.hint = "None has no element #{nil_k}"
-                   AnyValue.new(nil_oob)
+                   return @ctx.missing_element(obj, nil_k.to_s, strict_always: true)
+                 elsif key.raw.is_a?(String) || key.raw.is_a?(Markup)
+                   return @ctx.missing_attribute(obj, key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String))
                  else
-                   @ctx.undefined_any
+                   return @ctx.missing_element(obj, stringify(key))
                  end
                else
-                 get_attr(obj, key.raw.as?(String) || stringify(key)) || @ctx.undefined_any
+                 if key.raw.is_a?(String) || key.raw.is_a?(Markup)
+                   name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+                   return get_attr(obj, name) || @ctx.missing_attribute(obj, name)
+                 end
+                 return @ctx.missing_element(obj, stringify(key))
                end
       result || @ctx.undefined_any
     end
@@ -2053,33 +2130,28 @@ module KrikriJinja
     end
 
     private def non_index_subscript(obj : AnyValue, key : AnyValue) : AnyValue
-      method_subscript(obj, key) || @ctx.undefined_any
+      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
+        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+        return method_subscript(obj, key) || @ctx.missing_attribute(obj, name)
+      end
+      @ctx.missing_element(obj, stringify(key))
     end
 
-    # The miss for a dict subscript that found no entry. A string key
-    # keeps Jinja's lenient missing attribute wording; an integer/numeric
-    # key that collides with a string key "1" held by the dict (a literal
-    # numeric-looking key is stored under the s: marker, a JSON-round-trip
-    # one under its plain form) is a strict attribute-style failure like
-    # real Jinja2/ansible ("object of type 'dict' has no attribute 1").
+    # The miss for a dict subscript that found no entry: a string key keeps
+    # Jinja's missing-attribute wording, any other key is an element miss.
     private def dict_subscript_miss(obj : AnyValue, raw : Hash(String, AnyValue), key : AnyValue) : AnyValue
-      unless key.raw.is_a?(String) || key.raw.is_a?(Markup)
-        string_key = KrikriJinja.dict_key_string_alt(key)
-        plain_key = KrikriJinja.dict_key_plain(key)
-        marker_key = plain_key ? "#{KrikriJinja::KEY_MARKER}s:#{plain_key}" : nil
-        if (string_key && raw.has_key?(string_key)) ||
-           (plain_key && raw.has_key?(plain_key)) ||
-           (marker_key && raw.has_key?(marker_key))
-          missing = StrictUndefined.new(nil, chainable: true)
-          missing.hint = "'#{KrikriJinja.type_label(obj)} object' has no attribute #{KrikriJinja.stringify(key)}"
-          return AnyValue.new(missing)
-        end
+      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
+        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+        return @ctx.missing_attribute(obj, name)
       end
-      @ctx.missing_attribute(obj, key.raw.as?(String) || stringify(key))
+      @ctx.missing_element(obj, stringify(key))
     end
 
     private def eval_slice(expr : Nodes::SliceNode) : AnyValue
       obj = eval(expr.obj)
+      if obj.raw.is_a?(Undefined)
+        raise KrikriJinja.undefined_error(obj.raw.as(Undefined), expr.line)
+      end
       raw_step = expr.step ? eval(expr.step.not_nil!).raw : nil
       if expr.step && !raw_step.is_a?(Int64)
         # python raises on non-integer slice steps; jinja surfaces empty
@@ -2103,7 +2175,12 @@ module KrikriJinja
         idxs = slice_indices(raw.items.size, start, stop, step)
         AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
       else
-        raise TemplateError.new("cannot slice #{raw.class}", expr.line)
+        label = KrikriJinja.type_label(obj)
+        if @ctx.undefined.strict?
+          raise TemplateError.new("'#{label}' object is not subscriptable", expr.line,
+            kind: ErrorKind::Type, operand_types: [label])
+        end
+        @ctx.undefined_any
       end
     end
 
@@ -2178,9 +2255,11 @@ module KrikriJinja
         AnyValue.new(raw)
       when Undefined
         # Calling a missing name or attribute reports what was missing.
-        raise TemplateError.new(KrikriJinja.undefined_message(raw), expr.line, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(raw, expr.line)
       else
-        raise TemplateError.new("#{stringify(func)} is not callable", expr.line)
+        label = KrikriJinja.type_label(func)
+        raise TemplateError.new("'#{label}' object is not callable", expr.line,
+          kind: ErrorKind::Type, operand_types: [label])
       end
     end
 

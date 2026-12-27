@@ -76,6 +76,11 @@ module KrikriJinja
     # undefined for a more specific reason than a missing name (a missing
     # attribute or key).
     property hint : String?
+    # Structured details for a miss, surfaced on TemplateError when the
+    # undefined value is consumed.
+    property object_type : String?
+    property attribute : String?
+    property key : String?
 
     def initialize(@name : String? = nil, @chainable : Bool = false)
     end
@@ -118,6 +123,23 @@ module KrikriJinja
   # missing; fall back to a generic word when the name is unknown.
   def self.undefined_message(value : Undefined) : String
     value.hint || "'#{value.name || "missing"}' is undefined"
+  end
+
+  # One structured undefined error, carrying the missing name and any
+  # attribute/item-miss context the undefined value accumulated.
+  def self.undefined_error(value : Undefined, line : Int32 = 0, operation : String? = nil) : TemplateError
+    TemplateError.new(undefined_message(value), line, kind: ErrorKind::Undefined,
+      operation: operation, undefined_name: value.name,
+      object_type: value.object_type, attribute: value.attribute, key: value.key)
+  end
+
+  def self.copy_undefined_meta(target : AnyValue, source : Undefined) : AnyValue
+    if undefined = target.raw.as?(Undefined)
+      undefined.object_type = source.object_type
+      undefined.attribute = source.attribute
+      undefined.key = source.key
+    end
+    target
   end
 
   # Lazily-evaluated filter results (map/select/selectattr and friends);
@@ -226,6 +248,13 @@ module KrikriJinja
 
     def truthy? : Bool
       true
+    end
+
+    # Python's type name for this host value in error messages. A host type
+    # may override it; generic host objects report ``object`` so no Crystal
+    # class name leaks into a template error.
+    def python_type_name : String
+      "object"
     end
 
     # How the value crosses into JSON (tojson, host conversions).

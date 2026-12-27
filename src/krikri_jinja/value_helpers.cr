@@ -3,7 +3,7 @@ module KrikriJinja
   def self.truthy?(value : AnyValue) : Bool
     case v = value.raw
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(v), 0, kind: ErrorKind::Undefined) if v.strict?
+      raise KrikriJinja.undefined_error(v) if v.strict?
       false
     when Nil         then false
     when Bool        then v
@@ -22,17 +22,57 @@ module KrikriJinja
 
   # Python's type name for a value, as error messages report it.
   def self.type_label(value : AnyValue) : String
-    case value.raw
-    when Nil                then "NoneType"
-    when Bool               then "bool"
-    when Int64, BigIntValue then "int"
-    when Float64            then "float"
-    when String, Markup     then "str"
-    when Array              then "list"
-    when Hash               then "dict"
-    when TupleValue         then "tuple"
-    else                         value.raw.class.name.split("::").last
+    type_label(value.raw)
+  end
+
+  def self.type_label(value) : String
+    case value
+    when Nil                      then "NoneType"
+    when Bool                     then "bool"
+    when Int64, BigIntValue       then "int"
+    when Float64                  then "float"
+    when String, Markup           then "str"
+    when Array                    then "list"
+    when Hash                     then "dict"
+    when TupleValue               then "tuple"
+    when StrictUndefined          then "StrictUndefined"
+    when Undefined                then "Undefined"
+    when GeneratorValue           then "generator"
+    when HostObject               then value.python_type_name
+    when SimpleCallable           then %w[range dict].includes?(value.name) ? "type" : "function"
+    when MacroCallable            then "macro"
+    when LoopObject, LoopCallable then "loop"
+    when Callable                 then "function"
+    else                               "object"
     end
+  end
+
+  def self.crystal_type_label(value) : String
+    case value
+    when Nil                                           then "NoneType"
+    when Bool                                          then "bool"
+    when Int32, Int64, Int128, UInt32, UInt64, UInt128 then "int"
+    when Float32, Float64                              then "float"
+    when String                                        then "str"
+    when Array                                         then "list"
+    when Hash                                          then "dict"
+    else                                                    "object"
+    end
+  end
+
+  # Python's ordering TypeError for two incomparable values.
+  def self.comparison_error(a : AnyValue, b : AnyValue, op : String = "<") : TemplateError
+    lt = type_label(a)
+    rt = type_label(b)
+    TemplateError.new("'#{op}' not supported between instances of '#{lt}' and '#{rt}'", 0,
+      kind: ErrorKind::Type, operand_types: [lt, rt])
+  end
+
+  # Python's TypeError for a non-string left operand of `in <string>`.
+  def self.string_in_error(item : AnyValue, line : Int32 = 0) : TemplateError
+    label = type_label(item)
+    TemplateError.new("'in <string>' requires string as left operand, not #{label}", line,
+      kind: ErrorKind::Type, operand_types: [label])
   end
 
   def self.undefined?(value : AnyValue) : Bool
@@ -42,7 +82,7 @@ module KrikriJinja
   def self.stringify(value : AnyValue, escape : Bool = false) : String
     s = case v = value.raw
         when Undefined
-          raise TemplateError.new(KrikriJinja.undefined_message(v), 0, kind: ErrorKind::Undefined) if v.strict?
+          raise KrikriJinja.undefined_error(v) if v.strict?
           ""
         when Nil   then "None"
         when Bool  then v ? "True" : "False"
@@ -118,7 +158,7 @@ module KrikriJinja
     case v = value.raw
     when String then py_repr_string(v)
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(v), 0, kind: ErrorKind::Undefined) if v.strict?
+      raise KrikriJinja.undefined_error(v) if v.strict?
       "Undefined"
     when Markup     then "Markup(#{py_repr_string(v.value)})"
     when HostObject then v.repr
@@ -380,7 +420,7 @@ module KrikriJinja
     if x.is_a?(Undefined) || y.is_a?(Undefined)
       if (x.is_a?(Undefined) && x.strict?) || (y.is_a?(Undefined) && y.strict?)
         offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
-        raise TemplateError.new(KrikriJinja.undefined_message(offending), 0, kind: ErrorKind::Undefined)
+        raise KrikriJinja.undefined_error(offending)
       end
       return x.is_a?(Undefined) && y.is_a?(Undefined)
     end
@@ -448,17 +488,17 @@ module KrikriJinja
   end
 
   # Ordering: returns -1, 0, 1. Raises on incomparable types (Python-like).
-  def self.compare_values(a : AnyValue, b : AnyValue) : Int32 # ameba:disable Metrics/CyclomaticComplexity
+  def self.compare_values(a : AnyValue, b : AnyValue, op : String = "<") : Int32 # ameba:disable Metrics/CyclomaticComplexity
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)
       order = x.is_a?(HostObject) ? x.compare(b) : y.as(HostObject).compare(a).try(&.-)
       return order if order
-      raise TemplateError.new("'<' not supported between these operand types", 0)
+      raise KrikriJinja.comparison_error(a, b, op)
     end
-    if (x.is_a?(Undefined) && x.strict?) || (y.is_a?(Undefined) && y.strict?)
+    if x.is_a?(Undefined) || y.is_a?(Undefined)
       offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
-      raise TemplateError.new(KrikriJinja.undefined_message(offending), 0, kind: ErrorKind::Undefined)
+      raise KrikriJinja.undefined_error(offending)
     end
     if x.is_a?(BigIntValue) && y.is_a?(BigIntValue)
       big_string_cmp(x.value, y.value)
@@ -499,7 +539,7 @@ module KrikriJinja
     elsif x.is_a?(Array) && y.is_a?(Array)
       i = 0
       while i < x.size && i < y.size
-        c = compare_values(x[i], y[i])
+        c = compare_values(x[i], y[i], op)
         return c if c != 0
         i += 1
       end
@@ -507,13 +547,13 @@ module KrikriJinja
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       i = 0
       while i < x.items.size && i < y.items.size
-        c = compare_values(x.items[i], y.items[i])
+        c = compare_values(x.items[i], y.items[i], op)
         return c if c != 0
         i += 1
       end
       x.items.size <=> y.items.size
     else
-      raise TemplateError.new("cannot compare #{x.class} and #{y.class}", 0)
+      raise KrikriJinja.comparison_error(a, b, op)
     end
   end
 
@@ -594,10 +634,22 @@ module KrikriJinja
     case c = container.raw
     when Markup
       i = item.raw
-      i.is_a?(String) ? c.value.includes?(i) : false
+      if i.is_a?(String)
+        c.value.includes?(i)
+      elsif i.is_a?(Markup)
+        c.value.includes?(i.value)
+      else
+        raise KrikriJinja.string_in_error(item)
+      end
     when String
       i = item.raw
-      i.is_a?(String) && c.includes?(i)
+      if i.is_a?(String)
+        c.includes?(i)
+      elsif i.is_a?(Markup)
+        c.includes?(i.value)
+      else
+        raise KrikriJinja.string_in_error(item)
+      end
     when Array
       c.any? { |x| values_equal(x, item) }
     when TupleValue
@@ -612,10 +664,10 @@ module KrikriJinja
       end
       false
     when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(c), 0, kind: ErrorKind::Undefined) if c.strict?
+      raise KrikriJinja.undefined_error(c) if c.strict?
       false
     else
-      raise TemplateError.new("argument of type #{c.class} is not iterable", 0)
+      raise TemplateError.new("argument of type '#{KrikriJinja.type_label(container)}' is not iterable", 0, kind: ErrorKind::Type)
     end
   end
 end
