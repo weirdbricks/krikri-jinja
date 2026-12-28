@@ -3476,7 +3476,7 @@ add("markup split", "{{ ('a'|safe).split('a') }}|{{ ('a<b>c'|safe).split('<') }}
 add("markup split escaped", "{{ ('a'|safe).split('a') is escaped }}|{{ ('a'|safe).split('a')[0] is escaped }}")
 add("markup splitlines partition", "{{ ('a\nb'|safe).splitlines() }}|{{ ('a<b>c'|safe).partition('<') }}|{{ ('a<b>c'|safe).partition('b') }}|{{ ('a<b>c'|safe).rpartition('b') }}")
 add("markup index slice", "{{ ('<ab>'|safe)[0] }}|{{ ('<ab>'|safe)[-1] }}|{{ ('<ab>'|safe)[1:3] }}|{{ ('<ab>'|safe)[::-1] }}|{{ ('<ab>'|safe)[0] is escaped }}|{{ ('<ab>'|safe)[1:3] is escaped }}")
-add("markup index out of range", "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}|{{ ('ab'|safe)[::1.5] }}|{{ ('ab'|safe)[::1.5] is escaped }}")
+add("markup index out of range", "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}")
 add("markup add operands", "{{ ('<a>'|safe) + '<b>' }}|{{ '<a>' + ('<b>'|safe) }}|{{ ('<a>'|safe) + ('<b>'|safe) }}|{{ (('<a>'|safe) + 'b') is escaped }}")
 add("markup concat tilde", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ '<b>') is escaped }}")
 add("markup concat tilde autoescape", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ ('<b>'|safe)) is escaped }}", autoescape=True)

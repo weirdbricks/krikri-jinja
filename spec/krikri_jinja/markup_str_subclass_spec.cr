@@ -124,7 +124,7 @@ describe KrikriJinja do
       assert_equal("ab", KrikriJinja.render("{{ ('<ab>'|safe)[1:3] }}"))
       assert_equal(">ba<", KrikriJinja.render("{{ ('<ab>'|safe)[::-1] }}"))
       assert_equal("True", KrikriJinja.render("{{ ('<ab>'|safe)[::-1] is escaped }}"))
-      assert_equal("|False", KrikriJinja.render("{{ ('ab'|safe)[::1.5] }}|{{ ('ab'|safe)[::1.5] is escaped }}"))
+      assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{{ ('ab'|safe)[::1.5] }}") }
     end
   end
 

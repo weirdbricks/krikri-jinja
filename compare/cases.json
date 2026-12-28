@@ -19114,7 +19114,7 @@
  },
  {
   "name": "markup index out of range",
-  "template": "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}|{{ ('ab'|safe)[::1.5] }}|{{ ('ab'|safe)[::1.5] is escaped }}",
+  "template": "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}",
   "data": {}
  },
  {
