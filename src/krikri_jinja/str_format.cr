@@ -13,7 +13,8 @@ module KrikriJinja
     @auto = 0
     @manual = false
 
-    def initialize(@fmt : String, @args : Array(AnyValue), @kwargs : Hash(String, AnyValue), @mapping_only : Bool = false)
+    def initialize(@fmt : String, @args : Array(AnyValue), @kwargs : Hash(String, AnyValue),
+                   @mapping_only : Bool = false, @markup : Bool = false)
     end
 
     def run(depth : Int32 = 2) : String
@@ -69,12 +70,30 @@ module KrikriJinja
       spec = m[3]? || ""
       spec = render(spec, depth - 1) if spec.includes?('{')
       case conversion = m[2]?
-      when nil then format_value(value, spec)
-      when "s" then format_value(AnyValue.new(KrikriJinja.stringify(value)), spec)
-      when "r" then format_value(AnyValue.new(KrikriJinja.stringify_repr(value)), spec)
-      when "a" then format_value(AnyValue.new(ascii_only(KrikriJinja.stringify_repr(value))), spec)
+      when nil then format_field(value, spec)
+      when "s" then markup_escape(format_value(AnyValue.new(KrikriJinja.stringify(value)), spec))
+      when "r" then markup_escape(format_value(AnyValue.new(KrikriJinja.stringify_repr(value)), spec))
+      when "a" then markup_escape(format_value(AnyValue.new(ascii_only(KrikriJinja.stringify_repr(value))), spec))
       else          fail("Unknown conversion specifier #{conversion}")
       end
+    end
+
+    # A `Markup.format` replacement field: str values are formatted as given
+    # and HTML-escaped afterwards, while a Markup value passes through raw
+    # (and only accepts an empty format spec, as markupsafe does).
+    private def format_field(value : AnyValue, spec : String) : String
+      unless @markup
+        return format_value(value, spec)
+      end
+      if (raw = value.raw).is_a?(Markup)
+        fail("Unsupported format specification for Markup.") unless spec.empty?
+        return raw.value
+      end
+      markup_escape(format_value(value, spec))
+    end
+
+    private def markup_escape(text : String) : String
+      @markup ? KrikriJinja.escape_html(text) : text
     end
 
     private def ascii_only(s : String) : String
@@ -323,7 +342,8 @@ module KrikriJinja
     end
   end
 
-  def self.str_format(fmt : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue) = {} of String => AnyValue) : String
-    StrFormat.new(fmt, args, kwargs).run
+  def self.str_format(fmt : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue) = {} of String => AnyValue,
+                      markup : Bool = false) : String
+    StrFormat.new(fmt, args, kwargs, markup: markup).run
   end
 end

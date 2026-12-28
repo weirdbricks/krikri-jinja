@@ -1637,7 +1637,7 @@ module KrikriJinja
         if expr.op == "%" && (f = fmt_left)
           tuple_arg = right.is_a?(TupleValue)
           fmt_args = tuple_arg ? right.as(TupleValue).items : [AnyValue.new(right)]
-          formatted = KrikriJinja.py_format(f, fmt_args, tuple_arg)
+          formatted = KrikriJinja.py_format(f, fmt_args, tuple_arg, left.is_a?(Markup))
           return AnyValue.new(left.is_a?(Markup) ? Markup.new(formatted) : formatted)
         end
         # Real Jinja2 fails every binary arithmetic operation that touches
@@ -1688,9 +1688,9 @@ module KrikriJinja
       when {Float64, Float64}         then a + b
       when {Int64, Float64}           then a.to_f64 + b
       when {Float64, Int64}           then a + b.to_f64
-      when {Markup, String}           then a.value + b
-      when {String, Markup}           then a + b.value
-      when {Markup, Markup}           then a.value + b.value
+      when {Markup, String}           then Markup.new(a.value + KrikriJinja.escape_html(b))
+      when {String, Markup}           then Markup.new(KrikriJinja.escape_html(a) + b.value)
+      when {Markup, Markup}           then Markup.new(a.value + b.value)
       when {String, String}           then a + b
       when {BigIntValue, Int64}       then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.value, b.to_s))
       when {Int64, BigIntValue}       then KrikriJinja.norm_decimal(KrikriJinja.big_add(a.to_s, b.value))
@@ -1804,10 +1804,10 @@ module KrikriJinja
         repeat_string(b, a)
       when {Bool, String}
         repeat_string(b, a ? 1i64 : 0i64)
-      when {Markup, Int64} then b <= 0 ? "" : a.value * b
-      when {Markup, Bool}  then n = b ? 1i64 : 0i64; n <= 0 ? "" : a.value * n
-      when {Int64, Markup} then a <= 0 ? "" : b.value * a
-      when {Bool, Markup}  then n = a ? 1i64 : 0i64; n <= 0 ? "" : b.value * n
+      when {Markup, Int64} then Markup.new(repeat_string(a.value, b))
+      when {Markup, Bool}  then Markup.new(repeat_string(a.value, b ? 1i64 : 0i64))
+      when {Int64, Markup} then Markup.new(repeat_string(b.value, a))
+      when {Bool, Markup}  then Markup.new(repeat_string(b.value, a ? 1i64 : 0i64))
       when {Array, Int64}
         repeat_array(a, b)
       when {Array, Bool}
@@ -2271,6 +2271,15 @@ module KrikriJinja
                  end
                  pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                  (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
+               when Markup
+                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 idx = k
+                 if idx < -raw.value.size.to_i64 || idx >= raw.value.size.to_i64
+                   return @ctx.missing_element(obj, idx.to_s)
+                 end
+                 pos = (idx < 0 ? raw.value.size.to_i64 + idx : idx)
+                 (0 <= pos < raw.value.size) ? AnyValue.new(Markup.new(raw.value[pos.to_i32].to_s)) : nil
                when RangeValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
@@ -2366,10 +2375,15 @@ module KrikriJinja
 
       if !raw_step.nil? && !raw_step.is_a?(Int64) && !raw_step.is_a?(Bool)
         # python raises on non-integer slice steps; jinja surfaces empty
-        return obj.raw.is_a?(String) ? AnyValue.new("") : AnyValue.new([] of AnyValue)
+        return (obj.raw.is_a?(String) || obj.raw.is_a?(Markup)) ? AnyValue.new("") : AnyValue.new([] of AnyValue)
       end
       step = raw_step.is_a?(Int64) ? raw_step : (raw_step.is_a?(Bool) ? (raw_step ? 1i64 : 0i64) : 1i64)
-      size_hint = (obj.raw.is_a?(String) ? obj.raw.as(String).size : obj.raw.as?(Array).try(&.size)) || 0
+      size_hint = case raw = obj.raw
+                  when String then raw.size
+                  when Markup then raw.value.size
+                  when Array  then raw.size
+                  else             0
+                  end
       default_start = step < 0 ? (size_hint - 1).to_i64 : 0i64
       raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
       start = raw_start.is_a?(Int64) ? raw_start : (raw_start.is_a?(Bool) ? (raw_start ? 1i64 : 0i64) : default_start)
@@ -2379,6 +2393,9 @@ module KrikriJinja
       when String
         idxs = slice_indices(raw.size, start, stop, step)
         AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
+      when Markup
+        idxs = slice_indices(raw.value.size, start, stop, step)
+        AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
       when Array
         idxs = slice_indices(raw.size, start, stop, step)
         AnyValue.new(idxs.map { |i| raw[i] })

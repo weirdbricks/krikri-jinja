@@ -797,12 +797,13 @@ module KrikriJinja
     if !args.empty? && !kwargs.empty?
       raise TemplateError.new("can't handle positional and keyword arguments at the same time", 0)
     end
+    markup = v.raw.is_a?(Markup)
     formatted = if kwargs.empty?
-                  KrikriJinja.py_format(stringify(v), args)
+                  KrikriJinja.py_format(stringify(v), args, true, markup)
                 else
-                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false)
+                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false, markup)
                 end
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
+    markup ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
   end
   register_filter("xmlattr") do |v, args, kwargs, c|
     raw = v.raw
@@ -959,12 +960,13 @@ module KrikriJinja
     if !args.empty? && !kwargs.empty?
       raise TemplateError.new("can't handle positional and keyword arguments at the same time", 0)
     end
+    markup = v.raw.is_a?(Markup)
     formatted = if kwargs.empty?
-                  KrikriJinja.py_format(stringify(v), args)
+                  KrikriJinja.py_format(stringify(v), args, true, markup)
                 else
-                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false)
+                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false, markup)
                 end
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
+    markup ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
   end
   register_filter("center") do |v, args, kwargs, _c|
     raise TemplateError.new("center() takes at most 1 positional argument(s)", 0) if args.size > 1
@@ -1763,6 +1765,7 @@ module KrikriJinja
         end
       else PyMethods.lookup(obj, name)
       end
+    when Markup                            then PyMethods.lookup(obj, name)
     when Int64, BigIntValue, Bool, Float64 then PyMethods.lookup(obj, name)
     else                                        nil
     end
@@ -1800,6 +1803,11 @@ module KrikriJinja
       return get_attr(obj, name) unless index
       return unless 0 <= index < raw.size
       raw.is_a?(String) ? AnyValue.new(raw[index].to_s) : raw[index]
+    when Markup
+      index = name.to_i64?
+      return get_attr(obj, name) unless index
+      return unless 0 <= index < raw.value.size
+      AnyValue.new(Markup.new(raw.value[index].to_s))
     else
       get_attr(obj, name)
     end

@@ -30,6 +30,8 @@ module KrikriJinja
     # The attribute or bound method *name* of a built-in value, or nil.
     def self.lookup(obj : AnyValue, name : String) : AnyValue?
       case raw = obj.raw
+      when Markup
+        bind(obj, "str", name) { |args, kwargs| str_call(raw.value, name, args, kwargs, true) } if STR_METHODS.includes?(name)
       when String
         bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_METHODS.includes?(name)
       when Array
@@ -179,50 +181,55 @@ module KrikriJinja
       end
     end
 
-    private def self.strings(parts : Array(String)) : AnyValue
-      val(parts.map { |p| val(p) })
+    private def self.strings(parts : Array(String), markup : Bool = false) : AnyValue
+      val(parts.map { |p| markup ? val(Markup.new(p)) : val(p) })
+    end
+
+    private def self.str_result(s : String, markup : Bool) : AnyValue
+      markup ? val(Markup.new(s)) : val(s)
     end
 
     # --- str ------------------------------------------------------------------
 
-    private def self.str_call(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_call(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       qual = "str.#{name}"
       case name
       when "upper", "lower", "casefold", "swapcase", "capitalize", "title"
         no_args(qual, args, kwargs)
-        val(recase(s, name))
+        str_result(recase(s, name), markup)
       when "isalnum", "isalpha", "isascii", "isdecimal", "isdigit", "isidentifier",
            "islower", "isnumeric", "isprintable", "isspace", "istitle", "isupper"
         no_args(qual, args, kwargs)
         val(predicate(s, name))
-      when "strip", "lstrip", "rstrip" then str_strip(s, name, args, kwargs)
-      when "split", "rsplit"           then str_split(s, name, args, kwargs)
-      when "splitlines"                then str_splitlines(s, args, kwargs)
+      when "strip", "lstrip", "rstrip" then str_strip(s, name, args, kwargs, markup)
+      when "split", "rsplit"           then str_split(s, name, args, kwargs, markup)
+      when "splitlines"                then str_splitlines(s, args, kwargs, markup)
       when "find", "rfind", "index", "rindex", "count"
         str_search(s, name, args, kwargs)
       when "startswith", "endswith"  then str_affix_test(s, name, args, kwargs)
-      when "partition", "rpartition" then str_partition(s, name, one_arg(qual, args, kwargs))
+      when "partition", "rpartition" then str_partition(s, name, one_arg(qual, args, kwargs), markup)
       when "removeprefix", "removesuffix"
         arg = one_arg(qual, args, kwargs)
         affix = str_of(arg) || fail("#{name}() argument must be str, not #{arg_type_name(arg)}")
+        affix = KrikriJinja.escape_html(affix) if markup && arg.raw.is_a?(String)
         if name == "removeprefix"
-          val(s.starts_with?(affix) ? s[affix.size..] : s)
+          str_result(s.starts_with?(affix) ? s[affix.size..] : s, markup)
         else
-          val(s.ends_with?(affix) ? s[0, s.size - affix.size] : s)
+          str_result(s.ends_with?(affix) ? s[0, s.size - affix.size] : s, markup)
         end
-      when "replace" then str_replace(s, args, kwargs)
-      when "join"    then str_join(s, one_arg(qual, args, kwargs))
-      when "format"  then val(KrikriJinja.str_format(s, args, kwargs))
+      when "replace" then str_replace(s, args, kwargs, markup)
+      when "join"    then str_join(s, one_arg(qual, args, kwargs), markup)
+      when "format"  then str_result(KrikriJinja.str_format(s, args, kwargs, markup), markup)
       when "format_map"
         mapping = one_arg(qual, args, kwargs)
-        val(StrFormat.new(s, Args.new, mapping.raw.as?(Hash) || Kwargs.new, mapping_only: true).run)
-      when "center", "ljust", "rjust" then str_pad(s, name, args, kwargs)
-      when "zfill"                    then str_zfill(s, one_arg(qual, args, kwargs))
+        str_result(StrFormat.new(s, Args.new, mapping.raw.as?(Hash) || Kwargs.new, mapping_only: true, markup: markup).run, markup)
+      when "center", "ljust", "rjust" then str_pad(s, name, args, kwargs, markup)
+      when "zfill"                    then str_zfill(s, one_arg(qual, args, kwargs), markup)
       when "expandtabs"
         size = bind_params("expandtabs", args, kwargs, ["tabsize"])[0]
-        str_expandtabs(s, size ? int_arg(size) : 8_i64)
+        str_expandtabs(s, size ? int_arg(size) : 8_i64, markup)
       when "maketrans" then str_maketrans(args, kwargs)
-      when "translate" then str_translate(s, one_arg(qual, args, kwargs))
+      when "translate" then str_translate(s, one_arg(qual, args, kwargs), markup)
       else                  fail("unknown method #{name}")
       end
     end
@@ -311,11 +318,12 @@ module KrikriJinja
       seen
     end
 
-    private def self.str_strip(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_strip(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       arity("str.#{name}", args, kwargs, 0, 1)
       chars = nil
       if (arg = args[0]?) && !arg.raw.nil?
         chars = str_of(arg) || fail("#{name} arg must be None or str")
+        chars = KrikriJinja.escape_html(chars) if markup && arg.raw.is_a?(String)
       end
       strip = ->(c : Char) { chars ? chars.includes?(c) : space?(c) }
       first = 0
@@ -330,10 +338,10 @@ module KrikriJinja
           last -= 1
         end
       end
-      val(s[first...last])
+      str_result(s[first...last], markup)
     end
 
-    private def self.str_split(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_split(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       sep_arg, max_arg = bind_params(name, args, kwargs, ["sep", "maxsplit"])
       max = max_arg ? int_arg(max_arg) : -1_i64
       sep = nil
@@ -346,7 +354,7 @@ module KrikriJinja
       text = reverse ? s.reverse : s
       parts = sep ? split_on(text, reverse ? sep.reverse : sep, max) : split_on_space(text, max)
       parts = parts.map(&.reverse).reverse! if reverse
-      strings(parts)
+      strings(parts, markup)
     end
 
     private def self.split_on(s : String, sep : String, max : Int64) : Array(String)
@@ -382,7 +390,7 @@ module KrikriJinja
       parts
     end
 
-    private def self.str_splitlines(s : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_splitlines(s : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       keep_arg = bind_params("splitlines", args, kwargs, ["keepends"])[0]
       keep = keep_arg ? KrikriJinja.truthy?(keep_arg) : false
       chars = s.chars
@@ -401,7 +409,7 @@ module KrikriJinja
         end
       end
       lines << chars[start..].join if start < chars.size
-      strings(lines)
+      strings(lines, markup)
     end
 
     private def self.str_search(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
@@ -443,8 +451,9 @@ module KrikriJinja
       val(affixes.any? { |a| name == "startswith" ? region.starts_with?(a) : region.ends_with?(a) })
     end
 
-    private def self.str_partition(s : String, name : String, arg : AnyValue) : AnyValue
+    private def self.str_partition(s : String, name : String, arg : AnyValue, markup : Bool = false) : AnyValue
       sep = str_of(arg) || fail("must be str, not #{type_name(arg)}")
+      sep = KrikriJinja.escape_html(sep) if markup && arg.raw.is_a?(String)
       fail("empty separator") if sep.empty?
       from_left = name == "partition"
       idx = from_left ? s.index(sep) : s.rindex(sep)
@@ -453,20 +462,24 @@ module KrikriJinja
               else
                 from_left ? [s, "", ""] : ["", "", s]
               end
-      val(TupleValue.new(parts.map { |p| val(p) }))
+      val(TupleValue.new(parts.map { |p| markup ? val(Markup.new(p)) : val(p) }))
     end
 
-    private def self.str_replace(s : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_replace(s : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       fail("replace() takes at least 2 positional arguments (#{args.size} given)") if args.size < 2
       total = args.size + kwargs.size
       fail("replace() takes at most 3 arguments (#{total} given)") if total > 3
       kwargs.each_key { |k| fail("replace() got an unexpected keyword argument '#{k}'") unless k == "count" }
       old = str_of(args[0]) || fail("replace() argument 1 must be str, not #{arg_type_name(args[0])}")
       new = str_of(args[1]) || fail("replace() argument 2 must be str, not #{arg_type_name(args[1])}")
+      if markup
+        old = KrikriJinja.escape_html(old) if args[0].raw.is_a?(String)
+        new = KrikriJinja.escape_html(new) if args[1].raw.is_a?(String)
+      end
       count_arg = args[2]? || kwargs["count"]?
       count = count_arg ? int_arg(count_arg) : -1_i64
-      return val(count == 0 ? s : s.gsub(old, new)) if count <= 0
-      return val(KrikriJinja.replace_limited(s, old, new, count)) unless old.empty?
+      return str_result(count == 0 ? s : s.gsub(old, new), markup) if count <= 0
+      return str_result(KrikriJinja.replace_limited(s, old, new, count), markup) unless old.empty?
       result = String.build do |io|
         done = 0_i64
         s.each_char do |c|
@@ -478,20 +491,30 @@ module KrikriJinja
         end
         io << new if done < count
       end
-      val(result)
+      str_result(result, markup)
     end
 
-    private def self.str_join(s : String, arg : AnyValue) : AnyValue
+    private def self.str_join(s : String, arg : AnyValue, markup : Bool = false) : AnyValue
       case arg.raw
       when Array, String, Markup, TupleValue, Hash, GeneratorValue, Undefined
         items = KrikriJinja.to_iterable(arg)
       else
         fail("can only join an iterable")
       end
-      parts = items.map_with_index do |item, i|
-        str_of(item) || fail("sequence item #{i}: expected str instance, #{type_name(item)} found")
-      end
-      val(parts.join(s))
+      parts = if markup
+                items.map do |item|
+                  if (raw = item.raw).is_a?(Markup)
+                    raw.value
+                  else
+                    KrikriJinja.escape_html(KrikriJinja.stringify(item))
+                  end
+                end
+              else
+                items.map_with_index do |item, i|
+                  str_of(item) || fail("sequence item #{i}: expected str instance, #{type_name(item)} found")
+                end
+              end
+      str_result(parts.join(s), markup)
     end
 
     private def self.width!(width : Int64) : Int32
@@ -499,33 +522,34 @@ module KrikriJinja
       width < 0 ? 0 : width.to_i
     end
 
-    private def self.str_pad(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.str_pad(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       arity("str.#{name}", args, kwargs, 1, 2)
       width = width!(int_arg(args[0]))
       fill = ' '
       if arg = args[1]?
         text = str_of(arg) || fail("The fill character must be a unicode character, not #{type_name(arg)}")
+        text = KrikriJinja.escape_html(text) if markup && arg.raw.is_a?(String)
         fail("The fill character must be exactly one character long") unless text.size == 1
         fill = text[0]
       end
       pad = width - s.size
-      return val(s) if pad <= 0
+      return str_result(s, markup) if pad <= 0
       left = case name
              when "ljust" then 0
              when "rjust" then pad
              else              pad // 2 + (pad & width & 1)
              end
-      val(fill.to_s * left + s + fill.to_s * (pad - left))
+      str_result(fill.to_s * left + s + fill.to_s * (pad - left), markup)
     end
 
-    private def self.str_zfill(s : String, arg : AnyValue) : AnyValue
+    private def self.str_zfill(s : String, arg : AnyValue, markup : Bool = false) : AnyValue
       pad = width!(int_arg(arg)) - s.size
-      return val(s) if pad <= 0
+      return str_result(s, markup) if pad <= 0
       sign = s.starts_with?('-') || s.starts_with?('+') ? 1 : 0
-      val(s[0, sign] + "0" * pad + s[sign..])
+      str_result(s[0, sign] + "0" * pad + s[sign..], markup)
     end
 
-    private def self.str_expandtabs(s : String, tabsize : Int64) : AnyValue
+    private def self.str_expandtabs(s : String, tabsize : Int64, markup : Bool = false) : AnyValue
       fail("memory error") if tabsize > 0 && tabsize > MAX_WIDTH // Math.max(1, s.count('\t'))
       col = 0_i64
       result = String.build do |io|
@@ -545,7 +569,7 @@ module KrikriJinja
           end
         end
       end
-      val(result)
+      str_result(result, markup)
     end
 
     private def self.str_maketrans(args : Args, kwargs : Kwargs) : AnyValue
@@ -579,7 +603,7 @@ module KrikriJinja
       val(table)
     end
 
-    private def self.str_translate(s : String, table : AnyValue) : AnyValue
+    private def self.str_translate(s : String, table : AnyValue, markup : Bool = false) : AnyValue
       lookup = case raw = table.raw
                when Hash   then ->(o : Int32) { KrikriJinja.dict_lookup(raw, val(o.to_i64)) }
                when Array  then ->(o : Int32) { raw[o]? }
@@ -602,7 +626,7 @@ module KrikriJinja
           end
         end
       end
-      val(result)
+      str_result(result, markup)
     end
 
     # --- list and tuple -------------------------------------------------------

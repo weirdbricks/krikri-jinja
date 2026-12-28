@@ -113,7 +113,7 @@ module KrikriJinja
   # Python %-style formatting (the `format` filter). `tuple_arg` marks a
   # parenthesized right operand; CPython only errors on leftover args for
   # tuples and scalars, never for lists/dicts/undefined.
-  def self.py_format(fmt : String, args : Array(AnyValue), tuple_arg : Bool = true) : String
+  def self.py_format(fmt : String, args : Array(AnyValue), tuple_arg : Bool = true, markup : Bool = false) : String
     if fmt.includes?("%(")
       # A format naming its keys needs a MAPPING operand. CPython only
       # accepts a bare mapping here - `'%(a)s' % ({'a': 1},)` is "format
@@ -122,7 +122,7 @@ module KrikriJinja
       # non-mapping one.
       mapping = (!tuple_arg && args.size == 1) ? args[0].raw.as?(Hash) : nil
       raise TemplateError.new("format requires a mapping", 0, kind: ErrorKind::Type) unless mapping
-      return py_format_named(fmt, mapping)
+      return py_format_named(fmt, mapping, markup)
     end
     idx = 0
     conversions = 0
@@ -170,7 +170,7 @@ module KrikriJinja
         end
         arg = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
         idx += 1
-        write_format_conversion(io, conv, flags, width, prec, arg)
+        write_format_conversion(io, conv, flags, width, prec, arg, markup)
       end
       io << fmt[pos..]
     end
@@ -184,7 +184,7 @@ module KrikriJinja
   # `'%(name)s' % {'name': ...}`): each conversion names its key, `%%` is a
   # literal percent, and anything else CPython cannot take from a mapping
   # alone is an error with CPython's own wording.
-  private def self.py_format_named(fmt : String, mapping : Hash(String, AnyValue)) : String
+  private def self.py_format_named(fmt : String, mapping : Hash(String, AnyValue), markup : Bool = false) : String
     spec = /%\(([^)]+)\)([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdixXoeEfFgGr%])/
     out = String.build do |io|
       pos = 0
@@ -204,7 +204,7 @@ module KrikriJinja
         prec = prec_spec.try(&.to_i?).try(&.to_i64)
         name = match[1]
         arg = mapping[name]? || raise TemplateError.new("'#{name}'", 0)
-        write_format_conversion(io, conv, flags, width, prec, arg)
+        write_format_conversion(io, conv, flags, width, prec, arg, markup)
       end
       append_format_text(io, fmt[pos..])
     end
@@ -243,15 +243,28 @@ module KrikriJinja
 
   # One %-conversion's rendered output, shared by py_format's positional
   # loop and py_format_named's mapping loop.
-  private def self.write_format_conversion(io : String::Builder, conv : Char, flags : String, width : Int64?, prec : Int64?, arg : AnyValue) : Nil
+  private def self.write_format_conversion(io : String::Builder, conv : Char, flags : String, width : Int64?, prec : Int64?, arg : AnyValue, markup : Bool = false) : Nil
     cfmt = "%#{flags}#{width ? width.to_s : ""}#{prec ? ".#{prec}" : ""}#{conv}"
     case conv
     when 's'
-      body = stringify(arg)
-      io << (width && body.size < width ? (flags.includes?('-') ? body.ljust(width) : body.rjust(width)) : body)
+      # Markup %-formatting escapes a plain argument before applying the
+      # width/precision; a Markup argument already carries its own markup.
+      body = if markup && !arg.raw.is_a?(Markup)
+               escape_html(stringify(arg))
+             else
+               stringify(arg)
+             end
+      write_str_conversion(io, body, flags, width, prec)
     when 'r'
-      body = arg.raw.is_a?(String) ? py_repr_string(arg.raw.as(String)) : stringify(arg)
-      io << (width && body.size < width ? (flags.includes?('-') ? body.ljust(width) : body.rjust(width)) : body)
+      body = if arg.raw.is_a?(String)
+               py_repr_string(arg.raw.as(String))
+             elsif arg.raw.is_a?(Markup)
+               stringify_repr(arg)
+             else
+               stringify(arg)
+             end
+      body = escape_html(body) if markup
+      write_str_conversion(io, body, flags, width, prec)
     when 'd', 'i', 'u'
       n = arg.raw.as?(Int64) || arg.raw.as?(Float64).try(&.to_i64) ||
           (arg.raw.is_a?(Bool) ? (arg.raw ? 1i64 : 0i64) : nil) ||
@@ -268,6 +281,13 @@ module KrikriJinja
     else
       io << stringify(arg)
     end
+  end
+
+  private def self.write_str_conversion(io : String::Builder, body : String, flags : String, width : Int64?, prec : Int64?) : Nil
+    if prec && prec >= 0 && prec < body.size
+      body = body[0, prec.to_i]
+    end
+    io << (width && body.size < width ? (flags.includes?('-') ? body.ljust(width) : body.rjust(width)) : body)
   end
 
   # Deep-converts plain Crystal values (nested hashes/arrays of mixed types)

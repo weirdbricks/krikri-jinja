@@ -3401,6 +3401,27 @@ for _t in [
     add("range gap " + _t, _t)
 
 
+# --- Markup behaves as a str subclass (#17)
+add("markup split", "{{ ('a'|safe).split('a') }}|{{ ('a<b>c'|safe).split('<') }}")
+add("markup split escaped", "{{ ('a'|safe).split('a') is escaped }}|{{ ('a'|safe).split('a')[0] is escaped }}")
+add("markup splitlines partition", "{{ ('a\nb'|safe).splitlines() }}|{{ ('a<b>c'|safe).partition('<') }}|{{ ('a<b>c'|safe).partition('b') }}|{{ ('a<b>c'|safe).rpartition('b') }}")
+add("markup index slice", "{{ ('<ab>'|safe)[0] }}|{{ ('<ab>'|safe)[-1] }}|{{ ('<ab>'|safe)[1:3] }}|{{ ('<ab>'|safe)[::-1] }}|{{ ('<ab>'|safe)[0] is escaped }}|{{ ('<ab>'|safe)[1:3] is escaped }}")
+add("markup index out of range", "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}|{{ ('ab'|safe)[::1.5] }}|{{ ('ab'|safe)[::1.5] is escaped }}")
+add("markup add operands", "{{ ('<a>'|safe) + '<b>' }}|{{ '<a>' + ('<b>'|safe) }}|{{ ('<a>'|safe) + ('<b>'|safe) }}|{{ (('<a>'|safe) + 'b') is escaped }}")
+add("markup concat tilde", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ '<b>') is escaped }}")
+add("markup concat tilde autoescape", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ ('<b>'|safe)) is escaped }}", autoescape=True)
+add("markup multiply", "{{ ('<a>'|safe) * 2 }}|{{ 2 * ('<a>'|safe) }}|{{ (('<a>'|safe) * 0) is escaped }}|{{ (('<a>'|safe) * 2) is escaped }}|{{ (true * ('<a>'|safe)) is escaped }}")
+add("markup methods", "{{ ('a<b>'|safe).upper() }}|{{ ('a<b>'|safe).replace('a','<b>') }}|{{ ('x<a>x'|safe).strip('x') }}|{{ ('<a>'|safe).replace('<','X') }}|{{ ('<a>'|safe).zfill(5) }}")
+add("markup method escaped flags", "{{ ('<a>'|safe).upper() is escaped }}|{{ ('<a>'|safe).upper() is escaped and ('<a>'|safe) is string }}|{{ ('a'|safe).upper() is escaped }}")
+add("markup join escaped", "{{ ('<x>'|safe).join(['<a>', '<b>'|safe]) }}|{{ ('<x>'|safe).join([1, none, true]) }}|{{ ('<x>'|safe).join(['<a>']) is escaped }}")
+add("markup percent method", "{{ ('<x>%s'|safe) % '<y>' }}|{{ ('<x>%s'|safe) % ('<y>'|safe) }}|{{ ('<x>%10s'|safe) % '<y>' }}|{{ ('<x>%.2s'|safe) % '<y>' }}|{{ ('<x>%r'|safe) % '<y>' }}")
+add("markup percent escaped flag", "{{ ((('<x>%s'|safe) % '<y>') is escaped) }}|{{ ((('<x>%s'|safe) % ('<y>'|safe)) is escaped) }}")
+add("markup format method", "{{ ('<x>{}'|safe).format('<y>') }}|{{ ('<x>{}'|safe).format(('<y>')|safe) }}|{{ ('<x>{!r}'|safe).format('<y>') }}|{{ ('<x>{:>6}'|safe).format('<y>') }}|{{ ('<x>{:.2}'|safe).format('<y>') }}")
+add("markup format filter", "{{ ('<b>%s'|safe) | format('<x>') }}|{{ ('<b>%s'|safe) | format(('<x>')|safe) }}")
+add("markup center fill escaped error", "{{ ('<x>'|safe).center(9, '<') }}")
+add("markup center fill markup", "{{ ('<x>'|safe).center(9, ('<')|safe) }}")
+add("markup autoescape container", "{{ ('a'|safe).split('a') }}|{{ ('<a>'|safe) + '<b>' }}|{{ ('<a>'|safe).upper() }}", autoescape=True)
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")
