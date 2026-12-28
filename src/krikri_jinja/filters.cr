@@ -605,21 +605,18 @@ module KrikriJinja
       end.join("&"))
     when Array
       AnyValue.new(raw.map do |item|
-        pair = urlencode_pair_elements(item)
-        raise TemplateError.new("too many values to unpack", 0, kind: ErrorKind::Runtime) unless pair.size == 2
+        pair = urlencode_pair!(item)
         "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
       end.join("&"))
     when RangeValue, GeneratorValue
       items = raw.is_a?(RangeValue) ? raw.to_a : raw.as(GeneratorValue).materialize
       AnyValue.new(items.map do |item|
-        pair = urlencode_pair_elements(item)
-        raise TemplateError.new("too many values to unpack", 0, kind: ErrorKind::Runtime) unless pair.size == 2
+        pair = urlencode_pair!(item)
         "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
       end.join("&"))
     when TupleValue
       AnyValue.new(raw.items.map do |item|
-        pair = urlencode_pair_elements(item)
-        raise TemplateError.new("too many values to unpack", 0, kind: ErrorKind::Runtime) unless pair.size == 2
+        pair = urlencode_pair!(item)
         "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
       end.join("&"))
     else AnyValue.new(KrikriJinja.percent_encode(stringify(v)))
@@ -1302,6 +1299,16 @@ module KrikriJinja
   private def self.soft_iterable(v : AnyValue) : Array(AnyValue)
     return [] of AnyValue unless truthy?(v)
     to_iterable(v)
+  end
+
+  private def self.urlencode_pair!(item : AnyValue) : Array(AnyValue)
+    pair = urlencode_pair_elements(item)
+    if pair.size < 2
+      raise TemplateError.new("not enough values to unpack (expected 2, got #{pair.size})", 0, kind: ErrorKind::Runtime)
+    elsif pair.size > 2
+      raise TemplateError.new("too many values to unpack (expected 2)", 0, kind: ErrorKind::Runtime)
+    end
+    pair
   end
 
   private def self.urlencode_pair_elements(item : AnyValue) : Array(AnyValue)
