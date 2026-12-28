@@ -19056,5 +19056,853 @@
   "name": "dict key bool string literal",
   "template": "{{ {true: 'a'}[true] }}|{{ {true: 'a'}[1] }}|{{ {true: 'a'}['true'] is defined }}",
   "data": {}
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive=1) | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive=1) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive=0) | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive=0) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive='') | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive='') | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive='x') | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive='x') | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive=[]) | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive=[]) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(case_sensitive=[1]) | list }}",
+  "template": "{{ ['A','a'] | unique(case_sensitive=[1]) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(1) | list }}",
+  "template": "{{ ['A','a'] | unique(1) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | unique(0) | list }}",
+  "template": "{{ ['A','a'] | unique(0) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['a','B'] | min(case_sensitive=1) }}|{{ ['a','B'] | min(case_sensitive=0) }}",
+  "template": "{{ ['a','B'] | min(case_sensitive=1) }}|{{ ['a','B'] | min(case_sensitive=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['a','B'] | min(case_sensitive='x') }}|{{ ['a','B'] | min(case_sensitive='') }}",
+  "template": "{{ ['a','B'] | min(case_sensitive='x') }}|{{ ['a','B'] | min(case_sensitive='') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['a','B'] | max(case_sensitive=1) }}|{{ ['a','B'] | max(case_sensitive=0) }}",
+  "template": "{{ ['a','B'] | max(case_sensitive=1) }}|{{ ['a','B'] | max(case_sensitive=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['a','B'] | max(case_sensitive=[]) }}|{{ ['a','B'] | max(case_sensitive=[1]) }}",
+  "template": "{{ ['a','B'] | max(case_sensitive=[]) }}|{{ ['a','B'] | max(case_sensitive=[1]) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['a','B'] | min(1) }}|{{ ['a','B'] | max('') }}",
+  "template": "{{ ['a','B'] | min(1) }}|{{ ['a','B'] | max('') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ [1,2,3] | sort(reverse=1) | list }}|{{ [1,2,3] | sort(reverse=0) | list }}",
+  "template": "{{ [1,2,3] | sort(reverse=1) | list }}|{{ [1,2,3] | sort(reverse=0) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ [1,2,3] | sort(reverse='') | list }}|{{ [1,2,3] | sort(reverse='x') | list }}",
+  "template": "{{ [1,2,3] | sort(reverse='') | list }}|{{ [1,2,3] | sort(reverse='x') | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ [1,2,3] | sort(1) | list }}|{{ [1,2,3] | sort(0) | list }}",
+  "template": "{{ [1,2,3] | sort(1) | list }}|{{ [1,2,3] | sort(0) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ ['A','a'] | sort(case_sensitive=1) | list }}|{{ ['A','a'] | sort(case_sensitive=[]) | list }}",
+  "template": "{{ ['A','a'] | sort(case_sensitive=1) | list }}|{{ ['A','a'] | sort(case_sensitive=[]) | list }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':1,'b':2} | dictsort(reverse=1) }}|{{ {'a':1,'b':2} | dictsort(reverse=0) }}",
+  "template": "{{ {'a':1,'b':2} | dictsort(reverse=1) }}|{{ {'a':1,'b':2} | dictsort(reverse=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':1,'b':2} | dictsort(reverse='') }}|{{ {'a':1,'b':2} | dictsort(reverse='x') }}",
+  "template": "{{ {'a':1,'b':2} | dictsort(reverse='') }}|{{ {'a':1,'b':2} | dictsort(reverse='x') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':2,'B':1} | dictsort(case_sensitive=1) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive=0) }}",
+  "template": "{{ {'a':2,'B':1} | dictsort(case_sensitive=1) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':2,'B':1} | dictsort(case_sensitive=[]) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive='x') }}",
+  "template": "{{ {'a':2,'B':1} | dictsort(case_sensitive=[]) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive='x') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive=1) %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive=1) %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive=0) %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive=0) %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive='') %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive='') %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive='x') %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive='x') %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive=[]) %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive=[]) %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {% for g in items | groupby('k', case_sensitive=[1]) %}{{ g.grouper }},{% endfor %}",
+  "template": "{% for g in items | groupby('k', case_sensitive=[1]) %}{{ g.grouper }},{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\nb' | indent(2, first=1) | tojson }}|{{ 'a\\nb' | indent(2, first=0) | tojson }}",
+  "template": "{{ 'a\\nb' | indent(2, first=1) | tojson }}|{{ 'a\\nb' | indent(2, first=0) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\nb' | indent(2, first='') | tojson }}|{{ 'a\\nb' | indent(2, first='x') | tojson }}",
+  "template": "{{ 'a\\nb' | indent(2, first='') | tojson }}|{{ 'a\\nb' | indent(2, first='x') | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\nb' | indent(2, first=[]) | tojson }}|{{ 'a\\nb' | indent(2, first=[1]) | tojson }}",
+  "template": "{{ 'a\\nb' | indent(2, first=[]) | tojson }}|{{ 'a\\nb' | indent(2, first=[1]) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\n\\nb' | indent(2, blank=1) | tojson }}|{{ 'a\\n\\nb' | indent(2, blank=0) | tojson }}",
+  "template": "{{ 'a\\n\\nb' | indent(2, blank=1) | tojson }}|{{ 'a\\n\\nb' | indent(2, blank=0) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\n\\nb' | indent(2, blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, blank='x') | tojson }}",
+  "template": "{{ 'a\\n\\nb' | indent(2, blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, blank='x') | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a\\n\\nb' | indent(2, first='', blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, first=1, blank=1) | tojson }}",
+  "template": "{{ 'a\\n\\nb' | indent(2, first='', blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, first=1, blank=1) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 1024 | filesizeformat(binary=1) }}|{{ 1024 | filesizeformat(binary=0) }}",
+  "template": "{{ 1024 | filesizeformat(binary=1) }}|{{ 1024 | filesizeformat(binary=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 1024 | filesizeformat(binary='') }}|{{ 1024 | filesizeformat(binary='x') }}",
+  "template": "{{ 1024 | filesizeformat(binary='') }}|{{ 1024 | filesizeformat(binary='x') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 1024 | filesizeformat(binary=[]) }}|{{ 1024 | filesizeformat(binary=[1]) }}",
+  "template": "{{ 1024 | filesizeformat(binary=[]) }}|{{ 1024 | filesizeformat(binary=[1]) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 1024 | filesizeformat(1) }}|{{ 1024 | filesizeformat(0) }}",
+  "template": "{{ 1024 | filesizeformat(1) }}|{{ 1024 | filesizeformat(0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 1024 | filesizeformat(binary=none) }}|{{ 1024 | filesizeformat(binary=missing) }}",
+  "template": "{{ 1024 | filesizeformat(binary=none) }}|{{ 1024 | filesizeformat(binary=missing) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ '' | default('d', boolean=1) }}|{{ 'x' | default('d', boolean=1) }}",
+  "template": "{{ '' | default('d', boolean=1) }}|{{ 'x' | default('d', boolean=1) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 0 | default('d', boolean=1) }}|{{ 0 | default('d', boolean=0) }}",
+  "template": "{{ 0 | default('d', boolean=1) }}|{{ 0 | default('d', boolean=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ [] | default('d', boolean='x') }}|{{ [] | default('d', boolean='') }}",
+  "template": "{{ [] | default('d', boolean='x') }}|{{ [] | default('d', boolean='') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ [] | default('d', boolean=[1]) }}|{{ [] | default('d', boolean=[]) }}",
+  "template": "{{ [] | default('d', boolean=[1]) }}|{{ [] | default('d', boolean=[]) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ none | default('d', boolean='x') }}|{{ none | default('d', boolean='') }}",
+  "template": "{{ none | default('d', boolean='x') }}|{{ none | default('d', boolean='') }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'foo bar baz qux' | truncate(8, killwords=1, leeway=0) }}",
+  "template": "{{ 'foo bar baz qux' | truncate(8, killwords=1, leeway=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'foo bar baz qux' | truncate(8, killwords=0, leeway=0) }}",
+  "template": "{{ 'foo bar baz qux' | truncate(8, killwords=0, leeway=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'foo bar baz qux' | truncate(8, killwords='x', leeway=0) }}",
+  "template": "{{ 'foo bar baz qux' | truncate(8, killwords='x', leeway=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'foo bar baz qux' | truncate(8, killwords='', leeway=0) }}",
+  "template": "{{ 'foo bar baz qux' | truncate(8, killwords='', leeway=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'foo bar baz qux' | truncate(8, 1, leeway=0) }}|{{ 'foo bar baz qux' | truncate(8, 0, leeway=0) }}",
+  "template": "{{ 'foo bar baz qux' | truncate(8, 1, leeway=0) }}|{{ 'foo bar baz qux' | truncate(8, 0, leeway=0) }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':1} | xmlattr(autospace=0) | tojson }}|{{ {'a':1} | xmlattr(autospace=1) | tojson }}",
+  "template": "{{ {'a':1} | xmlattr(autospace=0) | tojson }}|{{ {'a':1} | xmlattr(autospace=1) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ {'a':1} | xmlattr(autospace=[]) | tojson }}|{{ {'a':1} | xmlattr(autospace='x') | tojson }}",
+  "template": "{{ {'a':1} | xmlattr(autospace=[]) | tojson }}|{{ {'a':1} | xmlattr(autospace='x') | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a b' | wordwrap(1, break_long_words=0) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words=1) | tojson }}",
+  "template": "{{ 'a b' | wordwrap(1, break_long_words=0) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words=1) | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy {{ 'a b' | wordwrap(1, break_long_words=[]) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words='x') | tojson }}",
+  "template": "{{ 'a b' | wordwrap(1, break_long_words=[]) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words='x') | tojson }}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "n": 1
+    },
+    {
+     "k": "a",
+     "n": 2
+    }
+   ]
+  }
+ },
+ {
+  "name": "bool truthy strict undefined arg",
+  "template": "{{ ['A','a'] | unique(case_sensitive=missing) | list }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
+ },
+ {
+  "name": "bool truthy strict undefined binary arg",
+  "template": "{{ 1024 | filesizeformat(binary=missing) }}",
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  }
 ]

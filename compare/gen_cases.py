@@ -3456,6 +3456,66 @@ add("dict key int string literal", "{{ {1: 'a'}[1] }}|{{ {'1': 'a'}[1] is define
 add("dict key float string literal", "{{ {8.0: 'a'}[8.0] }}|{{ {8.0: 'a'}[8] }}|{{ {'8.0': 'a'}[8.0] is defined }}|{{ {'8.0': 'a'}['8.0'] }}")
 add("dict key bool string literal", "{{ {true: 'a'}[true] }}|{{ {true: 'a'}[1] }}|{{ {true: 'a'}['true'] is defined }}")
 
+# --- filter boolean options use Python truthiness (issue #22) ------------
+for _t in [
+    "{{ ['A','a'] | unique(case_sensitive=1) | list }}",
+    "{{ ['A','a'] | unique(case_sensitive=0) | list }}",
+    "{{ ['A','a'] | unique(case_sensitive='') | list }}",
+    "{{ ['A','a'] | unique(case_sensitive='x') | list }}",
+    "{{ ['A','a'] | unique(case_sensitive=[]) | list }}",
+    "{{ ['A','a'] | unique(case_sensitive=[1]) | list }}",
+    "{{ ['A','a'] | unique(1) | list }}",
+    "{{ ['A','a'] | unique(0) | list }}",
+    "{{ ['a','B'] | min(case_sensitive=1) }}|{{ ['a','B'] | min(case_sensitive=0) }}",
+    "{{ ['a','B'] | min(case_sensitive='x') }}|{{ ['a','B'] | min(case_sensitive='') }}",
+    "{{ ['a','B'] | max(case_sensitive=1) }}|{{ ['a','B'] | max(case_sensitive=0) }}",
+    "{{ ['a','B'] | max(case_sensitive=[]) }}|{{ ['a','B'] | max(case_sensitive=[1]) }}",
+    "{{ ['a','B'] | min(1) }}|{{ ['a','B'] | max('') }}",
+    "{{ [1,2,3] | sort(reverse=1) | list }}|{{ [1,2,3] | sort(reverse=0) | list }}",
+    "{{ [1,2,3] | sort(reverse='') | list }}|{{ [1,2,3] | sort(reverse='x') | list }}",
+    "{{ [1,2,3] | sort(1) | list }}|{{ [1,2,3] | sort(0) | list }}",
+    "{{ ['A','a'] | sort(case_sensitive=1) | list }}|{{ ['A','a'] | sort(case_sensitive=[]) | list }}",
+    "{{ {'a':1,'b':2} | dictsort(reverse=1) }}|{{ {'a':1,'b':2} | dictsort(reverse=0) }}",
+    "{{ {'a':1,'b':2} | dictsort(reverse='') }}|{{ {'a':1,'b':2} | dictsort(reverse='x') }}",
+    "{{ {'a':2,'B':1} | dictsort(case_sensitive=1) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive=0) }}",
+    "{{ {'a':2,'B':1} | dictsort(case_sensitive=[]) }}|{{ {'a':2,'B':1} | dictsort(case_sensitive='x') }}",
+    "{% for g in items | groupby('k', case_sensitive=1) %}{{ g.grouper }},{% endfor %}",
+    "{% for g in items | groupby('k', case_sensitive=0) %}{{ g.grouper }},{% endfor %}",
+    "{% for g in items | groupby('k', case_sensitive='') %}{{ g.grouper }},{% endfor %}",
+    "{% for g in items | groupby('k', case_sensitive='x') %}{{ g.grouper }},{% endfor %}",
+    "{% for g in items | groupby('k', case_sensitive=[]) %}{{ g.grouper }},{% endfor %}",
+    "{% for g in items | groupby('k', case_sensitive=[1]) %}{{ g.grouper }},{% endfor %}",
+    "{{ 'a\\nb' | indent(2, first=1) | tojson }}|{{ 'a\\nb' | indent(2, first=0) | tojson }}",
+    "{{ 'a\\nb' | indent(2, first='') | tojson }}|{{ 'a\\nb' | indent(2, first='x') | tojson }}",
+    "{{ 'a\\nb' | indent(2, first=[]) | tojson }}|{{ 'a\\nb' | indent(2, first=[1]) | tojson }}",
+    "{{ 'a\\n\\nb' | indent(2, blank=1) | tojson }}|{{ 'a\\n\\nb' | indent(2, blank=0) | tojson }}",
+    "{{ 'a\\n\\nb' | indent(2, blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, blank='x') | tojson }}",
+    "{{ 'a\\n\\nb' | indent(2, first='', blank='') | tojson }}|{{ 'a\\n\\nb' | indent(2, first=1, blank=1) | tojson }}",
+    "{{ 1024 | filesizeformat(binary=1) }}|{{ 1024 | filesizeformat(binary=0) }}",
+    "{{ 1024 | filesizeformat(binary='') }}|{{ 1024 | filesizeformat(binary='x') }}",
+    "{{ 1024 | filesizeformat(binary=[]) }}|{{ 1024 | filesizeformat(binary=[1]) }}",
+    "{{ 1024 | filesizeformat(1) }}|{{ 1024 | filesizeformat(0) }}",
+    "{{ 1024 | filesizeformat(binary=none) }}|{{ 1024 | filesizeformat(binary=missing) }}",
+    "{{ '' | default('d', boolean=1) }}|{{ 'x' | default('d', boolean=1) }}",
+    "{{ 0 | default('d', boolean=1) }}|{{ 0 | default('d', boolean=0) }}",
+    "{{ [] | default('d', boolean='x') }}|{{ [] | default('d', boolean='') }}",
+    "{{ [] | default('d', boolean=[1]) }}|{{ [] | default('d', boolean=[]) }}",
+    "{{ none | default('d', boolean='x') }}|{{ none | default('d', boolean='') }}",
+    "{{ 'foo bar baz qux' | truncate(8, killwords=1, leeway=0) }}",
+    "{{ 'foo bar baz qux' | truncate(8, killwords=0, leeway=0) }}",
+    "{{ 'foo bar baz qux' | truncate(8, killwords='x', leeway=0) }}",
+    "{{ 'foo bar baz qux' | truncate(8, killwords='', leeway=0) }}",
+    "{{ 'foo bar baz qux' | truncate(8, 1, leeway=0) }}|{{ 'foo bar baz qux' | truncate(8, 0, leeway=0) }}",
+    "{{ {'a':1} | xmlattr(autospace=0) | tojson }}|{{ {'a':1} | xmlattr(autospace=1) | tojson }}",
+    "{{ {'a':1} | xmlattr(autospace=[]) | tojson }}|{{ {'a':1} | xmlattr(autospace='x') | tojson }}",
+    "{{ 'a b' | wordwrap(1, break_long_words=0) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words=1) | tojson }}",
+    "{{ 'a b' | wordwrap(1, break_long_words=[]) | tojson }}|{{ 'a b' | wordwrap(1, break_long_words='x') | tojson }}",
+]:
+    add("bool truthy " + _t, _t, {"items": [{"k": "A", "n": 1}, {"k": "a", "n": 2}]})
+add("bool truthy strict undefined arg", "{{ ['A','a'] | unique(case_sensitive=missing) | list }}", undefined="strict")
+add("bool truthy strict undefined binary arg", "{{ 1024 | filesizeformat(binary=missing) }}", undefined="strict")
+
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

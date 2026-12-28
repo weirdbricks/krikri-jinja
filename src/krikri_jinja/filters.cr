@@ -130,8 +130,16 @@ module KrikriJinja
     end
     AnyValue.new(parts.join(sep))
   end
+
+  # Boolean filter options follow Python truthiness, like Jinja2's built-ins:
+  # `unique(case_sensitive=1)`, `indent(2, first=1)` and
+  # `filesizeformat(binary="x")` all take the truthy branch.
+  private def self.bool_option(value : AnyValue?) : Bool
+    value ? truthy?(value) : false
+  end
+
   register_filter("default") do |v, args, kwargs, _c|
-    boolean_default = (kwargs["boolean"]? || args[1]? || AnyValue.new(false)).raw == true
+    boolean_default = bool_option(kwargs["boolean"]? || args[1]?)
     if !v.raw.is_a?(Undefined) && !(boolean_default && !truthy?(v))
       v
     else
@@ -228,7 +236,7 @@ module KrikriJinja
   end
 
   register_filter("unique") do |v, args, kwargs, c|
-    case_sensitive = (args[0]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     attr_arg = kwargs["attribute"]? || args[1]?
     attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
     result = [] of AnyValue
@@ -263,14 +271,14 @@ module KrikriJinja
   register_filter("min") do |v, args, kwargs, c|
     attr_arg = kwargs["attribute"]? || args[1]?
     attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
-    case_sensitive = (args[0]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
   register_filter("max") do |v, args, kwargs, c|
     attr_arg = kwargs["attribute"]? || args[1]?
     attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
-    case_sensitive = (args[0]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
@@ -323,8 +331,8 @@ module KrikriJinja
   end
 
   register_filter("sort") do |v, args, kwargs, c|
-    reverse = (args[0]? || kwargs["reverse"]? || AnyValue.new(false)).raw == true
-    case_sensitive = (args[1]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    reverse = bool_option(args[0]? || kwargs["reverse"]?)
+    case_sensitive = bool_option(args[1]? || kwargs["case_sensitive"]?)
     attr_arg = args[2]? || kwargs["attribute"]?
     attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
     items = to_iterable(v)
@@ -512,7 +520,7 @@ module KrikriJinja
              end
            end
     s = body || stringify(v)
-    killwords = truthy?(args[1]? || AnyValue.new(false)) || truthy?(kwargs["killwords"]? || AnyValue.new(false))
+    killwords = bool_option(args[1]? || kwargs["killwords"]?)
     result = if vlen <= length_raw.as(Int64 | Float64).to_i64 + leeway
                v.raw.is_a?(Markup) || body.nil? ? v.raw : s
              else
@@ -563,8 +571,8 @@ module KrikriJinja
         raise TemplateError.new("can't multiply sequence by non-int of type '#{KrikriJinja.type_label(w)}'", 0, kind: ErrorKind::Type)
       end
     end
-    first = (args[1]? || kwargs["first"]? || kwargs["indentfirst"]? || AnyValue.new(false)).raw == true
-    blank = (args[2]? || kwargs["blank"]? || AnyValue.new(false)).raw == true
+    first = bool_option(args[1]? || kwargs["first"]? || kwargs["indentfirst"]?)
+    blank = bool_option(args[2]? || kwargs["blank"]?)
     if unit.empty?
       next (markup ? v : AnyValue.new(stringify(v)))
     end
@@ -678,7 +686,7 @@ module KrikriJinja
   register_filter("groupby") do |v, args, kwargs, c|
     attr_arg = args[0]? || kwargs["attribute"]?
     attr = attr_arg ? attr_arg.raw.as?(String) : nil
-    case_sensitive = (args[2]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    case_sensitive = bool_option(args[2]? || kwargs["case_sensitive"]?)
     default_arg = if args.size > 1
                     args[1]
                   elsif kwargs.has_key?("default")
@@ -909,10 +917,10 @@ module KrikriJinja
     raw = v.raw
     raise KrikriJinja.undefined_error(raw) if raw.is_a?(Undefined)
     raise TemplateError.new("'#{KrikriJinja.type_label(v)}' object has no attribute 'items'", 0) unless raw.is_a?(Hash)
-    case_sensitive = (args[0]? || kwargs["case_sensitive"]? || AnyValue.new(false)).raw == true
+    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     by_arg = args[1]? || kwargs["by"]?
     by = by_arg ? stringify(by_arg) : "key"
-    reverse = (args[2]? || kwargs["reverse"]? || AnyValue.new(false)).raw == true
+    reverse = bool_option(args[2]? || kwargs["reverse"]?)
     entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
     decorated = entries.map_with_index { |e, i| {e, i} }
     decorated.sort! do |a, b|
@@ -929,7 +937,7 @@ module KrikriJinja
     AnyValue.new(decorated.map(&.[0]))
   end
   register_filter("filesizeformat") do |v, args, kwargs, _c|
-    binary = (kwargs["binary"]? || args[0]? || AnyValue.new(false)).raw == true
+    binary = bool_option(kwargs["binary"]? || args[0]?)
     bytes = v.raw.as?(Int64) || v.raw.as?(Float64).try(&.to_i64) ||
             (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil) ||
             v.raw.as?(BigIntValue)
