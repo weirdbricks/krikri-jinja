@@ -43,6 +43,15 @@ module KrikriJinja
       when Int64, BigIntValue then int_attribute(obj, obj, "int", name)
       when Bool               then int_attribute(obj, AnyValue.new(raw ? 1_i64 : 0_i64), "bool", name)
       when Float64            then float_attribute(obj, raw, name)
+      when SimpleCallable
+        type_method(obj, raw.name, name)
+      end
+    end
+
+    # Class and static methods read off a built-in type value (`dict`).
+    private def self.type_method(owner : AnyValue, type_name : String, name : String) : AnyValue?
+      if type_name == "dict" && name == "fromkeys"
+        bind(owner, "type", name) { |args, kwargs| dict_call(Kwargs.new, name, args, kwargs) }
       end
     end
 

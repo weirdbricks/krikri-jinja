@@ -18406,6 +18406,96 @@
   "data": {}
  },
  {
+  "name": "dict type fromkeys",
+  "template": "{{ dict.fromkeys(['a','b'], 1) }} {{ dict.fromkeys(['a','b']) }} {{ dict.fromkeys([1, none], 0) }} {{ dict.fromkeys('ab') }} {{ dict.fromkeys }}",
+  "data": {}
+ },
+ {
+  "name": "dict type fromkeys keyword error",
+  "template": "{{ dict.fromkeys(['a'], value=1) }}",
+  "data": {}
+ },
+ {
+  "name": "str format dict attr",
+  "template": "{{ '{x.y}'.format(x={'y': 3}) }}",
+  "data": {}
+ },
+ {
+  "name": "str format dict attr method",
+  "template": "{{ '{x.items}'.format(x={'a': 1}) }}",
+  "data": {}
+ },
+ {
+  "name": "str format list first attr",
+  "template": "{{ '{x.first}'.format(x=[1]) }}",
+  "data": {}
+ },
+ {
+  "name": "format c",
+  "template": "{{ '%c' % 65 }} {{ '%c' % 'A' }} {{ '%c' % '\u00e9' }} {{ '%5c' % 65 }} {{ '%-5c|' % 65 }} {{ '%05c' % 65 }} {{ '%c' % true }}",
+  "data": {}
+ },
+ {
+  "name": "format c mapping",
+  "template": "{{ '%(a)c' % {'a': 65} }} {{ '%(a)5c' | format(a=65) }}",
+  "data": {}
+ },
+ {
+  "name": "format c errors",
+  "template": "{{ '%c' % 'AB' }}",
+  "data": {}
+ },
+ {
+  "name": "format c range error",
+  "template": "{{ '%c' % 1114112 }}",
+  "data": {}
+ },
+ {
+  "name": "format numeric ok",
+  "template": "{{ '%u' % 5 }} {{ '%d' % 3.7 }} {{ '%i' % true }} {{ '%d' % (10 ** 30) }} {{ '%x' % (10 ** 30) }}",
+  "data": {}
+ },
+ {
+  "name": "format d type error",
+  "template": "{{ '%d' % '3' }}",
+  "data": {}
+ },
+ {
+  "name": "format i type error",
+  "template": "{{ '%i' % '3' }}",
+  "data": {}
+ },
+ {
+  "name": "format u type error",
+  "template": "{{ '%u' % '3' }}",
+  "data": {}
+ },
+ {
+  "name": "format x type error",
+  "template": "{{ '%x' % '3' }}",
+  "data": {}
+ },
+ {
+  "name": "format o type error",
+  "template": "{{ '%o' % none }}",
+  "data": {}
+ },
+ {
+  "name": "format f type error",
+  "template": "{{ '%f' % '3' }}",
+  "data": {}
+ },
+ {
+  "name": "format e type error",
+  "template": "{{ '%e' % [1] }}",
+  "data": {}
+ },
+ {
+  "name": "format g type error",
+  "template": "{{ '%g' % none }}",
+  "data": {}
+ },
+ {
   "name": "urlize gap x http://a.b",
   "template": "{{ u | urlize }}",
   "data": {

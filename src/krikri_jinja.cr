@@ -126,10 +126,10 @@ module KrikriJinja
     end
     idx = 0
     conversions = 0
-    fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdixXoeEfFgGr%])/) { |m| conversions += 1 unless m[4] == "%" }
+    fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) { |m| conversions += 1 unless m[4] == "%" }
     fmt.scan(/%[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([^%])/) do |m|
       char = m[1]
-      unless "sdixXoeEfFgGr".includes?(char)
+      unless "sdicuxXoeEfFgGr".includes?(char)
         raise TemplateError.new("unsupported format character '#{char}'", 0)
       end
     end
@@ -140,7 +140,7 @@ module KrikriJinja
     end
     out = String.build do |io|
       pos = 0
-      fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdixXoeEfFgGr%])/) do |m|
+      fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) do |m|
         io << fmt[pos...m.begin(0)]
         pos = m.end(0)
         md = m
@@ -185,7 +185,7 @@ module KrikriJinja
   # literal percent, and anything else CPython cannot take from a mapping
   # alone is an error with CPython's own wording.
   private def self.py_format_named(fmt : String, mapping : Hash(String, AnyValue), markup : Bool = false) : String
-    spec = /%\(([^)]+)\)([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdixXoeEfFgGr%])/
+    spec = /%\(([^)]+)\)([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/
     out = String.build do |io|
       pos = 0
       fmt.scan(spec) do |match|
@@ -228,7 +228,7 @@ module KrikriJinja
         next
       end
       tail = text[(k + 1)..]
-      if tail.match(/\A[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([sdixXoeEfFgGr%])/)
+      if tail.match(/\A[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([sdicuxXoeEfFgGr%])/)
         raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
       end
       stripped = tail.lstrip
@@ -238,6 +238,50 @@ module KrikriJinja
       end
       char = stripped[0]?
       raise TemplateError.new(char ? "unsupported format character '#{char}'" : "incomplete format", 0)
+    end
+  end
+
+  # The one-character body of `%c`, rejecting non-int/single-char operands
+  # and codepoints outside Python's Unicode range.
+  private def self.percent_c_body(arg : AnyValue) : String
+    case raw = arg.raw
+    when Int64
+      raise TemplateError.new("%c arg not in range(0x110000)", 0) unless 0 <= raw < 0x110000
+      raw.unsafe_chr.to_s
+    when Bool
+      code = raw ? 1_i64 : 0_i64
+      code.unsafe_chr.to_s
+    when BigIntValue
+      code = raw.value.to_i64?
+      raise TemplateError.new("%c arg not in range(0x110000)", 0) unless code && 0 <= code < 0x110000
+      code.unsafe_chr.to_s
+    when String
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.chars.size == 1
+      raw
+    when Markup
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.value.chars.size == 1
+      raw.value
+    else
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type)
+    end
+  end
+
+  # `%c` pads with spaces, honors left alignment and negative star width,
+  # but ignores the zero flag and precision like CPython's PyUnicode_Format.
+  private def self.write_percent_c(io : String::Builder, flags : String, width : Int64?, arg : AnyValue) : Nil
+    body = percent_c_body(arg)
+    w = width || 0_i64
+    left = flags.includes?('-')
+    if w < 0
+      w = -w
+      left = true
+    end
+    pad = w - 1
+    if pad > 0
+      padding = " " * pad.to_i
+      io << (left ? body + padding : padding + body)
+    else
+      io << body
     end
   end
 
@@ -265,18 +309,41 @@ module KrikriJinja
              end
       body = escape_html(body) if markup
       write_str_conversion(io, body, flags, width, prec)
+    when 'c'
+      write_percent_c(io, flags, width, arg)
     when 'd', 'i', 'u'
-      n = arg.raw.as?(Int64) || arg.raw.as?(Float64).try(&.to_i64) ||
-          (arg.raw.is_a?(Bool) ? (arg.raw ? 1i64 : 0i64) : nil) ||
-          raise TemplateError.new("%d format: a number is required", 0, kind: ErrorKind::Type)
-      io << ::sprintf(cfmt, n)
+      int_fmt = conv == 'u' ? cfmt.sub(/u\z/, "d") : cfmt
+      if raw = arg.raw.as?(Int64)
+        io << ::sprintf(int_fmt, raw)
+      elsif raw = arg.raw.as?(BigIntValue)
+        io << ::sprintf(int_fmt, BigInt.new(raw.value))
+      elsif raw = arg.raw.as?(Float64)
+        io << ::sprintf(int_fmt, raw.to_i64)
+      elsif raw = arg.raw.as?(Bool)
+        io << ::sprintf(int_fmt, raw ? 1_i64 : 0_i64)
+      else
+        raise TemplateError.new("%#{conv} format: a real number is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+      end
     when 'x', 'X', 'o'
-      n = arg.raw.as?(Int64) || raise TemplateError.new("an integer is required", 0, kind: ErrorKind::Type)
-      io << ::sprintf(cfmt, n)
+      if raw = arg.raw.as?(Int64)
+        io << ::sprintf(cfmt, raw)
+      elsif raw = arg.raw.as?(BigIntValue)
+        io << ::sprintf(cfmt, BigInt.new(raw.value))
+      elsif raw = arg.raw.as?(Bool)
+        io << ::sprintf(cfmt, raw ? 1_i64 : 0_i64)
+      else
+        raise TemplateError.new("%#{conv} format: an integer is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+      end
     when 'e', 'E', 'f', 'F', 'g', 'G'
-      f = arg.raw.as?(Float64) || arg.raw.as?(Int64).try(&.to_f64) ||
-          (arg.raw.is_a?(Bool) ? (arg.raw ? 1.0 : 0.0) : nil) ||
-          raise TemplateError.new("a float is required", 0, kind: ErrorKind::Type)
+      f = case raw = arg.raw
+          when Float64 then raw
+          when Int64   then raw.to_f64
+          when BigIntValue
+            raw.value.to_f64? || raise TemplateError.new("int too large to convert to float", 0)
+          when Bool then raw ? 1.0 : 0.0
+          else
+            raise TemplateError.new("must be real number, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+          end
       io << ::sprintf(cfmt, f)
     else
       io << stringify(arg)

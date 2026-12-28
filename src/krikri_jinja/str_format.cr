@@ -116,7 +116,7 @@ module KrikriJinja
       until rest.empty?
         if m = rest.match(/\A\.([^.\[]*)/)
           fail("Empty attribute in format string") if m[1].empty?
-          value = KrikriJinja.get_attr(value, m[1]) ||
+          value = KrikriJinja.python_get_attr(value, m[1]) ||
                   fail("'#{KrikriJinja.type_label(value)}' object has no attribute '#{m[1]}'")
         elsif m = rest.match(/\A\[([^\]]*)\]/)
           value = item(value, m[1])

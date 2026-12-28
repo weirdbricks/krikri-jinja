@@ -1767,7 +1767,25 @@ module KrikriJinja
       end
     when Markup                            then PyMethods.lookup(obj, name)
     when Int64, BigIntValue, Bool, Float64 then PyMethods.lookup(obj, name)
+    when SimpleCallable                    then PyMethods.lookup(obj, name)
     else                                        nil
+    end
+  end
+
+  # Python's getattr(obj, name), with no Jinja mapping-key fallback and no
+  # Jinja-only pseudo attributes (`first`, `last`, numeric tuple fields).
+  # str.format's `.attr` fields use this: Python never consults `obj[key]`
+  # for `.name`.
+  def self.python_get_attr(obj : AnyValue, name : String) : AnyValue?
+    case raw = obj.raw
+    when Hash
+      PyMethods.lookup(obj, name)
+    when Array, String
+      PyMethods.lookup(obj, name)
+    when TupleValue
+      raw.field(name) || PyMethods.lookup(obj, name)
+    else
+      get_attr(obj, name)
     end
   end
 

@@ -3373,6 +3373,25 @@ add("out of range list lenient", "{{ [1,2,3][-5] }}|{{ [1,2,3][5] }}|{{ (1,2,3)[
 add("out of range strict", "{{ [1,2,3][5] }}", undefined="strict")
 add("globals repr", "{{ range }}|{{ dict }}|{{ cycler }}|{{ joiner }}|{{ namespace }}|{{ lipsum }}")
 add("globals list and callable", "{{ [range, dict] }}|{{ range is callable }}|{{ range == range }}|{{ range == dict }}|{{ cycler is sameas joiner }}")
+# --- issue #20/#21: dict.fromkeys, str.format .attr, %c and numeric errors
+add("dict type fromkeys", "{{ dict.fromkeys(['a','b'], 1) }} {{ dict.fromkeys(['a','b']) }} {{ dict.fromkeys([1, none], 0) }} {{ dict.fromkeys('ab') }} {{ dict.fromkeys }}")
+add("dict type fromkeys keyword error", "{{ dict.fromkeys(['a'], value=1) }}")
+add("str format dict attr", "{{ '{x.y}'.format(x={'y': 3}) }}")
+add("str format dict attr method", "{{ '{x.items}'.format(x={'a': 1}) }}")
+add("str format list first attr", "{{ '{x.first}'.format(x=[1]) }}")
+add("format c", "{{ '%c' % 65 }} {{ '%c' % 'A' }} {{ '%c' % 'é' }} {{ '%5c' % 65 }} {{ '%-5c|' % 65 }} {{ '%05c' % 65 }} {{ '%c' % true }}")
+add("format c mapping", "{{ '%(a)c' % {'a': 65} }} {{ '%(a)5c' | format(a=65) }}")
+add("format c errors", "{{ '%c' % 'AB' }}")
+add("format c range error", "{{ '%c' % 1114112 }}")
+add("format numeric ok", "{{ '%u' % 5 }} {{ '%d' % 3.7 }} {{ '%i' % true }} {{ '%d' % (10 ** 30) }} {{ '%x' % (10 ** 30) }}")
+add("format d type error", "{{ '%d' % '3' }}")
+add("format i type error", "{{ '%i' % '3' }}")
+add("format u type error", "{{ '%u' % '3' }}")
+add("format x type error", "{{ '%x' % '3' }}")
+add("format o type error", "{{ '%o' % none }}")
+add("format f type error", "{{ '%f' % '3' }}")
+add("format e type error", "{{ '%e' % [1] }}")
+add("format g type error", "{{ '%g' % none }}")
 for _u in [
     "x http://a.b", "x http://a.bc", "x http://a.b/path", "x example.com", "x example.co",
     "x foo.bar", "x foo.bar.com", "x a@b.com", "x a@b.c", "x a@localhost", "x mailto:a@b.com",
