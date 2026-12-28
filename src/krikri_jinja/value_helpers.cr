@@ -456,11 +456,11 @@ module KrikriJinja
         end
         return x.is_a?(Undefined) && y.is_a?(Undefined)
       end
-      unless x.is_a?(CondExprUndefined) && y.is_a?(CondExprUndefined)
-        offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
-        raise KrikriJinja.undefined_error(offending)
+      if x.is_a?(CondExprUndefined) || y.is_a?(CondExprUndefined)
+        return x.is_a?(Undefined) && y.is_a?(Undefined)
       end
-      return true
+      offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
+      raise KrikriJinja.undefined_error(offending)
     end
     if x.nil? && y.nil?
       true

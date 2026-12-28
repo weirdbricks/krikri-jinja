@@ -56,6 +56,7 @@ describe KrikriJinja do
       assert_equal("x", KrikriJinja.render("{{ missing | default('x') }}"))
       assert_equal("True", KrikriJinja.render("{{ ('a' if false) == ('a' if false) }}"))
       assert_equal("True", KrikriJinja.render("{{ [('a' if false)] == [('a' if false)] }}"))
+      assert_equal("False", KrikriJinja.render("{{ ('a' if false) == 'x' }}"))
     end
 
     it "preserves non-strict undefined membership and dict lookup behavior" do
