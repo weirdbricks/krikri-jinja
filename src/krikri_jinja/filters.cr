@@ -941,7 +941,7 @@ module KrikriJinja
   end
   register_filter("filesizeformat") do |v, args, kwargs, _c|
     binary = bool_option(kwargs["binary"]? || args[0]?)
-    bytes = v.raw.as?(Int64) || v.raw.as?(Float64).try(&.to_i64) ||
+    bytes = v.raw.as?(Int64) || v.raw.as?(Float64) ||
             (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil) ||
             v.raw.as?(BigIntValue)
     unless bytes
@@ -950,7 +950,9 @@ module KrikriJinja
         if big_int_string?(stripped)
           bytes = BigIntValue.parse(stripped)
         elsif (f = stripped.to_f64?)
-          bytes = f.trunc.to_i64
+          # Keep the float intact: Jinja2 tests `bytes == 1` and divides the
+          # float through the unit loop rather than truncating it to an int.
+          bytes = f
         else
           raise TemplateError.new("could not convert string to float: #{KrikriJinja.py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
         end

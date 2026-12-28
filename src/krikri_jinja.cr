@@ -89,25 +89,63 @@ module KrikriJinja
   end
 
   def self.filesizeformat(bytes : AnyV, base : Int64, prefixes : Array(String), binary : Bool) : String
-    byte_string = case value = bytes
-                  when Int64       then value.to_s
-                  when BigIntValue then value.value
-                  when String      then value
-                  else                  raise TemplateError.new("filesizeformat expects a number", 0)
-                  end
-    return "0 Bytes" if byte_string == "0"
+    # Match Python's filesizeformat: keep the original numeric value for the
+    # singular/plural check (`bytes == 1`) and the unit loop; never truncate
+    # a float to an integer before those. Exact integers (and big-ints) keep
+    # their decimal text for the "Bytes" branch; floats truncate toward zero
+    # there, as Python's "%d" does.
+    byte_string : String? = nil
+    value : Float64
+    singular = false
+    case raw = bytes
+    when Int64
+      byte_string = raw.to_s
+      value = raw.to_f64
+      singular = raw == 1
+    when BigIntValue
+      byte_string = raw.value
+      value = raw.to_f64
+      singular = raw.value == "1"
+    when Float64
+      value = raw
+      singular = raw == 1.0
+    when Bool
+      byte_string = raw ? "1" : "0"
+      value = raw ? 1.0 : 0.0
+      singular = raw
+    when String, Markup
+      str = raw.is_a?(Markup) ? raw.value : raw
+      stripped = str.strip
+      if big_int_string?(stripped)
+        return filesizeformat(BigIntValue.parse(stripped), base, prefixes, binary)
+      elsif (f = stripped.to_f64?)
+        value = f
+        singular = f == 1.0
+      else
+        raise TemplateError.new("could not convert string to float: #{py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
+      end
+    else
+      raise TemplateError.new("filesizeformat expects a number", 0)
+    end
+
+    return "1 Byte" if singular
+    if value < base
+      text = byte_string || value.trunc.to_i64.to_s
+      return "#{text} Bytes"
+    end
+
     units = ["Bytes"] + prefixes
     i = 0
-    value = bytes.to_f64
-    while value.abs >= base && i < units.size - 1
-      value /= base
-      i += 1
-    end
-    if i == 0
-      byte_string == "1" ? "1 Byte" : "#{byte_string} Bytes"
+    if value.nan?
+      i = units.size - 1
+      value /= base.to_f64 ** i
     else
-      "#{value.round(1)} #{units[i]}"
+      while value >= base && i < units.size - 1
+        value /= base
+        i += 1
+      end
     end
+    "#{sprintf("%.1f", value)} #{units[i]}"
   end
 
   # Python %-style formatting (the `format` filter). `tuple_arg` marks a

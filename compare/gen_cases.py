@@ -3363,6 +3363,18 @@ add("markup reverse last list", "{{ '<b>Hi</b>' | safe | reverse }}|{{ '<b>Hi</b
 # filesizeformat numeric strings
 add("filesizeformat numeric strings", "{{ '42' | filesizeformat }}|{{ ' -12 ' | filesizeformat }}|{{ '1024' | filesizeformat(true) }}")
 
+# filesizeformat float preservation (#3607)
+add("filesizeformat float singular plural",
+    "{{ 1.5 | filesizeformat }}|{{ 1.0 | filesizeformat }}|{{ 2.5 | filesizeformat }}|{{ 0.5 | filesizeformat }}|{{ 999.9 | filesizeformat }}")
+add("filesizeformat float units",
+    "{{ 1000.5 | filesizeformat }}|{{ 1500.5 | filesizeformat }}|{{ 1536.0 | filesizeformat }}|{{ 1024.0 | filesizeformat(true) }}|{{ 1024.5 | filesizeformat(true) }}")
+add("filesizeformat float strings bools",
+    "{{ '1.5' | filesizeformat }}|{{ '1.0' | filesizeformat }}|{{ true | filesizeformat }}|{{ false | filesizeformat }}|{{ '1e3' | filesizeformat }}")
+add("filesizeformat negative floats",
+    "{{ -1.5 | filesizeformat }}|{{ -1.0 | filesizeformat }}|{{ -0.5 | filesizeformat }}|{{ -1000.0 | filesizeformat }}|{{ -1000 | filesizeformat }}")
+add("filesizeformat float rounding",
+    "{{ 1250.0 | filesizeformat }}|{{ 1050.0 | filesizeformat }}|{{ 1150.0 | filesizeformat }}|{{ 2250.0 | filesizeformat }}|{{ 2450.0 | filesizeformat }}")
+
 # autoescape literal constants
 add("autoescape literal const", "{{ '<b>' }}", autoescape=True)
 
