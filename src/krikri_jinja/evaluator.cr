@@ -1523,7 +1523,8 @@ module KrikriJinja
           raw = eval(expr.operand).raw
           raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
           case raw
-          when Int64, Float64, Bool then AnyValue.new(raw)
+          when Bool                        then AnyValue.new(raw ? 1i64 : 0i64)
+          when Int64, Float64, BigIntValue then AnyValue.new(raw)
           else
             label = KrikriJinja.type_label(raw)
             raise TemplateError.new("bad operand type for unary +: '#{label}'", expr.line,
@@ -2213,26 +2214,30 @@ module KrikriJinja
       expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any
     end
 
+    # One more link in a chainable undefined's attribute/item/slice chain.
+    # A chain off a STRICT undefined stays strict (real Jinja2's chainable
+    # strict undefined preserves both strictness and the original failure
+    # message: `{{ [1,2][9][-1] }}` reports "list object has no element 9");
+    # rebuilding it from the environment's undefined would demote that to the
+    # lenient sentinel.
+    private def chain_undefined(undefined : Undefined) : AnyValue
+      if undefined.strict?
+        chained = StrictUndefined.new(undefined.name || "value", chainable: true)
+        chained.hint = undefined.hint
+        chained.object_type = undefined.object_type
+        chained.attribute = undefined.attribute
+        chained.key = undefined.key
+        return AnyValue.new(chained)
+      end
+      KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || "value", undefined.hint), undefined)
+    end
+
     private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue # ameba:disable Metrics/CyclomaticComplexity
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
         undefined = obj.raw.as(Undefined)
         if undefined.chainable
-          # A chain off a STRICT undefined stays strict (real Jinja2's
-          # chainable strict undefined preserves both strictness and the
-          # original failure message: `{{ [1,2][9][-1] }}` reports "list
-          # object has no element 9"). The old code rebuilt the chain
-          # link from the ENVIRONMENT's undefined, demoting an
-          # out-of-range subscript failure to the lenient sentinel.
-          if undefined.strict?
-            chained = StrictUndefined.new(undefined.name || "value", chainable: true)
-            chained.hint = undefined.hint
-            chained.object_type = undefined.object_type
-            chained.attribute = undefined.attribute
-            chained.key = undefined.key
-            return AnyValue.new(chained)
-          end
-          return KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || "value", undefined.hint), undefined)
+          return chain_undefined(undefined)
         end
         raise KrikriJinja.undefined_error(undefined, expr.line)
       end
@@ -2350,7 +2355,9 @@ module KrikriJinja
     private def eval_slice(expr : Nodes::SliceNode) : AnyValue
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
-        raise KrikriJinja.undefined_error(obj.raw.as(Undefined), expr.line)
+        undefined = obj.raw.as(Undefined)
+        return chain_undefined(undefined) if undefined.chainable
+        raise KrikriJinja.undefined_error(undefined, expr.line)
       end
       raw_start = expr.start ? eval(expr.start.not_nil!).raw : nil
       raw_stop = expr.stop ? eval(expr.stop.not_nil!).raw : nil
@@ -2360,48 +2367,41 @@ module KrikriJinja
       # raises KeyError(slice(...)); Jinja's direct subscript lets that escape
       # (so `| default`, `is defined`, truthiness and `when:` all fail).
       # Ansible words the template failure as "Error rendering template: slice(...)".
+      # Dict hits are hashed, not index-validated: slice() accepts any bound
+      # object, and only hashing a STRICT undefined raises its own message
+      # while a lenient undefined lands in the KeyError's slice(...) text.
       if obj.raw.is_a?(Hash)
+        {raw_start, raw_stop, raw_step}.each do |arg|
+          if und = arg.as?(Undefined)
+            raise KrikriJinja.undefined_error(und, expr.line) if und.strict?
+          end
+        end
         text = "slice(#{slice_arg_repr(raw_start)}, #{slice_arg_repr(raw_stop)}, #{slice_arg_repr(raw_step)})"
         raise TemplateError.new(text, expr.line, kind: ErrorKind::Runtime)
       end
 
-      if obj.raw.is_a?(RangeValue)
+      case raw = obj.raw
+      when String, Markup, Array, TupleValue, RangeValue
         step = slice_int_arg(raw_step, expr.line) || 1i64
         raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
         start_i = slice_int_arg(raw_start, expr.line)
         stop_i = slice_int_arg(raw_stop, expr.line)
-        return AnyValue.new(obj.raw.as(RangeValue).slice(start_i, stop_i, step))
-      end
-
-      if !raw_step.nil? && !raw_step.is_a?(Int64) && !raw_step.is_a?(Bool)
-        # python raises on non-integer slice steps; jinja surfaces empty
-        return (obj.raw.is_a?(String) || obj.raw.is_a?(Markup)) ? AnyValue.new("") : AnyValue.new([] of AnyValue)
-      end
-      step = raw_step.is_a?(Int64) ? raw_step : (raw_step.is_a?(Bool) ? (raw_step ? 1i64 : 0i64) : 1i64)
-      size_hint = case raw = obj.raw
-                  when String then raw.size
-                  when Markup then raw.value.size
-                  when Array  then raw.size
-                  else             0
-                  end
-      default_start = step < 0 ? (size_hint - 1).to_i64 : 0i64
-      raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
-      start = raw_start.is_a?(Int64) ? raw_start : (raw_start.is_a?(Bool) ? (raw_start ? 1i64 : 0i64) : default_start)
-      stop = raw_stop.is_a?(Int64) ? raw_stop.as(Int64) : (raw_stop.is_a?(Bool) ? (raw_stop ? 1i64 : 0i64) : nil)
-
-      case raw = obj.raw
-      when String
-        idxs = slice_indices(raw.size, start, stop, step)
-        AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
-      when Markup
-        idxs = slice_indices(raw.value.size, start, stop, step)
-        AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
-      when Array
-        idxs = slice_indices(raw.size, start, stop, step)
-        AnyValue.new(idxs.map { |i| raw[i] })
-      when TupleValue
-        idxs = slice_indices(raw.items.size, start, stop, step)
-        AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+        case raw
+        when String
+          idxs = slice_indices(raw.size, start_i, stop_i, step)
+          AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
+        when Markup
+          idxs = slice_indices(raw.value.size, start_i, stop_i, step)
+          AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
+        when Array
+          idxs = slice_indices(raw.size, start_i, stop_i, step)
+          AnyValue.new(idxs.map { |i| raw[i] })
+        when TupleValue
+          idxs = slice_indices(raw.items.size, start_i, stop_i, step)
+          AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+        else
+          AnyValue.new(raw.as(RangeValue).slice(start_i, stop_i, step))
+        end
       else
         label = KrikriJinja.type_label(obj)
         if @ctx.undefined.strict?
@@ -2414,10 +2414,15 @@ module KrikriJinja
 
     private def slice_int_arg(raw : AnyV, line : Int32) : Int64?
       case raw
-      when Nil         then nil
-      when Int64       then raw
-      when Bool        then raw ? 1i64 : 0i64
-      when BigIntValue then raw.value.to_i64?
+      when Nil   then nil
+      when Int64 then raw
+      when Bool  then raw ? 1i64 : 0i64
+      when BigIntValue
+        if raw.negative?
+          KrikriJinja.big_cmp(raw.digits, "9223372036854775808") > 0 ? Int64::MIN : (raw.to_s.to_i64? || Int64::MIN)
+        else
+          KrikriJinja.big_cmp(raw.digits, "9223372036854775807") > 0 ? Int64::MAX : (raw.to_s.to_i64? || Int64::MAX)
+        end
       else
         raise TemplateError.new("slice indices must be integers or None or have an __index__ method", line, kind: ErrorKind::Type)
       end
@@ -2425,17 +2430,30 @@ module KrikriJinja
 
     private def slice_arg_repr(raw : AnyV) : String
       case v = raw
-      when Nil    then "None"
-      when Bool   then v ? "True" : "False"
-      when String then KrikriJinja.py_repr_string(v)
-      when Markup then KrikriJinja.py_repr_string(v.value)
-      else             stringify(AnyValue.new(v))
+      when Nil       then "None"
+      when Bool      then v ? "True" : "False"
+      when String    then KrikriJinja.py_repr_string(v)
+      when Markup    then KrikriJinja.py_repr_string(v.value)
+      when Undefined then "Undefined"
+      else                stringify(AnyValue.new(v))
       end
     end
 
-    private def slice_indices(size : Int32, start : Int64, stop : Int64?, step : Int64) : Array(Int32)
-      s = start < 0 ? size + start : start
-      e = stop.nil? ? (step > 0 ? size.to_i64 : -1i64) : (stop.not_nil! < 0 ? size + stop.not_nil! : stop.not_nil!)
+    private def slice_indices(size : Int32, start : Int64?, stop : Int64?, step : Int64) : Array(Int32)
+      s = if start.nil?
+            step > 0 ? 0i64 : (size - 1).to_i64
+          elsif start < 0
+            size.to_i64 + start
+          else
+            start
+          end
+      e = if stop.nil?
+            step > 0 ? size.to_i64 : -1i64
+          elsif stop < 0
+            size.to_i64 + stop
+          else
+            stop
+          end
       s = 0 if step > 0 && s < 0
       idxs = [] of Int32
       if step > 0

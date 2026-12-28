@@ -247,6 +247,14 @@ add("dict true key repr", "{{ {true: 1} }}")
 add("slice zero step", "{{ 'abc'[::0] }}")
 add("slice out of range", "{{ 'abc'[1:100] }} {{ 'abc'[-100:2] }} {{ 'abc'[3:1] }}")
 add("slice negative step", "{{ [1,2,3,4,5][::-2] }} {{ [1,2,3,4,5][3:0:-1] }}")
+add("slice undefined start bound", "{{ 'abc'[nope:] }}")
+add("slice undefined stop bound", "{{ [1,2,3][nope:2] }}")
+add("slice undefined step bound", "{{ 'abc'[1:2:nope] }}")
+add("slice tuple undefined bound", "{{ (1,2,3)[nope:2] }}")
+add("slice range undefined bound", "{{ range(5)[nope:2] }}")
+add("slice float bound var", "{{ 'abc'[::step] }}", {"step": 1.5})
+add("unary plus bool", "{{ +true }} {{ +false }} {{ +1 }} {{ +1.5 }}")
+add("unary plus big int", "{{ +9223372036854775808 }}")
 
 # --- undefined semantics --------------------------------------------------
 add("undefined attr of undefined", "{{ missing.foo.bar | default('d') }}")
@@ -1725,7 +1733,7 @@ add("sum big chain", "{{ [9223372036854775807, 9223372036854775807, 1] | sum }}"
 add("deep undefined chain error", "{{ a.b.c.d }}", {"a": {}})
 add("filter on int error", "{{ 5 | upper }}")
 add("test on undefined error", "{{ missing is eq 1 }}")
-add("slice str step float", "{{ 'abc'[::1.5] }}")
+add("slice str step float", "{{ 'abc'[::step] }}", {"step": 1.5})
 add("call int attr", "{{ (5).foo() }}")
 add("joiner in nested loop", "{% for a in [1] %}{% for b in [1,2] %}{% set j = joiner(',') %}{{ j() }}{{ b }}{% endfor %}{% endfor %}")
 

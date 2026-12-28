@@ -566,8 +566,9 @@ describe KrikriJinja do
       assert_equal("(Markup(&#39;&lt;x&gt;&#39;), &#39;y&#39;)", render_env("{{ ('<x>' | safe, 'y') }}", autoescape: true))
     end
 
-    it "returns empty for non-integer slice steps" do
-      assert_equal("|", KrikriJinja.render("{{ 'abc'[::1.5] }}|"))
+    it "raises for non-integer slice steps" do
+      err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{{ 'abc'[::1.5] }}") }
+      assert_equal("slice indices must be integers or None or have an __index__ method", err.raw_message)
     end
 
     it "sums chains of big integers" do
