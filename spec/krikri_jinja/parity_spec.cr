@@ -76,19 +76,27 @@ describe KrikriJinja do
   end
 
   describe "parity: dict key lookup" do
-    it "finds an integer-keyed entry by an integer index" do
+    it "does not match a plain string key by an integer index" do
+      assert_equal("|False|ten", KrikriJinja.render("{{ d[10] }}|{{ d[10] is defined }}|{{ d['10'] }}",
+        {"d" => json_style_d}))
+      assert_equal("", KrikriJinja.render("{{ d[v] }}", {"d" => json_style_d, "v" => KrikriJinja::AnyValue.new(10i64)}))
+    end
+
+    it "misses through dict.get for plain string keys" do
+      assert_equal("None|seven", KrikriJinja.render("{{ d.get(10) }}|{{ d.get('7') }}",
+        {"d" => json_style_d}))
+    end
+
+    it "matches a typed host integer key by an integer index" do
+      typed = KrikriJinja::AnyValue.new({
+        KrikriJinja.dict_key(KrikriJinja::AnyValue.new(7i64))  => KrikriJinja::AnyValue.new("seven"),
+        KrikriJinja.dict_key(KrikriJinja::AnyValue.new(10i64)) => KrikriJinja::AnyValue.new("ten"),
+      } of String => KrikriJinja::AnyValue)
       assert_equal("ten|ten|ten", KrikriJinja.render("{{ d[10] }}|{{ d[v] }}|{{ d[v | default(10)] }}",
-        {"d" => json_style_d, "v" => KrikriJinja::AnyValue.new(10i64)}))
-    end
-
-    it "finds it through dict.get too" do
-      assert_equal("ten|seven", KrikriJinja.render("{{ d.get(10) }}|{{ d.get('7') }}",
-        {"d" => json_style_d}))
-    end
-
-    it "keeps string-keyed lookups working unchanged" do
-      assert_equal("ten|False", KrikriJinja.render("{{ d['10'] }}|{{ d['nope'] is defined }}",
-        {"d" => json_style_d}))
+        {"d" => typed, "v" => KrikriJinja::AnyValue.new(10i64)}))
+      assert_equal("ten|seven", KrikriJinja.render("{{ d.get(10) }}|{{ d.get(7) }}",
+        {"d" => typed}))
+      assert_equal("False", KrikriJinja.render("{{ d['nope'] is defined }}", {"d" => typed}))
     end
 
     it "does not coerce a non-numeric string key into an integer match" do

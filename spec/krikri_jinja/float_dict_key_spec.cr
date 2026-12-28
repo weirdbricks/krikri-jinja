@@ -1,37 +1,40 @@
 require "../spec_helper"
 require "../../src/krikri_jinja"
 
-# A FLOAT-indexed dict lookup must find the key the JSON round trip stored
-# as a plain string: a host's YAML `5.7:` key arrives at the engine as the
-# string "5.7" (JSON object keys are always strings), while the subscript
-# carries the real float - real Jinja2/Python matches float dict keys by
-# value (d[5.7] hits a 5.7 key, d[8] hits an 8.0 key; verified against
-# ansible-core 2.19.11 via Oefenweb.percona_server's
-# `percona_server_libmysqlclient_map[percona_server_version]`, where the
-# old truncation-only fallback rendered the whole lookup as undefined).
+# A typed float dict key (a YAML `5.7:` / `8.0:` var arrives encoded with
+# the host key marker) matches an equal numeric subscript by value, the
+# way Python/Jinja2/ansible do. A plain string key "5.7"/"8.0" is NOT a
+# float key: real ansible misses on `m[5.7]`/`m[8.0]` (issue #25).
 describe KrikriJinja do
   describe "float dict keys" do
-    it "finds a non-integral float key by its string form" do
-      assert_equal("lib20", KrikriJinja.render("{{ m[5.7] }}", {"m" => {"5.7" => "lib20"}}))
+    it "matches a typed non-integral float key by value" do
+      key = KrikriJinja.dict_key(KrikriJinja::AnyValue.new(5.7))
+      m = KrikriJinja::AnyValue.new({key => KrikriJinja::AnyValue.new("lib20")} of String => KrikriJinja::AnyValue)
+      assert_equal("lib20", KrikriJinja.render("{{ m[5.7] }}", {"m" => m}))
+      assert_equal("lib20", KrikriJinja.render("{{ m[v] }}", {"m" => m, "v" => KrikriJinja::AnyValue.new(5.7)}))
+      assert_equal("", KrikriJinja.render("{{ m[9.9] }}", {"m" => m}))
     end
 
-    it "finds an integral float key by its string form" do
-      assert_equal("lib21", KrikriJinja.render("{{ m[8.0] }}", {"m" => {"8.0" => "lib21"}}))
+    it "matches an integral float key by int or float subscript" do
+      key = KrikriJinja.dict_key(KrikriJinja::AnyValue.new(8.0))
+      m = KrikriJinja::AnyValue.new({key => KrikriJinja::AnyValue.new("lib21")} of String => KrikriJinja::AnyValue)
+      assert_equal("lib21", KrikriJinja.render("{{ m[8.0] }}", {"m" => m}))
+      assert_equal("lib21", KrikriJinja.render("{{ m[8] }}", {"m" => m}))
+      assert_equal("", KrikriJinja.render("{{ m['8.0'] }}", {"m" => m}))
     end
 
-    it "finds a float key indexed by a float variable" do
-      assert_equal("lib20", KrikriJinja.render("{{ m[v] }}", {"m" => {"5.7" => "lib20"}, "v" => 5.7}))
+    it "does not match a plain string key by a float subscript (issue #25)" do
+      assert_equal("|D|lib20", KrikriJinja.render("{{ m[5.7] }}|{{ m[5.7] | default('D') }}|{{ m['5.7'] }}",
+        {"m" => {"5.7" => "lib20"}}))
+      assert_equal("|D|lib21", KrikriJinja.render("{{ m[8.0] }}|{{ m[8.0] | default('D') }}|{{ m['8.0'] }}",
+        {"m" => {"8.0" => "lib21"}}))
+      assert_equal("", KrikriJinja.render("{{ m[v] }}", {"m" => {"5.7" => "lib20"}, "v" => 5.7}))
     end
 
-    it "still misses a dict that has no matching numeric key" do
-      assert_equal("", KrikriJinja.render("{{ m[9.9] }}", {"m" => {"5.7" => "lib20"}}))
+    it "keeps float literal keys numeric and numeric-looking string keys strings" do
+      assert_equal("a|a|a|D|a|D", KrikriJinja.render(
+        "{{ {8.0: 'a'}[8.0] }}|{{ {8.0: 'a'}[8] }}|{{ {'8.0': 'a'}['8.0'] }}|{{ {'8.0': 'a'}[8.0] | default('D') }}|" \
+        "{{ {5.7: 'a'}[5.7] }}|{{ {'5.7': 'a'}[5.7] | default('D') }}"))
     end
-
-    # Documented deviation, same class as the pre-existing int-vs-string key
-    # one: an INT index against an integral FLOAT YAML key ("8.0" stored as
-    # a string) would need a numeric scan of the stored keys - real Python's
-    # d[8] hits an 8.0 key, krikri answers "" there. The by-value float
-    # match above covers the shape real roles actually use
-    # (map[float_default_version]).
   end
 end

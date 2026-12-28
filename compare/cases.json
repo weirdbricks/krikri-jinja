@@ -1251,7 +1251,10 @@
  {
   "name": "undefined eq",
   "template": "{{ missing == other }} {{ missing == 1 }} {{ missing == none }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "undefined in list",
@@ -5422,7 +5425,10 @@
  {
   "name": "undefined bool int",
   "template": "{{ missing == false }} {{ missing == 0 }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "undefined truthiness if",
@@ -7166,7 +7172,10 @@
  {
   "name": "undefined arithmetic compare",
   "template": "{{ missing == missing }} {{ missing != 1 }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "undefined concat order",
@@ -8020,7 +8029,10 @@
  {
   "name": "test on undefined error",
   "template": "{{ missing is eq 1 }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "slice str step float",
@@ -9356,7 +9368,10 @@
  {
   "name": "eq undefined containers",
   "template": "{{ missing == [1] }} {{ [missing] == [none] }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "lt bool int mixed",
@@ -9555,7 +9570,10 @@
  {
   "name": "nested undefined equality",
   "template": "{{ [missing] == [missing] }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "set block autoescape upper",
@@ -9829,7 +9847,10 @@
  {
   "name": "undefined compared to none",
   "template": "{{ missing == none }} {{ none == missing }}",
-  "data": {}
+  "data": {},
+  "env": {
+   "undefined": "strict"
+  }
  },
  {
   "name": "undefined with loop var name",
@@ -18196,6 +18217,9 @@
     1,
     2
    ]
+  },
+  "env": {
+   "undefined": "strict"
   }
  },
  {
@@ -18908,5 +18932,39 @@
   "env": {
    "autoescape": true
   }
+ },
+ {
+  "name": "dict key str vs int var",
+  "template": "{{ d[iv] is defined }}|{{ d[iv] | default('D') }}|{{ d['1'] }}",
+  "data": {
+   "d": {
+    "1": "str1"
+   },
+   "iv": 1
+  }
+ },
+ {
+  "name": "dict key float str vs float var",
+  "template": "{{ d[8.0] is defined }}|{{ d[8.0] | default('D') }}|{{ d['8.0'] }}",
+  "data": {
+   "d": {
+    "8.0": "v"
+   }
+  }
+ },
+ {
+  "name": "dict key int string literal",
+  "template": "{{ {1: 'a'}[1] }}|{{ {'1': 'a'}[1] is defined }}|{{ {'1': 'a'}['1'] }}",
+  "data": {}
+ },
+ {
+  "name": "dict key float string literal",
+  "template": "{{ {8.0: 'a'}[8.0] }}|{{ {8.0: 'a'}[8] }}|{{ {'8.0': 'a'}[8.0] is defined }}|{{ {'8.0': 'a'}['8.0'] }}",
+  "data": {}
+ },
+ {
+  "name": "dict key bool string literal",
+  "template": "{{ {true: 'a'}[true] }}|{{ {true: 'a'}[1] }}|{{ {true: 'a'}['true'] is defined }}",
+  "data": {}
  }
 ]

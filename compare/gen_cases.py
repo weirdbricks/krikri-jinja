@@ -260,7 +260,7 @@ add("unary plus big int", "{{ +9223372036854775808 }}")
 add("undefined attr of undefined", "{{ missing.foo.bar | default('d') }}")
 add("undefined filter chain", "{{ missing | upper | trim }}|")
 add("undefined concat", "{{ 'a' ~ missing ~ 'b' }}")
-add("undefined eq", "{{ missing == other }} {{ missing == 1 }} {{ missing == none }}")
+add("undefined eq", "{{ missing == other }} {{ missing == 1 }} {{ missing == none }}", undefined="strict")
 add("undefined in list", "{{ missing in [1,2] }}")
 add("undefined iterate", "{% for x in missing %}x{% endfor %}")
 add("undefined arithmetic", "{{ missing + 1 }}")
@@ -1109,7 +1109,7 @@ add("sort stability", "{{ [{'k': 1, 'v': 'a'}, {'k': 1, 'v': 'b'}, {'k': 0, 'v':
 add("undefined nested in loop", "{% for x in [missing] %}{{ x | default('d') }}{% endfor %}")
 add("undefined arithmetic default", "{{ (missing + 1) | default('d') }}")
 add("undefined is defined test", "{{ missing.x is defined }} {{ missing is defined }}")
-add("undefined bool int", "{{ missing == false }} {{ missing == 0 }}")
+add("undefined bool int", "{{ missing == false }} {{ missing == 0 }}", undefined="strict")
 add("undefined truthiness if", "{% if missing %}a{% endif %}|")
 add("undefined in dict", "{{ missing in {'a': 1} }}")
 add("loop var after loop", "{% for i in [1] %}{% endfor %}{{ loop | default('d') }}")
@@ -1531,7 +1531,7 @@ add("int compare big", "{{ 9223372036854775807 > 9223372036854775806 }}")
 add("mod chain neg", "{{ -17 % 5 }} {{ 17 % -5 }} {{ -17 % -5 }}")
 
 # --- undefined deep ------------------------------------------------------------------------
-add("undefined arithmetic compare", "{{ missing == missing }} {{ missing != 1 }}")
+add("undefined arithmetic compare", "{{ missing == missing }} {{ missing != 1 }}", undefined="strict")
 add("undefined concat order", "{{ missing ~ 'a' ~ missing }}")
 add("undefined in tuple", "{{ missing in (1, 2) }}")
 add("undefined min max", "{{ [missing] | min | default('d') }}")
@@ -1732,7 +1732,7 @@ add("sum big chain", "{{ [9223372036854775807, 9223372036854775807, 1] | sum }}"
 # --- errors: final -------------------------------------------------------------------------
 add("deep undefined chain error", "{{ a.b.c.d }}", {"a": {}})
 add("filter on int error", "{{ 5 | upper }}")
-add("test on undefined error", "{{ missing is eq 1 }}")
+add("test on undefined error", "{{ missing is eq 1 }}", undefined="strict")
 add("slice str step float", "{{ 'abc'[::step] }}", {"step": 1.5})
 add("call int attr", "{{ (5).foo() }}")
 add("joiner in nested loop", "{% for a in [1] %}{% for b in [1,2] %}{% set j = joiner(',') %}{{ j() }}{{ b }}{% endfor %}{% endfor %}")
@@ -2048,7 +2048,7 @@ add("sum selectattr chain", "{{ users | selectattr('v') | map(attribute='v') | s
 
 # --- comparisons: cross-type ----------------------------------------------------
 add("eq none vs empty", "{{ none == '' }} {{ none == [] }} {{ none == {} }}")
-add("eq undefined containers", "{{ missing == [1] }} {{ [missing] == [none] }}")
+add("eq undefined containers", "{{ missing == [1] }} {{ [missing] == [none] }}", undefined="strict")
 add("lt bool int mixed", "{{ true < 2 }} {{ false < true }}")
 add("eq tuple nested", "{{ ((1,),) == ((1,),) }}")
 add("eq dict tuple key", "{{ {(1,): 'v'} == {(1,): 'v'} }}")
@@ -2098,7 +2098,7 @@ add("div int float forms", "{{ 6 / 2 }} {{ 6 // 2.0 }} {{ 6.0 // 2 }}")
 add("undefined or undefined", "{{ (missing or other) | default('d') }}")
 add("undefined string op", "{{ missing + 'x' | default('d') }}")
 add("undefined attr in ternary", "{{ missing.a if missing else 'ok' }}")
-add("nested undefined equality", "{{ [missing] == [missing] }}")
+add("nested undefined equality", "{{ [missing] == [missing] }}", undefined="strict")
 
 # --- misc: round 9 -------------------------------------------------------------------------------
 add("set block autoescape upper", "{% set x %}a{% endset %}{{ x | upper }}", autoescape=True)
@@ -2170,7 +2170,7 @@ add("long add chain", "{{ 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 }}")
 # --- undefined: round 6 ---------------------------------------------------------------------------
 add("undefined in filter chain deep", "{{ missing | join(',') | default('d') }}")
 add("undefined attr default chain", "{{ missing.a.b | default('x') }}")
-add("undefined compared to none", "{{ missing == none }} {{ none == missing }}")
+add("undefined compared to none", "{{ missing == none }} {{ none == missing }}", undefined="strict")
 add("undefined with loop var name", "{% for missing in [1] %}{{ missing }}{% endfor %}")
 
 # --- misc: round 10 ----------------------------------------------------------------------------------
@@ -3347,7 +3347,7 @@ add("call block default caller arg", "{% macro m() %}{{ caller(7) }}{% endmacro 
 add("call block default expr", "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a, b=x) m() %}{{ a }}-{{ b }}{% endcall %}", {"x": 7})
 add("call block caller keyword rejected", "{% macro m() %}{{ caller() }}{% endmacro %}{% call m(caller=1) %}x{% endcall %}")
 add("call block default ordering rejected", "{% macro m() %}{{ caller() }}{% endmacro %}{% call(a=1, b) m() %}x{% endcall %}")
-add("tuple test var kept whole", "{{ x is eq y }} {{ x is sameas y }}", {"x": [1, 2]})
+add("tuple test var kept whole", "{{ x is eq y }} {{ x is sameas y }}", {"x": [1, 2]}, undefined="strict")
 add("tuple test double parens", "{{ 1 is eq ((1,2)) }} {{ 1 is eq (1,) }} {{ x is eq ((1,2)) }}", {"x": [1, 2]})
 add("tuple test arg expansion", "{{ 1 is in (1,2) }}")
 add("tuple test eq expansion", "{{ x is eq (1,2) }}", {"x": [1, 2]})
@@ -3429,6 +3429,13 @@ add("markup format filter", "{{ ('<b>%s'|safe) | format('<x>') }}|{{ ('<b>%s'|sa
 add("markup center fill escaped error", "{{ ('<x>'|safe).center(9, '<') }}")
 add("markup center fill markup", "{{ ('<x>'|safe).center(9, ('<')|safe) }}")
 add("markup autoescape container", "{{ ('a'|safe).split('a') }}|{{ ('<a>'|safe) + '<b>' }}|{{ ('<a>'|safe).upper() }}", autoescape=True)
+
+# --- dict key type fidelity (issue #25) ---
+add("dict key str vs int var", "{{ d[iv] is defined }}|{{ d[iv] | default('D') }}|{{ d['1'] }}", {"d": {"1": "str1"}, "iv": 1})
+add("dict key float str vs float var", "{{ d[8.0] is defined }}|{{ d[8.0] | default('D') }}|{{ d['8.0'] }}", {"d": {"8.0": "v"}})
+add("dict key int string literal", "{{ {1: 'a'}[1] }}|{{ {'1': 'a'}[1] is defined }}|{{ {'1': 'a'}['1'] }}")
+add("dict key float string literal", "{{ {8.0: 'a'}[8.0] }}|{{ {8.0: 'a'}[8] }}|{{ {'8.0': 'a'}[8.0] is defined }}|{{ {'8.0': 'a'}['8.0'] }}")
+add("dict key bool string literal", "{{ {true: 'a'}[true] }}|{{ {true: 'a'}[1] }}|{{ {true: 'a'}['true'] is defined }}")
 
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)

@@ -114,9 +114,8 @@ module KrikriJinja
     property host_context : HostContext?
     # Lazy variable source consulted after every scope and before globals.
     property resolver : VariableResolver?
-    # Pre-boxed shared undefined for this context, reused on name misses.
+    # Pre-boxed shared undefined for this context.
     getter undefined_any : AnyValue
-    @named_undefined_cache : Hash(String, AnyValue)
     # Shared with the owning Engine (see Engine#rwlock): @globals/@filters/
     # @tests below are the *same* Hash instances the engine mutates via
     # register_*, so reads here must take the same lock the engine's writes
@@ -174,7 +173,6 @@ module KrikriJinja
       @host_context = nil.as(HostContext?)
       @resolver = nil.as(VariableResolver?)
       @undefined_any = AnyValue.new(@undefined)
-      @named_undefined_cache = {} of String => AnyValue
     end
 
     def [](name : String) : AnyValue
@@ -182,27 +180,16 @@ module KrikriJinja
     end
 
     # The engine's shared Undefined instance carries no name; a lookup miss
-    # hands out a copy tagged with the variable that was missing so error
-    # messages can name it the way real Jinja2 does. Hintless misses for the
-    # same name are memoized: repeated misses (optional vars, `defined`
-    # checks, `loop.parent`) would otherwise allocate on every lookup.
+    # hands out a fresh copy tagged with the variable that was missing so
+    # error messages can name it the way real Jinja2 does. Each miss is a
+    # distinct value (like Ansible's undefined markers), so two `missing`
+    # lookups inside a container comparison do not identity-short-circuit.
     def undefined_named(name : String, hint : String? = nil) : AnyValue
       KrikriJinja.note_miss
-      if hint.nil?
-        if (cached = @named_undefined_cache[name]?)
-          return cached
-        end
-        undefined = @undefined
-        value = undefined.strict? ? StrictUndefined.new(name, undefined.chainable) : Undefined.new(name, undefined.chainable)
-        boxed = AnyValue.new(value)
-        @named_undefined_cache[name] = boxed
-        boxed
-      else
-        undefined = @undefined
-        value = undefined.strict? ? StrictUndefined.new(name, undefined.chainable) : Undefined.new(name, undefined.chainable)
-        value.hint = hint
-        AnyValue.new(value)
-      end
+      undefined = @undefined
+      value = undefined.strict? ? StrictUndefined.new(name, undefined.chainable) : Undefined.new(name, undefined.chainable)
+      value.hint = hint if hint
+      AnyValue.new(value)
     end
 
     # An undefined for an attribute or key *name* that *obj* lacks, with

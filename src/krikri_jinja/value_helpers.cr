@@ -214,12 +214,10 @@ module KrikriJinja
     end
   end
 
-  # A dict LITERAL's string key that looks numeric must not be stored as the
-  # plain string "1": the JSON-round-trip plain-string fallback below would
-  # then let an integer subscript `d[1]` silently hit it, while Python keeps
-  # the string key "1" and int key 1 distinct. Literal keys use the s:
-  # encoding (already used for Markup keys) so they stay separate from host
-  # JSON keys, which arrive as ordinary strings.
+  # A dict LITERAL's string key that looks numeric is stored under the s:
+  # encoding so it stays distinct from an int/float key with the same text
+  # (Python keeps the string key "1" and int key 1 distinct), while host
+  # keys that arrive as ordinary strings remain ordinary strings.
   def self.numeric_string_key?(s : String) : Bool
     s.matches?(/\A-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\z/)
   end
@@ -250,50 +248,13 @@ module KrikriJinja
     end
   end
 
-  # Plain string form of a numeric key, or nil for anything else. Hosts
-  # that hand the engine pre-built dicts through a JSON round trip lose
-  # their YAML key types (a JSON object's keys are always strings), so
-  # an integer YAML key (`7:`) arrives as the plain string "7" while the
-  # subscript still indexes with the real int - the type-preserving
-  # encodings above miss it and the lookup wrongly reports undefined
-  # (robertdebock.tomcat's `_tomcat_unarchive_urls[instance.version]`
-  # became the literal string "undefined" instead of a download URL).
-  # Real Jinja2 matches dict keys by value, so the plain form is tried
-  # as a last resort. Strings deliberately get no fallback here: the
-  # caller has already tried the string itself, and coercing a string
-  # key into a numeric encoding would fabricate matches real Jinja2
-  # does not make.
-  def self.dict_key_plain(v : AnyValue) : String?
-    case k = v.raw
-    when Int64       then k.to_s
-    when BigIntValue then k.value
-    when Float64
-      # The plain to_s form keeps `d[5.7]` hitting the "5.7" string the JSON
-      # round trip stored the float YAML key under (Oefenweb.percona_server's
-      # `percona_server_libmysqlclient_map[percona_server_version]` - real
-      # Python matches float keys by value, d[5.7] hits key 5.7, while the
-      # truncation-only fallback below rendered the whole lookup as
-      # undefined).
-      k.to_s
-    else nil
-    end
-  end
-
-  # The integral-truncation form of a numeric key ("8" for 8.0) - the
-  # int/float key-equivalence fallback dict_lookup tries after the plain
-  # string form (Python: d[8] also hits a float 8.0 key, d[8.0] hits an
-  # int 8 key).
-  def self.dict_key_plain_integral(v : AnyValue) : String?
-    case k = v.raw
-    when Float64
-      (k == k.trunc && k.abs <= 9223372036854775807.0) ? k.trunc.to_i64.to_s : nil
-    else nil
-    end
-  end
-
   # The stored key one lookup resolves to, in precedence order: the
-  # type-preserving encoding, the literal-string encoding, the True/1
-  # equivalence alternate, then the host-JSON plain string fallbacks.
+  # type-preserving encoding, the True/1 equivalence alternate, then the
+  # literal-string encoding for numeric-looking string keys. There is no
+  # plain-string coercion of typed keys: host YAML keys already carry the
+  # type-preserving encoding, and an int/float subscript must not hit an
+  # ordinary string key ("1"/"8.0") the way Python/Ansible keep them
+  # distinct.
   def self.dict_lookup_key(raw : Hash(String, AnyValue), key : AnyValue) : String?
     candidates = [dict_key(key)]
     if alternate = dict_key_alt(key)
@@ -302,18 +263,11 @@ module KrikriJinja
     if string_alt = dict_key_string_alt(key)
       candidates << string_alt
     end
-    if plain = dict_key_plain(key)
-      candidates << plain
-    end
-    if integral = dict_key_plain_integral(key)
-      candidates << integral
-    end
     candidates.find { |candidate| raw.has_key?(candidate) }
   end
 
   # One dict lookup for every call site: the type-preserving encoding,
-  # then the True/1 equivalence alternate, then the plain string form,
-  # then the integral-truncation form.
+  # the True/1 equivalence alternate, then the literal-string encoding.
   def self.dict_lookup(raw : Hash(String, AnyValue), key : AnyValue) : AnyValue?
     if stored = dict_lookup_key(raw, key)
       raw[stored]?
@@ -434,12 +388,17 @@ module KrikriJinja
 
   # Python compares members of containers by identity first, so an undefined
   # or NaN member equals itself.
-  private def self.items_equal(a : AnyValue, b : AnyValue) : Bool
-    a.same?(b) || values_equal(a, b)
+  private def self.items_equal(a : AnyValue, b : AnyValue, lenient_undefined : Bool = false) : Bool
+    a.same?(b) || values_equal(a, b, lenient_undefined)
   end
 
-  # Python-like equality/comparison across values.
-  def self.values_equal(a : AnyValue, b : AnyValue) : Bool # ameba:disable Metrics/CyclomaticComplexity
+  # Python-like equality/comparison across values. An undefined operand
+  # trips equality the way Ansible's undefined marker does (even inside a
+  # container comparison), except the base Undefined an else-less inline
+  # conditional yields, which compares like Jinja2's base Undefined. The
+  # lenient_undefined form preserves membership's non-raising behavior for
+  # non-strict undefined values.
+  def self.values_equal(a : AnyValue, b : AnyValue, lenient_undefined : Bool = false) : Bool # ameba:disable Metrics/CyclomaticComplexity
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)
@@ -447,11 +406,18 @@ module KrikriJinja
       return order == 0
     end
     if x.is_a?(Undefined) || y.is_a?(Undefined)
-      if (x.is_a?(Undefined) && x.strict?) || (y.is_a?(Undefined) && y.strict?)
+      if lenient_undefined
+        if (x.is_a?(Undefined) && x.strict?) || (y.is_a?(Undefined) && y.strict?)
+          offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
+          raise KrikriJinja.undefined_error(offending)
+        end
+        return x.is_a?(Undefined) && y.is_a?(Undefined)
+      end
+      unless x.is_a?(CondExprUndefined) && y.is_a?(CondExprUndefined)
         offending = x.is_a?(Undefined) ? x.as(Undefined) : y.as(Undefined)
         raise KrikriJinja.undefined_error(offending)
       end
-      return x.is_a?(Undefined) && y.is_a?(Undefined)
+      return true
     end
     if x.nil? && y.nil?
       true
@@ -492,13 +458,13 @@ module KrikriJinja
       x == y
     elsif x.is_a?(Array) && y.is_a?(Array)
       return false unless x.size == y.size
-      x.zip(y).all? { |p, q| items_equal(p, q) }
+      x.zip(y).all? { |p, q| items_equal(p, q, lenient_undefined) }
     elsif x.is_a?(Hash) && y.is_a?(Hash)
       return false unless x.size == y.size
-      x.all? { |k, v| y.has_key?(k) && items_equal(v, y[k]) }
+      x.all? { |k, v| y.has_key?(k) && items_equal(v, y[k], lenient_undefined) }
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
-      x.items.zip(y.items).all? { |p, q| items_equal(p, q) }
+      x.items.zip(y.items).all? { |p, q| items_equal(p, q, lenient_undefined) }
     elsif x.is_a?(RangeValue) && y.is_a?(RangeValue)
       x.equals?(y)
     elsif x.is_a?(BoundMethod) && y.is_a?(BoundMethod)
@@ -686,11 +652,11 @@ module KrikriJinja
         raise KrikriJinja.string_in_error(item)
       end
     when Array
-      c.any? { |x| values_equal(x, item) }
+      c.any? { |x| values_equal(x, item, lenient_undefined: true) }
     when TupleValue
-      c.items.any? { |x| values_equal(x, item) }
+      c.items.any? { |x| values_equal(x, item, lenient_undefined: true) }
     when GeneratorValue
-      c.materialize.any? { |x| values_equal(x, item) }
+      c.materialize.any? { |x| values_equal(x, item, lenient_undefined: true) }
     when RangeValue
       case it = item.raw
       when Undefined

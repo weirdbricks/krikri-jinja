@@ -1309,7 +1309,7 @@ module KrikriJinja
       body = node.body
       if (plural = node.plural) && (count_var = node.plural_count || node.count_var)
         count = @ctx[count_var]
-        body = plural unless KrikriJinja.values_equal(count, AnyValue.new(1_i64))
+        body = plural unless KrikriJinja.values_equal(count, AnyValue.new(1_i64), lenient_undefined: true)
       end
       trimmed = node.trimmed.nil? ? @engine.i18n_trimmed : node.trimmed.not_nil!
       trimmed ? trimmed_trans_body(body) : body
@@ -2253,9 +2253,8 @@ module KrikriJinja
       end
       result = case raw = obj.raw
                when Hash
-                 # Shared lookup so the JSON-round-trip plain-string
-                 # fallback (value_helpers.cr) stays in sync with the
-                 # type-preserving encodings here.
+                 # Shared lookup so the type-preserving key encodings
+                 # (value_helpers.cr) stay in sync across every call site.
                  KrikriJinja.dict_lookup(raw, key) || method_subscript(obj, key) || dict_subscript_miss(obj, raw, key)
                when Array
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
