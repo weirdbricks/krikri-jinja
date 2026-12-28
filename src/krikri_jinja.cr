@@ -363,6 +363,7 @@ module KrikriJinja
     case v = x
     when AnyValue  then v
     when JSON::Any then from_json_any(v)
+    when Bytes     then AnyValue.new(BytesValue.new(v.dup))
     when Array     then AnyValue.new(v.map { |e| wrap_value(e) })
     when Hash
       h = {} of String => AnyValue
@@ -381,7 +382,9 @@ module KrikriJinja
     when Undefined
       raise KrikriJinja.undefined_error(raw) if raw.strict?
       JSON::Any.new(nil)
-    when TupleValue     then JSON::Any.new(raw.items.map { |item| to_json_any(item) })
+    when TupleValue then JSON::Any.new(raw.items.map { |item| to_json_any(item) })
+    when BytesValue
+      raise TemplateError.new("Object of type bytes is not JSON serializable", 0, kind: ErrorKind::Type)
     when GeneratorValue then JSON::Any.new(raw.materialize.map { |item| to_json_any(item) })
     when Array          then JSON::Any.new(raw.map { |item| to_json_any(item) })
     when Hash

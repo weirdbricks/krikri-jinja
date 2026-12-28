@@ -106,6 +106,7 @@ module KrikriJinja
             when Array          then raw
             when GeneratorValue then raw.materialize
             when TupleValue     then raw.items
+            when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
             when RangeValue     then raw.to_a
             when Undefined
               raise KrikriJinja.undefined_error(raw) if raw.strict?
@@ -198,7 +199,7 @@ module KrikriJinja
         empty_sequence_undefined(c, "No last item, sequence was empty.")
     end
     unless raw.is_a?(Array) || raw.is_a?(String) || raw.is_a?(Markup) || raw.is_a?(Hash) ||
-           raw.is_a?(TupleValue) || raw.is_a?(RangeValue) || raw.is_a?(Undefined)
+           raw.is_a?(TupleValue) || raw.is_a?(BytesValue) || raw.is_a?(RangeValue) || raw.is_a?(Undefined)
       label = KrikriJinja.type_label(v)
       raise TemplateError.new("'#{label}' object is not reversible", 0,
         kind: ErrorKind::Type, operand_types: [label])
@@ -230,6 +231,8 @@ module KrikriJinja
       AnyValue.new(raw.as(Markup).value)
     when TupleValue
       raw.items.all? { |i| !unique_hash_key(i).nil? } ? value : nil
+    when BytesValue
+      value
     else
       nil
     end
@@ -1356,6 +1359,7 @@ module KrikriJinja
     when Float64     then KrikriJinja.format_float(raw)
     when String      then KrikriJinja.py_repr_string(raw)
     when Markup      then "Markup(#{KrikriJinja.py_repr_string(raw.value)})"
+    when BytesValue  then KrikriJinja.py_repr_bytes(raw.bytes)
     when RangeValue  then raw.repr
     when TupleValue
       if raw.items.size == 1
@@ -1477,6 +1481,7 @@ module KrikriJinja
   def self.length_of(v : AnyValue) : Int64
     case raw = v.raw
     when String      then raw.size.to_i64
+    when BytesValue  then raw.bytes.size.to_i64
     when BigIntValue then raise TemplateError.new("object of type 'int' has no len()", 0, kind: ErrorKind::Type)
     when Array       then raw.size.to_i64
     when Hash        then raw.size.to_i64
@@ -1498,6 +1503,7 @@ module KrikriJinja
     when Array          then raw
     when GeneratorValue then raw.materialize
     when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
+    when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
     when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0, kind: ErrorKind::Type)
     when BoundMethod
       raise TemplateError.new("'#{raw.type_name}' object is not iterable", 0,
@@ -1757,6 +1763,7 @@ module KrikriJinja
       else
         raw.field(name) || PyMethods.lookup(obj, name)
       end
+    when BytesValue then PyMethods.lookup(obj, name)
     when Array, String
       case name
       when "first"
@@ -1906,6 +1913,8 @@ module KrikriJinja
     when String  then json_string(io, v)
     when Markup
       json_string(io, v.value)
+    when BytesValue
+      raise TemplateError.new("Object of type bytes is not JSON serializable", 0, kind: ErrorKind::Type)
     when HostObject then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, prefix, depth)
     when TupleValue then json_write(io, v.items, prefix, depth)
     when RangeValue

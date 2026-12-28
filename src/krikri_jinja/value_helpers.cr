@@ -14,6 +14,7 @@ module KrikriJinja
     when Array       then !v.empty?
     when Hash        then !v.empty?
     when TupleValue  then !v.items.empty?
+    when BytesValue  then !v.bytes.empty?
     when RangeValue  then v.length > 0
     when Markup      then !v.value.empty?
     when HostObject  then v.truthy?
@@ -36,6 +37,7 @@ module KrikriJinja
     when Array                    then "list"
     when Hash                     then "dict"
     when TupleValue               then "tuple"
+    when BytesValue               then "bytes"
     when RangeValue               then "range"
     when Namespace                then "Namespace"
     when Cycler                   then "Cycler"
@@ -60,6 +62,7 @@ module KrikriJinja
     when Int32, Int64, Int128, UInt32, UInt64, UInt128 then "int"
     when Float32, Float64                              then "float"
     when String                                        then "str"
+    when Bytes                                         then "bytes"
     when Array                                         then "list"
     when Hash                                          then "dict"
     else                                                    "object"
@@ -105,6 +108,7 @@ module KrikriJinja
           else
             "(" + v.items.map { |x| stringify_repr(x) }.join(", ") + ")"
           end
+        when BytesValue    then py_repr_bytes(v.bytes)
         when RangeValue    then v.repr
         when Hash          then "{" + v.map { |k, x| "#{dict_key_repr(k)}: #{stringify_repr(x)}" }.join(", ") + "}"
         when BoundMethod   then v.text
@@ -176,6 +180,36 @@ module KrikriJinja
     end
   end
 
+  # CPython bytes repr: b'...' with single quotes preferred (double when
+  # the value contains ' but not "), printable ASCII kept, everything else
+  # escaped as \xHH except \n, \r, \t and backslash/quote.
+  def self.py_repr_bytes(bytes : Bytes) : String
+    single = '\''.ord.to_u8
+    double = '"'.ord.to_u8
+    quote = bytes.includes?(single) && !bytes.includes?(double) ? '"' : '\''
+    qbyte = quote.ord.to_u8
+    String.build do |io|
+      io << 'b' << quote
+      bytes.each do |b|
+        case b
+        when 0x5c_u8 then io << "\\"
+        when 0x0a_u8 then io << "\\n"
+        when 0x0d_u8 then io << "\\r"
+        when 0x09_u8 then io << "\\t"
+        else
+          if b == qbyte
+            io << '\\' << quote
+          elsif 0x20_u8 <= b <= 0x7e_u8
+            io << b.to_i32.unsafe_chr
+          else
+            io << "\\x" << b.to_s(16).rjust(2, '0')
+          end
+        end
+      end
+      io << quote
+    end
+  end
+
   # repr-style for lists/dicts inside stringification.
   def self.stringify_repr(value : AnyValue) : String
     case v = value.raw
@@ -210,6 +244,11 @@ module KrikriJinja
     when Undefined then "#{KEY_MARKER}u"
     when TupleValue
       "#{KEY_MARKER}t:" + k.items.map { |i| dict_key(i) }.join("\u0001")
+    when BytesValue
+      hex = String.build do |io|
+        k.bytes.each { |b| io << b.to_s(16).rjust(2, '0') }
+      end
+      "#{KEY_MARKER}y:#{hex}"
     else "#{KEY_MARKER}s:#{stringify(v)}"
     end
   end
@@ -301,6 +340,10 @@ module KrikriJinja
     when "t"
       items = body[2..].split("\u0001").map { |item| decode_key(item) }
       AnyValue.new(TupleValue.new(items))
+    when "y"
+      hex = val
+      raw = Bytes.new(hex.size // 2) { |i| hex[i * 2, 2].to_u8(16) }
+      AnyValue.new(BytesValue.new(raw))
     else AnyValue.new(val)
     end
   end
@@ -465,6 +508,8 @@ module KrikriJinja
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
       x.items.zip(y.items).all? { |p, q| items_equal(p, q, lenient_undefined) }
+    elsif x.is_a?(BytesValue) && y.is_a?(BytesValue)
+      x.bytes == y.bytes
     elsif x.is_a?(RangeValue) && y.is_a?(RangeValue)
       x.equals?(y)
     elsif x.is_a?(BoundMethod) && y.is_a?(BoundMethod)
@@ -553,9 +598,28 @@ module KrikriJinja
         i += 1
       end
       x.items.size <=> y.items.size
+    elsif x.is_a?(BytesValue) && y.is_a?(BytesValue)
+      bytes_cmp(x.bytes, y.bytes)
     else
       raise KrikriJinja.comparison_error(a, b, op)
     end
+  end
+
+  # Python iterates bytes as 0..255 ints; Slice#map would return a Slice.
+  def self.bytes_to_ints(bytes : Bytes) : Array(AnyValue)
+    Array(AnyValue).new(bytes.size) { |i| AnyValue.new(bytes[i].to_i64) }
+  end
+
+  # Unsigned lexicographic ordering of two byte sequences.
+  def self.bytes_cmp(a : Bytes, b : Bytes) : Int32
+    limit = Math.min(a.size, b.size)
+    i = 0
+    while i < limit
+      c = a[i] <=> b[i]
+      return c if c != 0
+      i += 1
+    end
+    a.size <=> b.size
   end
 
   def self.big_string_cmp(a : String, b : String) : Int32
@@ -655,6 +719,8 @@ module KrikriJinja
       c.any? { |x| values_equal(x, item, lenient_undefined: true) }
     when TupleValue
       c.items.any? { |x| values_equal(x, item, lenient_undefined: true) }
+    when BytesValue
+      bytes_contains?(c.bytes, item)
     when GeneratorValue
       c.materialize.any? { |x| values_equal(x, item, lenient_undefined: true) }
     when RangeValue
@@ -699,6 +765,37 @@ module KrikriJinja
     else
       raise TemplateError.new("argument of type '#{KrikriJinja.type_label(container)}' is not iterable", 0, kind: ErrorKind::Type)
     end
+  end
+
+  # Python's `x in bytes`: an int checks for that byte value (range-checked),
+  # a bytes value checks for a subsequence; anything else is a TypeError.
+  private def self.bytes_contains?(haystack : Bytes, item : AnyValue) : Bool
+    case it = item.raw
+    when Int64, Bool, BigIntValue
+      n = it.is_a?(Int64) ? it : (it.is_a?(Bool) ? (it ? 1_i64 : 0_i64) : nil)
+      unless n
+        fail_bytes_member(it)
+      end
+      raise TemplateError.new("byte must be in range(0, 256)", 0, kind: ErrorKind::Runtime) unless 0 <= n <= 255
+      haystack.includes?(n.to_u8)
+    when BytesValue
+      needle = it.bytes
+      return true if needle.empty?
+      return false if needle.size > haystack.size
+      i = 0
+      while i <= haystack.size - needle.size
+        return true if haystack[i, needle.size] == needle
+        i += 1
+      end
+      false
+    else
+      raise TemplateError.new("a bytes-like object is required, not '#{type_label(item)}'", 0,
+        kind: ErrorKind::Type, operand_types: [type_label(item)])
+    end
+  end
+
+  private def self.fail_bytes_member(v : AnyV) : NoReturn
+    raise TemplateError.new("'#{type_label(v)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
   end
 
   def self.unhashable_type(v : AnyValue) : String?

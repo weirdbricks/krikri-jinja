@@ -13192,6 +13192,151 @@
   "data": {}
  },
  {
+  "name": "bytes encode",
+  "template": "{{ 'abc'.encode('utf-8') }} {{ ''.encode() }} {{ '\u00e9'.encode('utf-8') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes encode errors",
+  "template": "{{ '\u00e9'.encode('ascii','ignore') }} {{ '\u00e9'.encode('ascii','replace') }} {{ '\u00e9'.encode('latin-1') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes encode kwargs",
+  "template": "{{ 'abc'.encode(encoding='utf-8', errors='strict') }} {{ '\u00e9'.encode('utf-8', errors='ignore') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes encode error",
+  "template": "{{ '\u00e9'.encode('ascii') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes encode unknown encoding",
+  "template": "{{ 'abc'.encode('bogus') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes repr",
+  "template": "{{ 'abc'.encode() }} {{ ['abc'.encode()] }} {{ {'a': 'abc'.encode()} }} {{ 'abc'.encode() ~ 'x' }} {{ 'abc'.encode() | string }} {{ 'abc'.encode() | pprint }}",
+  "data": {}
+ },
+ {
+  "name": "bytes repr quoting",
+  "template": "{{ \"a'b\".encode() }} {{ 'a\"b'.encode() }} {{ '\\n\\t'.encode() }} {{ '\u00e9'.encode('utf-8') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes decode",
+  "template": "{{ 'abc'.encode().decode() }} {{ '\u00e9'.encode('utf-8').decode() }} {{ '\u00e9'.encode('latin-1').decode('latin-1') }} {{ '\u00e9'.encode('utf-8').decode('ascii','ignore') }} {{ '\u00e9'.encode('utf-8').decode('ascii','replace') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes decode error",
+  "template": "{{ '\u00e9'.encode('utf-8').decode('ascii') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes hex",
+  "template": "{{ 'abc'.encode().hex() }} {{ 'abc'.encode().hex('-') }} {{ 'abc'.encode().hex(' ', 2) }} {{ 'abc'.encode().hex(' ', -2) }}",
+  "data": {}
+ },
+ {
+  "name": "bytes equality",
+  "template": "{{ 'abc'.encode() == 'abc'.encode() }} {{ 'abc'.encode() == 'abd'.encode() }} {{ 'abc'.encode() == 'abc' }} {{ 'abc'.encode() == [97,98,99] }} {{ 'abc'.encode() < 'abd'.encode() }} {{ 'abc'.encode() <= 'abc'.encode() }}",
+  "data": {}
+ },
+ {
+  "name": "bytes ordering error",
+  "template": "{{ 'abc'.encode() < 'abc' }}",
+  "data": {}
+ },
+ {
+  "name": "bytes sequence",
+  "template": "{{ 'abc'.encode() | length }} {{ 'abc'.encode() | list }} {{ 'abc'.encode()[0] }} {{ 'abc'.encode()[1:] }} {{ 'abc'.encode()[::-1] }} {{ 'abc'.encode() | first }} {{ 'abc'.encode() | last }} {{ 'abc'.encode() | join('-') }}",
+  "data": {}
+ },
+ {
+  "name": "bytes iteration and ops",
+  "template": "{% for x in 'abc'.encode() %}{{ x }},{% endfor %} {{ 'abc'.encode() + 'def'.encode() }} {{ 'abc'.encode() * 2 }}",
+  "data": {}
+ },
+ {
+  "name": "bytes membership",
+  "template": "{{ 97 in 'abc'.encode() }} {{ 98 in 'abc'.encode() }} {{ 100 in 'abc'.encode() }} {{ 'bc'.encode() in 'abc'.encode() }} {{ 'z'.encode() in 'abc'.encode() }}",
+  "data": {}
+ },
+ {
+  "name": "bytes membership type error",
+  "template": "{{ 'abc' in 'abc'.encode() }}",
+  "data": {}
+ },
+ {
+  "name": "bytes membership range error",
+  "template": "{{ 300 in 'abc'.encode() }}",
+  "data": {}
+ },
+ {
+  "name": "bytes tests",
+  "template": "{{ 'abc'.encode() is sequence }} {{ 'abc'.encode() is iterable }} {{ 'abc'.encode() is string }} {{ 'abc'.encode() is number }} {{ not ''.encode() }} {{ 'y' if 'abc'.encode() }}",
+  "data": {}
+ },
+ {
+  "name": "bytes tojson error",
+  "template": "{{ 'abc'.encode() | tojson }}",
+  "data": {}
+ },
+ {
+  "name": "bytes sort unique",
+  "template": "{{ 'cba'.encode() | sort }} {{ 'aab'.encode() | unique | list }}",
+  "data": {}
+ },
+ {
+  "name": "bytes concat error",
+  "template": "{{ 'a'.encode() + 'b' }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes",
+  "template": "{{ (255).to_bytes(2, 'big') }} {{ (255).to_bytes() }} {{ (255).to_bytes(2) }} {{ (0).to_bytes(2, 'little') }} {{ (-1).to_bytes(1, signed=true) }} {{ (256).to_bytes(2, 'little') }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes kwargs",
+  "template": "{{ (0).to_bytes(length=2, byteorder='little') }} {{ (-2).to_bytes(1, signed=true) }} {{ (127).to_bytes(1, signed=true) }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes overflow error",
+  "template": "{{ (256).to_bytes(1) }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes negative error",
+  "template": "{{ (-1).to_bytes(1) }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes neg length error",
+  "template": "{{ (0).to_bytes(-1) }}",
+  "data": {}
+ },
+ {
+  "name": "int to_bytes bad byteorder error",
+  "template": "{{ (0).to_bytes(1, 'mid') }}",
+  "data": {}
+ },
+ {
+  "name": "int from_bytes bytes",
+  "template": "{{ (0).from_bytes('ab'.encode()) }} {{ (0).from_bytes('ab'.encode(), 'little') }} {{ (0).from_bytes('\u00e9'.encode('utf-8'), signed=true) }} {{ (0).from_bytes(''.encode()) }}",
+  "data": {}
+ },
+ {
+  "name": "int from_bytes bytes errors",
+  "template": "{{ (0).from_bytes('abc') }}",
+  "data": {}
+ },
+ {
   "name": "float methods",
   "template": "{{ (2.0).is_integer() }} {{ (0.1).as_integer_ratio() }} {{ (-2.5).hex() }} {{ (5e-324).hex() }} {{ (1.0).fromhex('0x1.8p1') }} {{ (2.5).real }} {{ (2.5).imag }}",
   "data": {}

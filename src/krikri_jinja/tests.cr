@@ -25,8 +25,8 @@ module KrikriJinja
   register_test("float") { |v, _a, _k, _c| v.raw.is_a?(Float64) }
   register_test("boolean") { |v, _a, _k, _c| v.raw.is_a?(Bool) }
   register_test("mapping") { |v, _a, _k, _c| v.raw.is_a?(Hash) }
-  register_test("sequence") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
-  register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
+  register_test("sequence") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(BytesValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
+  register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(BytesValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
   register_test("callable") { |v, _a, _k, _c| v.raw.is_a?(Callable) || v.raw.is_a?(Undefined) }
   register_test("sameas") do |v, args, kwargs, _c|
     other = args[0]? || kwargs["other"]?
@@ -104,6 +104,7 @@ module KrikriJinja
     when {BigIntValue, BigIntValue} then a.value == b.value
     when {String, String}           then a.same?(b) || a == b
     when {TupleValue, TupleValue}   then a.same?(b)
+    when {BytesValue, BytesValue}   then a.same?(b)
     when {RangeValue, RangeValue}   then a.same?(b)
     when {Array, Array}             then a.same?(b)
     when {Hash, Hash}               then a.same?(b)

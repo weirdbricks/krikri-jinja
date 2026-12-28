@@ -60,6 +60,7 @@ module KrikriJinja
       when Array      then theirs.is_a?(Array) && mine.same?(theirs)
       when Hash       then theirs.is_a?(Hash) && mine.same?(theirs)
       when TupleValue then theirs.is_a?(TupleValue) && mine.same?(theirs)
+      when BytesValue then theirs.is_a?(BytesValue) && mine.bytes == theirs.bytes
       when LoopObject then theirs.is_a?(LoopObject) && mine.same?(theirs)
       when Callable   then theirs.is_a?(Callable) && mine.same?(theirs)
       else                 mine == theirs || (mine.is_a?(BigIntValue) && theirs.is_a?(BigIntValue) && mine.value == theirs.value)

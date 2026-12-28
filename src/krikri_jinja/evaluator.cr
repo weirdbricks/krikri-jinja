@@ -117,6 +117,8 @@ module KrikriJinja
         first.raw.as(RangeValue).to_a
       elsif first.raw.is_a?(TupleValue)
         first.raw.as(TupleValue).items
+      elsif first.raw.is_a?(BytesValue)
+        KrikriJinja.bytes_to_ints(first.raw.as(BytesValue).bytes)
       elsif first.raw.is_a?(Hash)
         first.raw.as(Hash).keys.map { |k| KrikriJinja.decode_key(k) }
       elsif first.raw.is_a?(GeneratorValue)
@@ -372,6 +374,7 @@ module KrikriJinja
     unpacked : Array(AnyValue) = case raw = value.raw
     when Array          then raw
     when TupleValue     then raw.items
+    when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
     when RangeValue     then raw.to_a
     when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
     when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
@@ -903,7 +906,7 @@ module KrikriJinja
       return if saw_literal || chunks.size != 1
       value = chunks[0]
       case value.raw
-      when Array, Hash, TupleValue, Int64, Float64, Bool, Nil, BigIntValue, BoundMethod,
+      when Array, Hash, TupleValue, BytesValue, Int64, Float64, Bool, Nil, BigIntValue, BoundMethod,
            RangeValue, Namespace, Cycler, Joiner, MacroCallable, LoopObject, LoopCallable
         value
       else
@@ -1087,6 +1090,7 @@ module KrikriJinja
           raw.keys.map { |k| KrikriJinja.decode_key(k) }
         end
       when TupleValue then raw.items
+      when BytesValue then KrikriJinja.bytes_to_ints(raw.bytes)
       when RangeValue then raw.to_a
       when Undefined
         raise KrikriJinja.undefined_error(raw.as(Undefined), node.line) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
@@ -1600,6 +1604,7 @@ module KrikriJinja
       when String, Markup then "str"
       when Array          then "list"
       when TupleValue     then "tuple"
+      when BytesValue     then "bytes"
       end
     end
 
@@ -1700,6 +1705,7 @@ module KrikriJinja
       when {Float64, BigIntValue}     then a + b.to_f64
       when {Array, Array}             then a + b
       when {TupleValue, TupleValue}   then TupleValue.new(a.items + b.items)
+      when {BytesValue, BytesValue}   then BytesValue.new(concat_bytes(a.bytes, b.bytes))
       else
         x = as_int(a)
         y = as_int(b)
@@ -1724,6 +1730,11 @@ module KrikriJinja
             raise concat_error(a, b, "list", line)
           elsif a.is_a?(TupleValue)
             raise concat_error(a, b, "tuple", line)
+          elsif a.is_a?(BytesValue)
+            if b.is_a?(String) || b.is_a?(Markup)
+              raise TemplateError.new("can't concat str to bytes", line, kind: ErrorKind::Type)
+            end
+            raise concat_error(a, b, "bytes", line)
           end
           raise operand_error(a, b, "+", line)
         end
@@ -1772,6 +1783,21 @@ module KrikriJinja
       out_items = [] of AnyValue
       (n > 0 ? n : 0).times { out_items.concat(items.items) }
       TupleValue.new(out_items)
+    end
+
+    private def concat_bytes(a : Bytes, b : Bytes) : Bytes
+      result = Bytes.new(a.size + b.size, 0_u8)
+      a.copy_to(result)
+      b.copy_to(result[a.size, b.size])
+      result
+    end
+
+    private def repeat_bytes(bytes : Bytes, n : Int64) : Bytes
+      return Bytes.new(0) if n <= 0 || bytes.empty?
+      raise TemplateError.new("memory error", 0) if n > 50_000_000 // bytes.size
+      result = Bytes.new(bytes.size * n.to_i32, 0_u8)
+      n.to_i32.times { |i| bytes.copy_to(result[i * bytes.size, bytes.size]) }
+      result
     end
 
     private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
@@ -1825,6 +1851,14 @@ module KrikriJinja
         repeat_tuple(b, a)
       when {Bool, TupleValue}
         repeat_tuple(b, a ? 1i64 : 0i64)
+      when {BytesValue, Int64}
+        BytesValue.new(repeat_bytes(a.bytes, b))
+      when {BytesValue, Bool}
+        BytesValue.new(repeat_bytes(a.bytes, b ? 1i64 : 0i64))
+      when {Int64, BytesValue}
+        BytesValue.new(repeat_bytes(b.bytes, a))
+      when {Bool, BytesValue}
+        BytesValue.new(repeat_bytes(b.bytes, a ? 1i64 : 0i64))
       else
         x = as_int(a)
         y = as_int(b)
@@ -2266,6 +2300,16 @@ module KrikriJinja
                    pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
                    (0 <= pos < raw.size) ? raw[pos.to_i32] : nil
                  end
+               when BytesValue
+                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
+                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 idx = k
+                 bytes = raw.as(BytesValue).bytes
+                 if idx < -bytes.size.to_i64 || idx >= bytes.size.to_i64
+                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
+                 end
+                 pos = (idx < 0 ? bytes.size.to_i64 + idx : idx)
+                 (0 <= pos < bytes.size) ? AnyValue.new(bytes[pos.to_i32].to_i64) : nil
                when String
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
@@ -2380,7 +2424,7 @@ module KrikriJinja
       end
 
       case raw = obj.raw
-      when String, Markup, Array, TupleValue, RangeValue
+      when String, Markup, Array, TupleValue, RangeValue, BytesValue
         step = slice_int_arg(raw_step, expr.line) || 1i64
         raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
         start_i = slice_int_arg(raw_start, expr.line)
@@ -2398,6 +2442,12 @@ module KrikriJinja
         when TupleValue
           idxs = slice_indices(raw.items.size, start_i, stop_i, step)
           AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+        when BytesValue
+          bytes = raw.bytes
+          idxs = slice_indices(bytes.size, start_i, stop_i, step)
+          result = Bytes.new(idxs.size, 0_u8)
+          idxs.each_with_index { |i, j| result[j] = bytes[i] }
+          AnyValue.new(BytesValue.new(result))
         else
           AnyValue.new(raw.as(RangeValue).slice(start_i, stop_i, step))
         end

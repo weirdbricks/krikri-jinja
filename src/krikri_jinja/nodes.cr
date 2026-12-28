@@ -47,6 +47,24 @@ module KrikriJinja
     end
   end
 
+  # A Python `bytes` value (an immutable byte sequence), produced by
+  # `str.encode`, `int.to_bytes` and bytes methods. `repr`/`str` render as
+  # `b'...'`; iteration and indexing yield ints like Python 3.
+  class BytesValue
+    getter bytes : Bytes
+
+    def initialize(@bytes : Bytes)
+    end
+
+    def self.from_string(s : String) : BytesValue
+      new(s.to_slice.dup)
+    end
+
+    def size : Int32
+      @bytes.size
+    end
+  end
+
   # Base class for an opaque, caller-supplied context handed to registered
   # filters, tests, and functions. Hosts that need controller-side state
   # (variable scope, role paths, plugin runners) subclass this and read it
@@ -317,7 +335,7 @@ module KrikriJinja
   # Anything a filter/test/global function may return.
   alias AnyV = Bool? | Int64 | Float64 | String | BigIntValue | Array(AnyValue) |
                Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | Undefined | TupleValue | GeneratorValue | RangeValue |
-               HostObject
+               BytesValue | HostObject
 
   # A host-defined value type (a date, a duration, ...) taking part in
   # templates through Python-style hooks. Every hook has a default that

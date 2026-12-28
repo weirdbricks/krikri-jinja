@@ -1,10 +1,11 @@
 require "big"
 
 module KrikriJinja
-  # Python's public methods and attributes of str, list, tuple, dict, int and
-  # float as templates reach them through `value.name`, with CPython's argument
-  # handling and error texts. Methods that need a bytes type (str.encode,
-  # int.to_bytes) are not provided.
+  # Python's public methods and attributes of str, list, tuple, dict, int,
+  # float and bytes as templates reach them through `value.name`, with
+  # CPython's argument handling and error texts. `str.encode` and
+  # `int.to_bytes` produce the runtime `bytes` value; `bytes.decode` and
+  # `bytes.hex` convert it back to text or display it.
   module PyMethods
     alias Args = Array(AnyValue)
     alias Kwargs = Hash(String, AnyValue)
@@ -13,7 +14,7 @@ module KrikriJinja
       "capitalize", "casefold", "center", "count", "endswith", "expandtabs", "find", "format",
       "format_map", "index", "isalnum", "isalpha", "isascii", "isdecimal", "isdigit",
       "isidentifier", "islower", "isnumeric", "isprintable", "isspace", "istitle", "isupper",
-      "join", "ljust", "lower", "lstrip", "maketrans", "partition", "removeprefix",
+      "join", "ljust", "lower", "lstrip", "maketrans", "partition", "removeprefix", "encode",
       "removesuffix", "replace", "rfind", "rindex", "rjust", "rpartition", "rsplit", "rstrip",
       "split", "splitlines", "startswith", "strip", "swapcase", "title", "translate", "upper",
       "zfill",
@@ -21,8 +22,9 @@ module KrikriJinja
     LIST_METHODS  = Set{"append", "clear", "copy", "count", "extend", "index", "insert", "pop", "remove", "reverse", "sort"}
     TUPLE_METHODS = Set{"count", "index"}
     DICT_METHODS  = Set{"clear", "copy", "fromkeys", "get", "items", "keys", "pop", "popitem", "setdefault", "update", "values"}
-    INT_METHODS   = Set{"as_integer_ratio", "bit_count", "bit_length", "conjugate", "from_bytes", "is_integer"}
+    INT_METHODS   = Set{"as_integer_ratio", "bit_count", "bit_length", "conjugate", "from_bytes", "is_integer", "to_bytes"}
     FLOAT_METHODS = Set{"as_integer_ratio", "conjugate", "fromhex", "hex", "is_integer"}
+    BYTES_METHODS = Set{"decode", "hex"}
 
     # Widest string a padding method builds.
     MAX_WIDTH = 50_000_000
@@ -34,6 +36,8 @@ module KrikriJinja
         bind(obj, "str", name) { |args, kwargs| str_call(raw.value, name, args, kwargs, true) } if STR_METHODS.includes?(name)
       when String
         bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_METHODS.includes?(name)
+      when BytesValue
+        bind(obj, "bytes", name) { |args, kwargs| bytes_call(raw, name, args, kwargs) } if BYTES_METHODS.includes?(name)
       when Array
         bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_METHODS.includes?(name)
       when TupleValue
@@ -239,6 +243,7 @@ module KrikriJinja
         str_expandtabs(s, size ? int_arg(size) : 8_i64, markup)
       when "maketrans" then str_maketrans(args, kwargs)
       when "translate" then str_translate(s, one_arg(qual, args, kwargs), markup)
+      when "encode"    then str_encode(s, args, kwargs)
       else                  fail("unknown method #{name}")
       end
     end
@@ -638,6 +643,206 @@ module KrikriJinja
       str_result(result, markup)
     end
 
+    # --- str.encode / bytes ---------------------------------------------------
+
+    # Supported Python codecs and their aliases. Anything else raises the
+    # LookupError text CPython prints ("unknown encoding: X").
+    private def self.codec_name(encoding : String) : String?
+      key = encoding.downcase.gsub(/[-_ ]/, "")
+      case key
+      when "utf8", "u8", "utf"                 then "utf-8"
+      when "ascii", "usascii", "646"           then "ascii"
+      when "latin1", "latin", "l1", "iso88591" then "latin-1"
+      else                                          nil
+      end
+    end
+
+    private def self.encoding_arg(v : AnyValue, qual : String, param : String) : String
+      str_of(v) || fail("#{qual}() argument '#{param}' must be str, not #{arg_type_name(v)}")
+    end
+
+    private def self.str_encode(s : String, args : Args, kwargs : Kwargs) : AnyValue
+      enc_arg, err_arg = bind_params("encode", args, kwargs, ["encoding", "errors"])
+      encoding = enc_arg ? encoding_arg(enc_arg, "encode", "encoding") : "utf-8"
+      errors = err_arg ? encoding_arg(err_arg, "encode", "errors") : "strict"
+      codec = codec_name(encoding) || fail("unknown encoding: #{encoding}")
+      val(BytesValue.new(encode_text(s, codec, errors)))
+    end
+
+    private def self.encode_text(s : String, codec : String, errors : String) : Bytes
+      case codec
+      when "utf-8"
+        BytesValue.from_string(s).bytes
+      when "ascii", "latin-1"
+        limit = codec == "ascii" ? 0x80 : 0x100
+        io = IO::Memory.new
+        s.each_char_with_index do |c, i|
+          if c.ord < limit
+            io.write_byte(c.ord.to_u8)
+          else
+            case errors
+            when "strict"
+              fail("'#{codec}' codec can't encode character '#{py_unicode_escape(c)}' in position #{i}: ordinal not in range(#{limit})")
+            when "ignore"
+            when "replace"
+              io.write_byte('?'.ord.to_u8)
+            else
+              fail("unknown error handler name '#{errors}'")
+            end
+          end
+        end
+        io.to_slice.dup
+      else
+        fail("unknown encoding: #{codec}")
+      end
+    end
+
+    private def self.py_unicode_escape(c : Char) : String
+      cp = c.ord
+      if cp < 0x100
+        "\\x#{cp.to_s(16).rjust(2, '0')}"
+      elsif cp < 0x10000
+        "\\u#{cp.to_s(16).rjust(4, '0')}"
+      else
+        "\\U#{cp.to_s(16).rjust(8, '0')}"
+      end
+    end
+
+    private def self.bytes_call(b : BytesValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
+      case name
+      when "decode"
+        enc_arg, err_arg = bind_params("decode", args, kwargs, ["encoding", "errors"])
+        encoding = enc_arg ? encoding_arg(enc_arg, "decode", "encoding") : "utf-8"
+        errors = err_arg ? encoding_arg(err_arg, "decode", "errors") : "strict"
+        codec = codec_name(encoding) || fail("unknown encoding: #{encoding}")
+        val(decode_bytes(b.bytes, codec, errors))
+      when "hex"
+        bytes_hex(b.bytes, args, kwargs)
+      else
+        fail("unknown method #{name}")
+      end
+    end
+
+    private def self.decode_bytes(bytes : Bytes, codec : String, errors : String) : String
+      case codec
+      when "utf-8"
+        decode_utf8(bytes, errors)
+      when "ascii"
+        decode_ascii(bytes, errors)
+      when "latin-1"
+        String.build do |io|
+          bytes.each { |b| io << b.to_i32.unsafe_chr }
+        end
+      else
+        fail("unknown encoding: #{codec}")
+      end
+    end
+
+    private def self.decode_ascii(bytes : Bytes, errors : String) : String
+      io = IO::Memory.new
+      bytes.each_with_index do |b, i|
+        if b < 0x80
+          io.write_byte(b)
+        else
+          decode_error(bytes, i, "ascii", "ordinal not in range(128)", errors, io)
+        end
+      end
+      String.new(io.to_slice)
+    end
+
+    private def self.decode_error(bytes : Bytes, i : Int32, codec : String, reason : String,
+                                  errors : String, io : IO::Memory) : Nil
+      case errors
+      when "strict"
+        fail("'#{codec}' codec can't decode byte 0x#{bytes[i].to_s(16).rjust(2, '0')} in position #{i}: #{reason}")
+      when "ignore"
+        nil
+      when "replace"
+        io.write_byte(0xef_u8)
+        io.write_byte(0xbf_u8)
+        io.write_byte(0xbd_u8)
+      else
+        fail("unknown error handler name '#{errors}'")
+      end
+    end
+
+    private def self.decode_utf8(bytes : Bytes, errors : String) : String
+      io = IO::Memory.new
+      i = 0
+      while i < bytes.size
+        b = bytes[i]
+        if b < 0x80
+          io.write_byte(b)
+          i += 1
+          next
+        end
+        len = utf8_seq_len(bytes, i)
+        if len > 0
+          len.times { |k| io.write_byte(bytes[i + k]) }
+          i += len
+        else
+          reason = (b >= 0xc2_u8 && b <= 0xf4_u8 && i + 1 >= bytes.size) ? "unexpected end of data" : "invalid start byte"
+          decode_error(bytes, i, "utf-8", reason, errors, io)
+          i += 1
+        end
+      end
+      String.new(io.to_slice)
+    end
+
+    # Length of the valid UTF-8 sequence starting at *i*, or 0 when invalid.
+    private def self.utf8_seq_len(bytes : Bytes, i : Int32) : Int32
+      b = bytes[i]
+      need = case b
+             when 0x00_u8..0x7f_u8                                     then return 1
+             when 0xc2_u8..0xdf_u8                                     then 2
+             when 0xe0_u8, 0xe1_u8..0xec_u8, 0xed_u8, 0xee_u8..0xef_u8 then 3
+             when 0xf0_u8, 0xf1_u8..0xf3_u8, 0xf4_u8                   then 4
+             else                                                           return 0
+             end
+      return 0 if i + need > bytes.size
+      b1 = bytes[i + 1]
+      if b == 0xe0_u8
+        return 0 unless 0xa0_u8 <= b1 <= 0xbf_u8
+      elsif b == 0xed_u8
+        return 0 unless 0x80_u8 <= b1 <= 0x9f_u8
+      elsif b == 0xf0_u8
+        return 0 unless 0x90_u8 <= b1 <= 0xbf_u8
+      elsif b == 0xf4_u8
+        return 0 unless 0x80_u8 <= b1 <= 0x8f_u8
+      else
+        return 0 unless 0x80_u8 <= b1 <= 0xbf_u8
+      end
+      j = 2
+      while j < need
+        return 0 unless 0x80_u8 <= bytes[i + j] <= 0xbf_u8
+        j += 1
+      end
+      need
+    end
+
+    private def self.bytes_hex(b : Bytes, args : Args, kwargs : Kwargs) : AnyValue
+      sep_arg, bps_arg = bind_params("hex", args, kwargs, ["sep", "bytes_per_sep"])
+      sep = ""
+      if sep_arg
+        text = str_of(sep_arg)
+        fail("object of type '#{type_name(sep_arg)}' has no len()") unless text
+        fail("sep must be length 1.") unless text.size == 1
+        sep = text
+      end
+      bps = bps_arg ? int_arg(bps_arg) : 1_i64
+      hex = String.build do |io|
+        b.each_with_index do |byte, i|
+          if i > 0 && !sep.empty? && bps != 0
+            step = bps.abs
+            boundary = bps > 0 ? ((b.size - i) % step == 0) : (i % step == 0)
+            io << sep if boundary
+          end
+          io << byte.to_s(16).rjust(2, '0')
+        end
+      end
+      val(hex)
+    end
+
     # --- list and tuple -------------------------------------------------------
 
     private def self.count_of(items : Args, needle : AnyValue) : AnyValue
@@ -823,6 +1028,7 @@ module KrikriJinja
 
     private def self.int_call(value : AnyValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
       return int_from_bytes(args, kwargs) if name == "from_bytes"
+      return int_to_bytes(value, args, kwargs) if name == "to_bytes"
       no_args("int.#{name}", args, kwargs)
       case name
       when "conjugate"  then value
@@ -850,21 +1056,83 @@ module KrikriJinja
         fail("byteorder must be either 'little' or 'big'") unless order.in?("little", "big")
       end
       signed = kwargs["signed"]?.try { |s| KrikriJinja.truthy?(s) } || false
-      items = case source.raw
-              when String, Markup                          then fail("cannot convert '#{type_name(source)}' object to bytes")
-              when Array, TupleValue, GeneratorValue, Hash then KrikriJinja.to_iterable(source)
-              else                                              fail("cannot convert '#{type_name(source)}' object to bytes")
+      bytes = case source.raw
+              when BytesValue then source.raw.as(BytesValue).bytes
+              when String, Markup
+                fail("cannot convert '#{type_name(source)}' object to bytes")
+              when Array, TupleValue, GeneratorValue, Hash
+                items = KrikriJinja.to_iterable(source)
+                raw_bytes = Bytes.new(items.size, 0_u8)
+                items.each_with_index do |item, i|
+                  byte = int_arg(item)
+                  fail("bytes must be in range(0, 256)") unless 0 <= byte <= 255
+                  raw_bytes[i] = byte.to_u8
+                end
+                raw_bytes
+              else
+                fail("cannot convert '#{type_name(source)}' object to bytes")
               end
-      bytes = items.map do |item|
-        byte = int_arg(item)
-        fail("bytes must be in range(0, 256)") unless 0 <= byte <= 255
-        byte.to_u8
+      ordered = order == "little" ? Bytes.new(bytes.size) { |i| bytes[bytes.size - 1 - i] } : bytes
+      return val(0_i64) if ordered.empty?
+      hex = String.build do |io|
+        ordered.each { |b| io << b.to_s(16).rjust(2, '0') }
       end
-      bytes.reverse! if order == "little"
-      return val(0_i64) if bytes.empty?
-      n = BigInt.new(bytes.join(&.to_s(16).rjust(2, '0')), 16)
-      n -= BigInt.new(1) << (8 * bytes.size) if signed && bytes[0] >= 128
+      n = BigInt.new(hex, 16)
+      n -= BigInt.new(1) << (8 * ordered.size) if signed && ordered[0] >= 128
       int_of(n)
+    end
+
+    private def self.int_to_bytes(value : AnyValue, args : Args, kwargs : Kwargs) : AnyValue
+      total = args.size + kwargs.size
+      fail("to_bytes() takes at most 3 arguments (#{total} given)") if total > 3
+      fail("to_bytes() takes at most 2 positional arguments (#{args.size} given)") if args.size > 2
+      kwargs.each_key do |k|
+        fail("to_bytes() got an unexpected keyword argument '#{k}'") unless k.in?("length", "byteorder", "signed")
+      end
+      length = 1_i64
+      if arg = args[0]? || kwargs["length"]?
+        length = int_arg(arg)
+      end
+      fail("length argument must be non-negative") if length < 0
+      order = "big"
+      if arg = args[1]? || kwargs["byteorder"]?
+        text = str_of(arg) || fail("to_bytes() argument 'byteorder' must be str, not #{arg_type_name(arg)}")
+        fail("byteorder must be either 'little' or 'big'") unless text.in?("little", "big")
+        order = text
+      end
+      signed = kwargs["signed"]?.try { |s| KrikriJinja.truthy?(s) } || false
+      fail("memory error") if length > 50_000_000
+      n = BigInt.new(KrikriJinja.stringify(value))
+      zero = BigInt.new(0)
+      minus_one = BigInt.new(-1)
+      if length == 0
+        if signed
+          fail("int too big to convert") unless n == zero || n == minus_one
+        elsif n < zero
+          fail("can't convert negative int to unsigned")
+        elsif n > zero
+          fail("int too big to convert")
+        end
+        return val(BytesValue.new(Bytes.empty))
+      end
+      bits = 8 * length
+      if n < zero
+        fail("can't convert negative int to unsigned") unless signed
+        fail("int too big to convert") if n < -(BigInt.new(1) << (bits - 1))
+        n += BigInt.new(1) << bits
+      else
+        limit = signed ? (BigInt.new(1) << (bits - 1)) : (BigInt.new(1) << bits)
+        fail("int too big to convert") if n >= limit
+      end
+      hex = n.to_s(16)
+      hex = "0" + hex if hex.size.odd?
+      result = Bytes.new(length.to_i32, 0_u8)
+      count = hex.size // 2
+      count.times do |i|
+        result[length.to_i32 - count + i] = hex[i * 2, 2].to_u8(16)
+      end
+      result.reverse! if order == "little"
+      val(BytesValue.new(result))
     end
 
     private def self.float_attribute(owner : AnyValue, f : Float64, name : String) : AnyValue?
