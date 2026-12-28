@@ -89,8 +89,9 @@ Additional compatibility features:
   API still returns text and `Engine#finalize` still receives each
   pre-stringify output value.
 - Literal dict keys that look numeric are stored distinctly from integer
-  keys, so `{'1': 'x'}[1]` misses instead of matching the string key `"1"`;
-  the plain-string fallback for host JSON-round-trip YAML keys still works.
+  keys, so `{'1': 'x'}[1]` misses instead of matching the string key `"1"`.
+  Numeric/bool keys still match by Python value, but there is no plain-string
+  fallback: an int/float subscript never matches a string key.
 - `Engine#render(name)` for loader-based rendering, engine-level
   `autoescape`, `StrictUndefined`, structured expression evaluation, and
   engine-local filter/test/global/function registration
