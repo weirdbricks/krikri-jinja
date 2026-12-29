@@ -1,3 +1,4 @@
+require "./krikri_jinja/python_compat"
 require "./krikri_jinja/lexer"
 require "./krikri_jinja/bigmath"
 require "./krikri_jinja/python_random"
@@ -17,7 +18,7 @@ require "./krikri_jinja/evaluator"
 require "./krikri_jinja/globals"
 
 module KrikriJinja
-  VERSION = "1.4.4"
+  VERSION = "1.5.0"
 
   # Prefix marking a string as the decimal text of an integer too wide
   # for Int64 (RSA moduli, EC coordinates, big certificate serial

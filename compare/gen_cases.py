@@ -3559,6 +3559,9 @@ add("bool truthy strict undefined arg", "{{ ['A','a'] | unique(case_sensitive=mi
 add("bool truthy strict undefined binary arg", "{{ 1024 | filesizeformat(binary=missing) }}", undefined="strict")
 
 
+# Python/Jinja builtin int/float edge cases (issue #3621)
+add("float underscores", "{{ '1_000' | float }} {{ '1_0.5' | float }} {{ '1__0' | float }}")
+add("int invalid base fallback", "{{ '10' | int(base=1) }} {{ '1_0' | int(base=1) }} {{ 'x' | int(base=1) }}")
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

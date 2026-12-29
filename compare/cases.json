@@ -20074,5 +20074,15 @@
   "env": {
    "undefined": "strict"
   }
+ },
+ {
+  "name": "float underscores",
+  "template": "{{ '1_000' | float }} {{ '1_0.5' | float }} {{ '1__0' | float }}",
+  "data": {}
+ },
+ {
+  "name": "int invalid base fallback",
+  "template": "{{ '10' | int(base=1) }} {{ '1_0' | int(base=1) }} {{ 'x' | int(base=1) }}",
+  "data": {}
  }
 ]

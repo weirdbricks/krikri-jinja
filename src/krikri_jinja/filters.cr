@@ -1539,21 +1539,27 @@ module KrikriJinja
     when Bool        then v ? 1i64 : 0i64
     when String
       s = v.strip
-      return if s.empty? || !(base == 0 || (2..36).includes?(base))
-      if spelled = int_digits(s, base)
-        digits, radix = spelled
-        negative = digits.starts_with?('-')
-        unsigned = negative ? digits[1..] : digits
-        if parsed = unsigned.to_i64?(radix)
-          return negative ? -parsed : parsed
-        elsif unsigned.each_char.all? { |c| digit_value(c) < radix }
-          big = unsigned.to_big_i(radix).to_s
-          return BigIntValue.new(negative ? "-#{big}" : big)
+      return if s.empty?
+      # An invalid base (outside 0/2..36) makes Python's int(str, base)
+      # raise ValueError, which Jinja's do_int catches and answers with the
+      # int(float(value)) fallback - so `'10' | int(base=1)` is 10, not the
+      # default 0.
+      if base == 0 || (2..36).includes?(base)
+        if spelled = int_digits(s, base)
+          digits, radix = spelled
+          negative = digits.starts_with?('-')
+          unsigned = negative ? digits[1..] : digits
+          if parsed = unsigned.to_i64?(radix)
+            return negative ? -parsed : parsed
+          elsif unsigned.each_char.all? { |c| digit_value(c) < radix }
+            big = unsigned.to_big_i(radix).to_s
+            return BigIntValue.new(negative ? "-#{big}" : big)
+          end
         end
       end
       # Python falls back to int(float(value)) (base ignored, and an
       # infinity/nan raises OverflowError, answered with the default).
-      f = s.to_f64?
+      f = KrikriJinja.parse_python_float(s)
       return unless f
       return if f.nan? || f.infinite?
       f.to_i64
@@ -1609,7 +1615,7 @@ module KrikriJinja
     when Bool        then v ? 1.0 : 0.0
     when Float64     then v
     when String
-      v.strip.empty? ? nil : v.strip.to_f64?
+      KrikriJinja.parse_python_float(v)
     else nil
     end
   end
@@ -1823,7 +1829,7 @@ module KrikriJinja
   # What filter *name* reads of *value*: only the named attribute of each item
   # when it is given one, else the whole value.
   def self.filter_reads(name : String, value : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue
-    return value unless ATTRIBUTE_FILTERS.has_key?(name) && (items = value.raw.as?(Array))
+    return value unless ATTRIBUTE_FILTERS.has_key?(name) && (items = KrikriJinja.sequence_items(value))
     position = ATTRIBUTE_FILTERS[name]
     given = kwargs["attribute"]? || position.try { |index| args[index]? }
     return value if given.nil? || given.raw.nil?

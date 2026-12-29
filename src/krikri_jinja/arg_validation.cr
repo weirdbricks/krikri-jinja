@@ -10,9 +10,10 @@ module KrikriJinja
   # function each filter/test stands for, so the error text matches what
   # Jinja2/ansible surface.
   module ArgValidation
-    record Signature, func : String, min_total : Int32, max_total : Int32,
+    record Signature, func : String, min_total : Int32, max_total : Int32?,
       implicit : Int32, keywords : Array(String), style : Symbol = :py,
-      op_name : String? = nil, pos_names : Array(String) = [] of String
+      op_name : String? = nil, pos_names : Array(String) = [] of String,
+      keyword_owner : String? = nil
 
     private def self.py(func : String, min_total : Int32, max_total : Int32, implicit : Int32,
                         keywords : Array(String) = [] of String, pos : Array(String) = [] of String) : Signature
@@ -119,80 +120,109 @@ module KrikriJinja
       "test"        => py("test_test", 2, 2, 2),
     } of String => Signature
 
+    # Public signature builder for a host-registered filter/test (or one of
+    # ansible-core's own filter plugins) whose CPython-style binding rules
+    # should match Jinja2's.  *min*/*max* count the implicit piped value as
+    # well as explicit arguments; pass *max* nil for a variadic positional
+    # signature (`zip(*others)`).  *keywords* is the accepted keyword set;
+    # *pos* names the positional slots in order so duplicate positional/
+    # keyword bindings can be reported.  *keyword_owner* overrides the
+    # function name used for an unexpected-keyword message when the host
+    # delegates kwargs to an inner Python callable (e.g. `json.dumps`).
+    def self.signature(func : String, *, min : Int32, max : Int32? = nil,
+                       implicit : Int32 = 1, keywords : Array(String) = [] of String,
+                       pos : Array(String) = [] of String, style : Symbol = :py,
+                       op : String? = nil, keyword_owner : String? = nil) : Signature
+      Signature.new(func, min, max, implicit, keywords, style, op, pos, keyword_owner)
+    end
+
     def self.validate_filter(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
       if sig = FILTER_SIGS[short_name(name)]?
-        validate(sig, args, kwargs)
+        validate(sig, args.size, kwargs.keys)
       end
     end
 
     def self.validate_test(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
       if sig = TEST_SIGS[short_name(name)]?
-        validate(sig, args, kwargs)
+        validate(sig, args.size, kwargs.keys)
+      end
+    end
+
+    # Check *sig* against an argument count and keyword-name list, returning
+    # CPython's binding error message or nil when the call binds cleanly.
+    def self.error_for(sig : Signature, arg_count : Int32, kwargs_keys : Enumerable(String)) : String?
+      unless kwargs_keys.empty?
+        case sig.style
+        when :builtin
+          return "#{sig.func}() takes no keyword arguments"
+        when :operator
+          return "_operator.#{sig.op_name}() takes no keyword arguments"
+        else
+          if unknown = kwargs_keys.find { |key| !sig.keywords.includes?(key) }
+            owner = sig.keyword_owner || sig.func
+            return "#{owner}() got an unexpected keyword argument '#{unknown}'"
+          end
+          sig.pos_names.each_with_index do |pname, index|
+            if index < arg_count && kwargs_keys.includes?(pname)
+              return "#{sig.func}() got multiple values for argument '#{pname}'"
+            end
+          end
+        end
+      end
+      explicit_min = sig.min_total - sig.implicit
+      missing = [] of String
+      explicit_min.times do |index|
+        pname = sig.pos_names[index]?
+        next if index < arg_count
+        next if pname && kwargs_keys.includes?(pname)
+        missing << (pname || "argument")
+      end
+      unless missing.empty?
+        if sig.style == :operator
+          return "#{sig.op_name} expected #{sig.max_total} arguments, got #{arg_count + sig.implicit}"
+        elsif sig.style == :builtin
+          return "#{sig.func}() takes exactly one argument (#{arg_count + sig.implicit} given)"
+        end
+        if missing.size == 1
+          return "#{sig.func}() missing 1 required positional argument: '#{missing[0]}'"
+        end
+        quoted = missing.map { |name| "'#{name}'" }
+        list = "#{quoted[0..-2].join(", ")} and #{quoted[-1]}"
+        return "#{sig.func}() missing #{missing.size} required positional arguments: #{list}"
+      end
+      max_total = sig.max_total
+      return unless max_total
+      explicit_max = max_total - sig.implicit
+      return if arg_count <= explicit_max
+      given = arg_count + sig.implicit
+      case sig.style
+      when :builtin
+        if max_total == 1
+          "#{sig.func}() takes exactly one argument (#{given} given)"
+        else
+          "#{sig.func}() takes at most #{max_total} positional arguments (#{given} given)"
+        end
+      when :operator
+        "#{sig.op_name} expected #{max_total} arguments, got #{given}"
+      else
+        if sig.min_total == max_total
+          noun = max_total == 1 ? "argument" : "arguments"
+          "#{sig.func}() takes #{max_total} positional #{noun} but #{given} were given"
+        else
+          "#{sig.func}() takes from #{sig.min_total} to #{max_total} positional arguments but #{given} were given"
+        end
+      end
+    end
+
+    def self.validate(sig : Signature, arg_count : Int32, kwargs_keys : Enumerable(String)) : Nil
+      if message = error_for(sig, arg_count, kwargs_keys)
+        raise TemplateError.new(message, 0, kind: ErrorKind::Type)
       end
     end
 
     private def self.short_name(name : String) : String
       short = name.count('.') >= 2 ? name.rpartition('.')[2] : name
       short.downcase
-    end
-
-    private def self.validate(sig : Signature, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      unless kwargs.empty?
-        case sig.style
-        when :builtin
-          raise TemplateError.new("#{sig.func}() takes no keyword arguments", 0, kind: ErrorKind::Type)
-        when :operator
-          raise TemplateError.new("_operator.#{sig.op_name}() takes no keyword arguments", 0, kind: ErrorKind::Type)
-        else
-          if unknown = kwargs.keys.find { |key| !sig.keywords.includes?(key) }
-            raise TemplateError.new("#{sig.func}() got an unexpected keyword argument '#{unknown}'", 0, kind: ErrorKind::Type)
-          end
-          sig.pos_names.each_with_index do |pname, index|
-            if index < args.size && kwargs.has_key?(pname)
-              raise TemplateError.new("#{sig.func}() got multiple values for argument '#{pname}'", 0, kind: ErrorKind::Type)
-            end
-          end
-        end
-      end
-      explicit_min = sig.min_total - sig.implicit
-      explicit_max = sig.max_total - sig.implicit
-      missing = [] of String
-      explicit_min.times do |index|
-        pname = sig.pos_names[index]?
-        next if index < args.size
-        next if pname && kwargs.has_key?(pname)
-        missing << (pname || "argument")
-      end
-      unless missing.empty?
-        if sig.style == :operator
-          raise TemplateError.new("#{sig.op_name} expected #{sig.max_total} arguments, got #{args.size + sig.implicit}", 0, kind: ErrorKind::Type)
-        elsif sig.style == :builtin
-          raise TemplateError.new("#{sig.func}() takes exactly one argument (#{args.size + sig.implicit} given)", 0, kind: ErrorKind::Type)
-        end
-        if missing.size == 1
-          raise TemplateError.new("#{sig.func}() missing 1 required positional argument: '#{missing[0]}'", 0, kind: ErrorKind::Type)
-        end
-        quoted = missing.map { |name| "'#{name}'" }
-        list = "#{quoted[0..-2].join(", ")} and #{quoted[-1]}"
-        raise TemplateError.new("#{sig.func}() missing #{missing.size} required positional arguments: #{list}", 0, kind: ErrorKind::Type)
-      end
-      return if args.size <= explicit_max
-      given = args.size + sig.implicit
-      case sig.style
-      when :builtin
-        if sig.max_total == 1
-          raise TemplateError.new("#{sig.func}() takes exactly one argument (#{given} given)", 0, kind: ErrorKind::Type)
-        end
-        raise TemplateError.new("#{sig.func}() takes at most #{sig.max_total} positional arguments (#{given} given)", 0, kind: ErrorKind::Type)
-      when :operator
-        raise TemplateError.new("#{sig.op_name} expected #{sig.max_total} arguments, got #{given}", 0, kind: ErrorKind::Type)
-      else
-        if sig.min_total == sig.max_total
-          noun = sig.max_total == 1 ? "argument" : "arguments"
-          raise TemplateError.new("#{sig.func}() takes #{sig.max_total} positional #{noun} but #{given} were given", 0, kind: ErrorKind::Type)
-        end
-        raise TemplateError.new("#{sig.func}() takes from #{sig.min_total} to #{sig.max_total} positional arguments but #{given} were given", 0, kind: ErrorKind::Type)
-      end
     end
   end
 end

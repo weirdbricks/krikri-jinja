@@ -768,72 +768,24 @@ module KrikriJinja
     private def read_string(src, i, toks, line) : Int32
       quote = src[i]
       i += 1
-      buf = String::Builder.new
+      start = i
       while i < src.size
         ch = src[i]
         if ch == '\\' && i + 1 < src.size
-          i = read_escape(src, i + 1, buf, line)
+          i += 2
         elsif ch == quote
+          raw = src[start...i]
           i += 1
-          break
+          toks << Token.new(TokenType::String,
+            KrikriJinja.decode_string_escapes(raw, strict: true, line: line), line)
+          return i
         else
-          buf << ch
           i += 1
         end
       end
-      toks << Token.new(TokenType::String, buf.to_s, line)
+      toks << Token.new(TokenType::String,
+        KrikriJinja.decode_string_escapes(src[start...i], strict: true, line: line), line)
       i
-    end
-
-    # Decodes the escape whose letter is at `i`, with Python's rules; an
-    # unknown one keeps its backslash. Returns where the string goes on.
-    private def read_escape(src : String, i : Int32, buf : String::Builder, line : Int32) : Int32
-      case ch = src[i]
-      when '\n'            then nil # a backslash joins the lines
-      when '\\', '"', '\'' then buf << ch
-      when 'a'             then buf << '\a'
-      when 'b'             then buf << '\b'
-      when 'f'             then buf << '\f'
-      when 'n'             then buf << '\n'
-      when 'r'             then buf << '\r'
-      when 't'             then buf << '\t'
-      when 'v'             then buf << '\v'
-      when 'x'             then return read_hex_escape(src, i, 2, "\\xXX", buf, line)
-      when 'u'             then return read_hex_escape(src, i, 4, "\\uXXXX", buf, line)
-      when 'U'             then return read_hex_escape(src, i, 8, "\\UXXXXXXXX", buf, line)
-      when 'N'
-        # The engine has no table of Unicode names, so a well-formed
-        # `\N{name}` stays as written.
-        unless src[i + 1]? == '{' && (close = src.index('}', i + 2)) && close > i + 2
-          raise KrikriJinja.syntax_error("malformed \\N character escape", line)
-        end
-        buf << "\\N"
-      when '0'..'7'
-        code = 0
-        stop = Math.min(i + 3, src.size)
-        while i < stop && '0' <= src[i] <= '7'
-          code = code * 8 + src[i].to_i
-          i += 1
-        end
-        buf << code.chr
-        return i
-      else
-        buf << '\\' << ch
-      end
-      i + 1
-    end
-
-    private def read_hex_escape(src : String, i : Int32, digits : Int32, form : String,
-                                buf : String::Builder, line : Int32) : Int32
-      hex = src[i + 1, digits]? || ""
-      unless hex.size == digits && hex.each_char.all?(&.hex?)
-        raise KrikriJinja.syntax_error("truncated #{form} escape", line)
-      end
-      code = hex.to_u32(16)
-      raise KrikriJinja.syntax_error("illegal Unicode character", line) if code > Char::MAX_CODEPOINT
-      # not `chr`, which refuses the lone surrogates Python allows
-      buf << code.to_i32.unsafe_chr
-      i + 1 + digits
     end
 
     private def read_number(src, i, toks, line, after_dot = false) : Int32 # ameba:disable Metrics/CyclomaticComplexity

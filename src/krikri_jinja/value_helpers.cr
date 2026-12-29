@@ -356,6 +356,23 @@ module KrikriJinja
     end
   end
 
+  # The items of a Python sequence whose list/tuple distinction does not
+  # matter to a host or filter (`items` lookups, attribute reads).  Returns
+  # nil for every non-sequence value, including str/dict/bytes; use
+  # to_iterable when Python's general iteration protocol is wanted.
+  def self.sequence_items(value : AnyValue) : Array(AnyValue)?
+    case raw = value.raw
+    when Array      then raw
+    when TupleValue then raw.items
+    end
+  end
+
+  # Canonical Python str(float)/repr(float) spelling for hosts that format
+  # floats outside the AnyValue world.
+  def self.py_float_str(v : Float64) : String
+    format_float(v)
+  end
+
   def self.format_float(v : Float64) : String
     return "inf" if v.infinite? == 1
     return "-inf" if v.infinite? == -1
