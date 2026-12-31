@@ -116,6 +116,27 @@ module KrikriJinja
     end
   end
 
+  # Optional host hook applied to every decoded string literal (krikri
+  # #3855): the host's ingress escapes user-content characters, so dict
+  # keys and values carry wire-escaped marker tokens - a template literal
+  # like '\x00' must decode to the same escaped form to match them. Hosts
+  # set this once at initialization; the default (nil) is identity, keeping
+  # standalone engine behavior unchanged.
+  @@literal_escape : Proc(String, String)?
+
+  def self.literal_escape=(hook : Proc(String, String)?)
+    @@literal_escape = hook
+  end
+
+  # Decodes a template string literal: Python escapes first, then the
+  # optional host hook. Only the lexer's literal paths use this; callers
+  # decoding host-provided text must keep using decode_string_escapes.
+  def self.decode_literal(text : String, *, strict : Bool = true, line : Int32 = 0) : String
+    decoded = decode_string_escapes(text, strict: strict, line: line)
+    hook = @@literal_escape
+    hook ? hook.call(decoded) : decoded
+  end
+
   # Python's re accepts \uXXXX / \UXXXXXXXX escapes in a str pattern while
   # PCRE2 rejects \u; translate them to PCRE2's \x{...} spelling, leaving
   # escaped backslashes (`\\u...`) untouched so a literal backslash + u still
