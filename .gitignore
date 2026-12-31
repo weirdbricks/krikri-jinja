@@ -8,3 +8,4 @@ d.cr
 *.dwarf
 tmpdbg/
 __pycache__/
+*REVIEW*.md
