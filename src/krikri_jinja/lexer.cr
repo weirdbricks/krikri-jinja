@@ -777,14 +777,14 @@ module KrikriJinja
           raw = src[start...i]
           i += 1
           toks << Token.new(TokenType::String,
-            KrikriJinja.decode_string_escapes(raw, strict: true, line: line), line)
+            KrikriJinja.decode_literal(raw, strict: true, line: line), line)
           return i
         else
           i += 1
         end
       end
       toks << Token.new(TokenType::String,
-        KrikriJinja.decode_string_escapes(src[start...i], strict: true, line: line), line)
+        KrikriJinja.decode_literal(src[start...i], strict: true, line: line), line)
       i
     end
 
