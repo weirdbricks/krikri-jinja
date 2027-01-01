@@ -108,6 +108,7 @@ module KrikriJinja
     when {RangeValue, RangeValue}   then a.same?(b)
     when {Array, Array}             then a.same?(b)
     when {Hash, Hash}               then a.same?(b)
+    when {HostObject, HostObject}   then a.same?(b)
     else                                 false
     end
   end
