@@ -32,10 +32,6 @@ module KrikriJinja
 
     def initialize(@type : TokenType, @value : String, @line : Int32)
     end
-
-    def to_s(io : IO)
-      io << "#{@type}(#{value.inspect})@#{line}"
-    end
   end
 
   enum ErrorKind
@@ -66,25 +62,7 @@ module KrikriJinja
                    @undefined_name : String? = nil,
                    @object_type : String? = nil,
                    @attribute : String? = nil,
-                   @key : String? = nil,
-                   left_type : String? = nil,
-                   right_type : String? = nil,
-                   object_type_name : String? = nil,
-                   attribute_name : String? = nil,
-                   item_key : String? = nil)
-      if @operand_types.nil? && (left_type || right_type)
-        types = [] of String
-        if lt = left_type
-          types << lt
-        end
-        if rt = right_type
-          types << rt
-        end
-        @operand_types = types
-      end
-      @object_type ||= object_type_name
-      @attribute ||= attribute_name
-      @key ||= item_key
+                   @key : String? = nil)
       @raw_message = message
       super("line #{@line}: #{message}")
     end
@@ -99,18 +77,6 @@ module KrikriJinja
 
     def right_type : String?
       @operand_types.try(&.[1]?)
-    end
-
-    def object_type_name : String?
-      @object_type
-    end
-
-    def attribute_name : String?
-      @attribute
-    end
-
-    def item_key : String?
-      @key
     end
 
     def to_json : String
@@ -208,17 +174,8 @@ module KrikriJinja
     end
   end
 
-  # The reserved words that are tokenized as idents but mean something
-  # to the parser.
-  KEYWORDS = %w[and or not in is if else true false True False none None
-    recursive ignore missing context macro]
-
   class Lexer
     @source : String
-
-    def self.id_start?(ch : Char) : Bool
-      ch.letter? || ch == '_'
-    end
 
     def self.id_cont?(ch : Char) : Bool
       ch.letter? || ch == '_' || ch.number?
@@ -671,7 +628,7 @@ module KrikriJinja
         end
 
         case ch
-        when '(', ')', '[', ']', '{', '}', ',', ':', '.', ';', '%', '~'
+        when '(', ')', '[', ']', '{', '}', ',', ':', '.', '%', '~'
           balance_bracket(brackets, ch, line)
           toks << Token.new(TokenType::Op, ch.to_s, line)
           i += 1
@@ -735,12 +692,7 @@ module KrikriJinja
     private def read_operator(src, i, toks, line) : Int32
       a = src[i]
       b = src[i + 1]?
-      c = src[i + 2]?
-      if a == '/' && b == '/' && c == '='
-        toks << Token.new(TokenType::Op, "//=", line); i + 3
-      elsif a == '*' && b == '*' && c == '='
-        toks << Token.new(TokenType::Op, "**=", line); i + 3
-      elsif a == '/' && b == '/'
+      if a == '/' && b == '/'
         toks << Token.new(TokenType::Op, "//", line); i + 2
       elsif a == '*' && b == '*'
         toks << Token.new(TokenType::Op, "**", line); i + 2
@@ -752,14 +704,6 @@ module KrikriJinja
         toks << Token.new(TokenType::Op, ">=", line); i + 2
       elsif a == '<' && b == '='
         toks << Token.new(TokenType::Op, "<=", line); i + 2
-      elsif a == '+' && b == '='
-        toks << Token.new(TokenType::Op, "+=", line); i + 2
-      elsif a == '-' && b == '='
-        toks << Token.new(TokenType::Op, "-=", line); i + 2
-      elsif a == '*' && b == '='
-        toks << Token.new(TokenType::Op, "*=", line); i + 2
-      elsif a == '/' && b == '='
-        toks << Token.new(TokenType::Op, "/=", line); i + 2
       else
         toks << Token.new(TokenType::Op, a.to_s, line)
         i + 1

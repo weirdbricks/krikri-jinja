@@ -230,16 +230,10 @@ module KrikriJinja
           return value
         end
       end
-      return undefined_named(name) if @hide_loop_var && name == "loop"
       if (resolver = @resolver) && (value = resolver.resolve(name))
         return value
       end
       @rwlock.read { @globals[name]? }
-    end
-
-    def has_key?(name : String) : Bool
-      v = self[name]?
-      !!(v && !v.raw.is_a?(Undefined))
     end
 
     # A fully-qualified collection name (`ansible.builtin.ternary`,

@@ -12,10 +12,6 @@ module KrikriJinja
     def self.wrap(x : AnyV | AnyValue) : AnyValue
       x.is_a?(AnyValue) ? x : AnyValue.new(x)
     end
-
-    def self.pair(a : AnyV, b : AnyV) : AnyValue
-      AnyValue.new([wrap(a), wrap(b)])
-    end
   end
 
   # A Python tuple value (produced by dictsort/items); stringifies with
@@ -46,10 +42,6 @@ module KrikriJinja
 
     def self.from_string(s : String) : BytesValue
       new(s.to_slice.dup)
-    end
-
-    def size : Int32
-      @bytes.size
     end
   end
 
@@ -134,10 +126,6 @@ module KrikriJinja
   end
 
   class StrictUndefined < Undefined
-    def initialize(@name : String? = nil, @chainable : Bool = false)
-      super(@name, @chainable)
-    end
-
     def strict? : Bool
       true
     end
@@ -721,9 +709,6 @@ module KrikriJinja
       end
     end
 
-    class InTestNode < ExprNode # handled as a comparison op, kept for clarity
-    end
-
     # A filter or test node, looked up by name.
     module Feature
       # Set inside an `if`: an unknown name then only fails when reached.
@@ -788,7 +773,6 @@ module KrikriJinja
       property func : ExprNode
       property args : Array(ExprNode)
       property kwargs : Array(Tuple(String, ExprNode))
-      property varargs_name : String? # macro call with body: {% call(x) m() %}
 
       def initialize(@func, @args, @kwargs, line : Int32)
         super(line)

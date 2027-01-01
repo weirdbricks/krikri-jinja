@@ -1648,26 +1648,6 @@ module KrikriJinja
     out.to_s
   end
 
-  # python str.istitle: each cased word starts upper, continues lower
-  def self.istitle_check(s : String) : Bool
-    prev_cased = false
-    ok = true
-    s.each_char do |ch|
-      if ch.ascii_letter?
-        if prev_cased
-          ok = false unless ch.lowercase?
-        else
-          ok = false unless ch.uppercase?
-        end
-        prev_cased = true
-      else
-        prev_cased = false
-      end
-      break unless ok
-    end
-    ok
-  end
-
   def self.length_of(v : AnyValue) : Int64
     case raw = v.raw
     when String      then raw.size.to_i64
@@ -1806,14 +1786,6 @@ module KrikriJinja
     when String
       KrikriJinja.parse_python_float(v)
     else nil
-    end
-  end
-
-  private def self.digit_string_v(v : AnyV) : String?
-    case v
-    when Int64       then (v >= 0 ? v.to_s : nil)
-    when BigIntValue then v.negative? ? nil : v.value
-    else                  nil
     end
   end
 
