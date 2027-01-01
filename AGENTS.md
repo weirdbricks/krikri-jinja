@@ -13,7 +13,7 @@ just test             # unit/integration suite (646 tests, in spec/), parallel a
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
-./compare/run.sh      # differential test vs real Jinja2 (2,966 cases); exits nonzero on divergence
+./compare/run.sh      # differential test vs real Jinja2 (2,967 cases); exits nonzero on unmarked divergence
 ```
 
 - **Every Crystal build of this repo must pass `-Duse_pcre2`**: the justfile's `regex_policy` variable, the `.githooks/pre-commit` type check, `compare/run.sh`, and `compare/fuzz_run.sh` all do. `src/krikri_jinja/bigmath.cr` uses a `/\A0+(?=\d)/` lookahead that the default Mica regex engine (Crystal 1.22.3 fork) rejects at compile time. The engine policy is **PCRE2 only, never Mica** — do not rewrite the pattern to satisfy Mica and do not drop the flag; if a build fails on a regex, the missing flag is the bug.
@@ -57,8 +57,8 @@ Two complementary layers:
    - `gen_cases.py` defines the corpus programmatically (`add(name, template, data=, templates=, **env)`); **add new cases here, not by editing cases.json** (it's generated).
    - `render.py` renders with real Jinja2 using the *same environment defaults* (`trim_blocks=false`, `keep_trailing_newline=false`, default `Undefined`).
    - `render.cr` renders the same cases with this engine (compared files passed as argv, JSONL in/out).
-   - `compare.py` diffs: both-error counts as compatible (different exception vocabularies between engines); one-ok-one-error or any output byte difference is a divergence.
-   - `cases.json` case shape: `{"name", "template", "data", optional "templates" (DictLoader map), optional "env" overrides}`.
+   - `compare.py` diffs: both-error counts as compatible (different exception vocabularies between engines); one-ok-one-error or any output byte difference is a divergence. Cases carrying an `expected_divergence` note are reported as known trade-offs and do not fail the run (the recorded baseline, krikri #32).
+   - `cases.json` case shape: `{"name", "template", "data", optional "templates" (DictLoader map), optional "env" overrides, optional "expected_divergence" (known-divergence marker; see the README's differential-testing section)}`.
 
 Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.sh`, fix the engine until every case passes, and keep the spec suite green too. Past divergences fixed this way are listed in the README — check it to avoid re-deriving known traps (e.g. filters bind tighter than unary minus, `map('name')` dispatch, `slice` pads to longest column).
 

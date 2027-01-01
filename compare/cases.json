@@ -1621,7 +1621,8 @@
      "n": "a"
     }
    ]
-  }
+  },
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "map default",
@@ -3712,7 +3713,8 @@
      "n": "a"
     }
    ]
-  }
+  },
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "groupby default arg",
@@ -5378,7 +5380,8 @@
      "n": "a"
     }
    ]
-  }
+  },
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "groupby numeric keys",
@@ -7803,7 +7806,8 @@
      "ok": false
     }
    ]
-  }
+  },
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "groupby empty",
@@ -8192,7 +8196,8 @@
      "g": 1
     }
    ]
-  }
+  },
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "sum start kwarg",
@@ -8616,7 +8621,8 @@
  {
   "name": "batch zero",
   "template": "{{ [1] | batch(0) | length }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "slice one",
@@ -9687,7 +9693,8 @@
  {
   "name": "unique of tuples",
   "template": "{{ [(1,), (1,), (2,)] | unique | length }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "truncate after upper",
@@ -10581,7 +10588,8 @@
  {
   "name": "last on generator",
   "template": "{{ [1,2] | map('string') | last }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "min on string chars",
@@ -10867,7 +10875,8 @@
  {
   "name": "unique attr numeric",
   "template": "{{ [(1,), (1,)] | unique(attribute='0') | length }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "ansible-parity: engine materializes filter generators at the call boundary; Jinja2 stays lazy and errors"
  },
  {
   "name": "batch uneven with fill",
@@ -11946,6 +11955,11 @@
  {
   "name": "slice lazy not",
   "template": "{{ not ([1, 2] | slice(0)) }}",
+  "data": {}
+ },
+ {
+  "name": "slice negative count",
+  "template": "{{ [1,2,3] | slice(-1) | list }}",
   "data": {}
  },
  {
@@ -19120,7 +19134,8 @@
  {
   "name": "markup splitlines partition",
   "template": "{{ ('a\nb'|safe).splitlines() }}|{{ ('a<b>c'|safe).partition('<') }}|{{ ('a<b>c'|safe).partition('b') }}|{{ ('a<b>c'|safe).rpartition('b') }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "oracle drift: engine Markup arg-escaping matches markupsafe 2.1.5; markupsafe 3.x changed it"
  },
  {
   "name": "markup index slice",
@@ -19158,7 +19173,8 @@
  {
   "name": "markup methods",
   "template": "{{ ('a<b>'|safe).upper() }}|{{ ('a<b>'|safe).replace('a','<b>') }}|{{ ('x<a>x'|safe).strip('x') }}|{{ ('<a>'|safe).replace('<','X') }}|{{ ('<a>'|safe).zfill(5) }}",
-  "data": {}
+  "data": {},
+  "expected_divergence": "oracle drift: engine Markup arg-escaping matches markupsafe 2.1.5; markupsafe 3.x changed it"
  },
  {
   "name": "markup method escaped flags",

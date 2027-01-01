@@ -12,6 +12,11 @@ require "../../src/krikri_jinja"
 # cycler) are NOT wrapped - `{% set r = range(3) %}{{ r + [9] }}` fails in
 # real with "unsupported operand type(s) for +: 'range' and 'list'". (The
 # engine has no `zip` filter yet, so zip is not pinned here.)
+#
+# krikri #32 refinement: a GeneratorValue carrying a deferred error (slice(0),
+# items on a non-mapping, ...) stays lazy ACROSS the boundary instead of being
+# materialized there - Jinja2 answers `{{ not (x | slice(0)) }}` with False
+# (the generator is merely truthy), and any real consumption still raises.
 describe KrikriJinja do
   describe "generator materialization at the filter call boundary" do
     it "materializes select for length, + and set" do
@@ -36,15 +41,26 @@ describe KrikriJinja do
         {"dicts" => [{"k" => "a"}, {"k" => "b"}, {"k" => "a"}]}))
     end
 
-    it "raises slice(0) at the boundary even when only assigned" do
-      ex = assert_raises(KrikriJinja::TemplateError) do
-        KrikriJinja.render("{{ lst | slice(0) }}", {"lst" => [1, 2, 3, 4]})
+    it "defers slice(0) past the boundary but raises on any real touch" do
+      # krikri #32: Jinja2 answers `not (x | slice(0))` with False, so the
+      # boundary must not eat the deferred ZeroDivisionError; touching the
+      # generator still raises, matching Jinja2's consumption error.
+      assert_equal("False", KrikriJinja.render("{{ not (lst | slice(0)) }}", {"lst" => [1, 2, 3, 4]}))
+      assert_equal("x", KrikriJinja.render("{% set s = lst | slice(0) %}x", {"lst" => [1, 2, 3, 4]}))
+      ["{{ lst | slice(0) }}", "{{ (lst | slice(0)) | list }}",
+       "{% set s = lst | slice(0) %}{{ s }}"].each do |template|
+        ex = assert_raises(KrikriJinja::TemplateError) do
+          KrikriJinja.render(template, {"lst" => [1, 2, 3, 4]})
+        end
+        assert(ex.message.not_nil!.includes?("integer division or modulo by zero"), template)
       end
-      assert(ex.message.not_nil!.includes?("integer division or modulo by zero"))
-      ex = assert_raises(KrikriJinja::TemplateError) do
-        KrikriJinja.render("{% set s = lst | slice(0) %}x", {"lst" => [1, 2, 3, 4]})
-      end
-      assert(ex.message.not_nil!.includes?("integer division or modulo by zero"))
+    end
+
+    it "yields nothing for a negative slice count like python" do
+      # python's piece range is empty for a negative count; the boundary
+      # materializes that to a real empty list (ansible consumes it too).
+      assert_equal("[]", KrikriJinja.render("{{ [1, 2, 3] | slice(-1) }}"))
+      assert_equal("[]", KrikriJinja.render("{{ [1, 2, 3] | slice(-1) | list }}"))
     end
 
     it "does not wrap jinja builtin globals (range, dict)" do

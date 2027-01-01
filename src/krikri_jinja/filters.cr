@@ -747,7 +747,13 @@ module KrikriJinja
         next fill_with ? AnyValue.new([] of AnyValue) : AnyValue.new(GeneratorValue.new([] of AnyValue, "slice: count must be an integer"))
       end
     end
-    if count <= 0
+    if count < 0
+      # python yields nothing for a negative count (its piece range is empty)
+      next AnyValue.new(GeneratorValue.new([] of AnyValue))
+    end
+    if count == 0
+      # python raises ZeroDivisionError when the generator is first consumed;
+      # the deferred error stays lazy past the filter-call boundary (krikri #32)
       next AnyValue.new(GeneratorValue.new([] of AnyValue, "integer division or modulo by zero"))
     end
     fill_with = args[1]? || kwargs["fill_with"]?
