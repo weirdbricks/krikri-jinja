@@ -314,6 +314,29 @@ describe KrikriJinja do
       Dir.delete(root) if root && Dir.exists?(root)
     end
 
+    it "serves FileSystemLoader cache hits safely across threads" do
+      root = File.tempname
+      Dir.mkdir(root)
+      File.write(File.join(root, "shared.txt"), "hello")
+      loader = KrikriJinja::FileSystemLoader.new(root)
+      results = [] of String?
+      mutex = Mutex.new
+      threads = 4.times.map do
+        Thread.new do
+          100.times do
+            source = loader.get_source("shared.txt")
+            mutex.synchronize { results << source }
+          end
+        end
+      end
+      threads.each(&.join)
+      assert_equal(400, results.size)
+      assert(results.all? { |source| source == "hello" })
+    ensure
+      File.delete(File.join(root, "shared.txt")) if root && Dir.exists?(root)
+      Dir.delete(root) if root && Dir.exists?(root)
+    end
+
     it "allows registering engine-local filters, tests, globals, and functions" do
       engine = KrikriJinja::Engine.new
       engine.register_filter("shout") do |v, _args, _kwargs, _ctx|
