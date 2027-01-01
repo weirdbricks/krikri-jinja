@@ -472,23 +472,31 @@ module KrikriJinja
       @options_key = build_options_key
     end
 
+    # The single place an Engine's feature set is copied: the properties
+    # plus the registered globals/filters/tests hashes. New Engine properties
+    # must be added here, or `with_undefined` and `KrikriJinja.derive_engine`
+    # would silently drop them.
+    def inherit_features_from(source : Engine) : Nil
+      @finalize = source.finalize
+      @dict_pair_unpacking = source.dict_pair_unpacking
+      @strict_subscripts = source.strict_subscripts
+      @i18n_trimmed = source.i18n_trimmed
+      @bound_method_text = source.bound_method_text
+      @bound_method_json = source.bound_method_json
+      @undefined_propagation = source.undefined_propagation
+      @undefined_value_filters = source.undefined_value_filters.dup
+      @undefined_argument_filters = source.undefined_argument_filters.dup
+      @undefined_hook = source.undefined_hook
+      source.rwlock.read do
+        source.globals.each { |key, value| @globals[key] = value }
+        source.filters.each { |key, value| @filters[key] = value }
+        source.tests.each { |key, value| @tests[key] = value }
+      end
+    end
+
     def with_undefined(undefined : Undefined) : Engine
       copy = Engine.new(@loader, {} of String => AnyV, @options, @autoescape, undefined, @host_context)
-      copy.finalize = @finalize
-      copy.dict_pair_unpacking = @dict_pair_unpacking
-      copy.strict_subscripts = @strict_subscripts
-      copy.i18n_trimmed = @i18n_trimmed
-      copy.bound_method_text = @bound_method_text
-      copy.bound_method_json = @bound_method_json
-      copy.undefined_propagation = @undefined_propagation
-      copy.undefined_value_filters = @undefined_value_filters.dup
-      copy.undefined_argument_filters = @undefined_argument_filters.dup
-      copy.undefined_hook = @undefined_hook
-      @rwlock.read do
-        @globals.each { |key, value| copy.globals[key] = value }
-        @filters.each { |key, value| copy.filters[key] = value }
-        @tests.each { |key, value| copy.tests[key] = value }
-      end
+      copy.inherit_features_from(self)
       copy
     end
 

@@ -512,21 +512,7 @@ module KrikriJinja
                          host_context : HostContext? = nil) : Engine
     source = default_engine
     copy = Engine.new(loader, {} of String => AnyV, options, false, undefined, host_context)
-    copy.finalize = source.finalize
-    copy.dict_pair_unpacking = source.dict_pair_unpacking
-    copy.strict_subscripts = source.strict_subscripts
-    copy.i18n_trimmed = source.i18n_trimmed
-    copy.bound_method_text = source.bound_method_text
-    copy.bound_method_json = source.bound_method_json
-    copy.undefined_propagation = source.undefined_propagation
-    copy.undefined_value_filters = source.undefined_value_filters.dup
-    copy.undefined_argument_filters = source.undefined_argument_filters.dup
-    copy.undefined_hook = source.undefined_hook
-    source.rwlock.read do
-      source.globals.each { |key, value| copy.globals[key] = value }
-      source.filters.each { |key, value| copy.filters[key] = value }
-      source.tests.each { |key, value| copy.tests[key] = value }
-    end
+    copy.inherit_features_from(source)
     copy
   end
 
