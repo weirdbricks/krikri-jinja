@@ -248,10 +248,6 @@ module KrikriJinja
       end
     end
 
-    private def self.cased?(c : Char) : Bool
-      c.uppercase? || c.lowercase? || c.titlecase?
-    end
-
     private def self.recase(s : String, name : String) : String
       case name
       when "upper"    then s.upcase
@@ -270,7 +266,7 @@ module KrikriJinja
         String.build do |io|
           s.each_char do |c|
             io << (previous_cased ? c.to_s.downcase : c.titlecase.to_s)
-            previous_cased = cased?(c)
+            previous_cased = KrikriJinja.cased_char?(c)
           end
         end
       end
@@ -297,8 +293,8 @@ module KrikriJinja
       when "isprintable" then s.each_char.all? { |c| c == ' ' || !c.to_s.matches?(/[\p{C}\p{Z}]/) }
       when "isidentifier"
         s.matches?(/\A[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}]*\z/)
-      when "islower" then s.each_char.any? { |c| cased?(c) } && s.each_char.all? { |c| !cased?(c) || c.lowercase? }
-      when "isupper" then s.each_char.any? { |c| cased?(c) } && s.each_char.all? { |c| !cased?(c) || c.uppercase? }
+      when "islower" then KrikriJinja.py_is_lower?(s)
+      when "isupper" then KrikriJinja.py_is_upper?(s)
       when "istitle" then title_cased?(s)
       else
         return false if s.empty?

@@ -3352,6 +3352,7 @@ add("joiner validation", "{{ joiner('a', 'b') }}|{{ joiner(bogus=1) }}")
 
 # tests: lower/upper, in, filter/test hashability, keyword arguments
 add("test lower upper", "{{ '' is lower }}|{{ '123' is lower }}|{{ 'a1' is lower }}|{{ [1, 2, 3] is lower }}|{{ '' is upper }}")
+add("test lower upper cased parity", "{{ 'ß' is lower }}|{{ 'ß' is upper }}|{{ 'ǅ' is lower }}|{{ 'ǅ' is upper }}|{{ 'ß'.islower() }}|{{ 'ǅ'.istitle() }}")
 add("test in keyword", "{{ 42 is in(seq=[42]) }}|{{ 'a' is in(seq='abc') }}")
 add("test in string type error", "{{ 42 is in('abc') }}")
 add("test filter unhashable error", "{{ [] is filter }}|{{ {} is test }}")

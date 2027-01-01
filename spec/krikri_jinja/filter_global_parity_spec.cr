@@ -167,6 +167,11 @@ describe KrikriJinja do
         KrikriJinja.render("{{ '' is lower }}|{{ '123' is lower }}|{{ 'a1' is lower }}|{{ [1, 2, 3] is lower }}|{{ '' is upper }}"))
     end
 
+    it "agrees with .islower/.isupper on cased and titlecase characters" do
+      assert_equal("True|False|False|False|True|True",
+        KrikriJinja.render("{{ 'ß' is lower }}|{{ 'ß' is upper }}|{{ 'ǅ' is lower }}|{{ 'ǅ' is upper }}|{{ 'ß'.islower() }}|{{ 'ǅ'.istitle() }}"))
+    end
+
     it "supports keyword test args and string-container in errors" do
       assert_equal("True|True", KrikriJinja.render("{{ 42 is in(seq=[42]) }}|{{ 'a' is in(seq='abc') }}"))
       assert_equal("True|True", KrikriJinja.render("{{ 4 is divisibleby(num=2) }}|{{ none is sameas(other=none) }}"))
