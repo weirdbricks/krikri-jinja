@@ -1949,43 +1949,6 @@ module KrikriJinja
       filter_name_in?(@engine.undefined_argument_filters, name)
     end
 
-    private def direct_propagated_undefined(value : AnyValue) : AnyValue?
-      raw = value.raw
-      raw.is_a?(Undefined) && !raw.is_a?(CondExprUndefined) ? value : nil
-    end
-
-    # The first undefined reachable inside a value's containers (list, dict
-    # or tuple), skipping the container itself.
-    private def nested_propagated_undefined(value : AnyValue) : AnyValue?
-      case raw = value.raw
-      when Array
-        raw.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when Hash
-        raw.each_value do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when TupleValue
-        raw.items.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when GeneratorValue
-        raw.items.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      end
-      nil
-    end
-
     private def propagated_undefined_from(error : TemplateError) : AnyValue
       AnyValue.new(Undefined.build(strict: true, chainable: true, hint: error.raw_message))
     end
@@ -2022,12 +1985,12 @@ module KrikriJinja
     private def direct_filter_propagation(name : String, value : AnyValue,
                                           args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
       unless filter_accepts_undefined_value?(name)
-        if found = direct_propagated_undefined(value)
+        if found = KrikriJinja.direct_propagated_undefined(value)
           return found
         end
       end
       unless filter_accepts_undefined_argument?(name)
-        return first_undefined_argument(args, kwargs) { |arg| direct_propagated_undefined(arg) }
+        return first_undefined_argument(args, kwargs) { |arg| KrikriJinja.direct_propagated_undefined(arg) }
       end
       nil
     end
@@ -2036,12 +1999,12 @@ module KrikriJinja
                                           args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
       short = KrikriJinja.qualified_name_tail(name)
       unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short)
-        if found = nested_propagated_undefined(KrikriJinja.filter_reads(short, value, args, kwargs))
+        if found = KrikriJinja.filter_reads(short, value, args, kwargs)
           return found
         end
       end
       unless filter_accepts_undefined_argument?(name)
-        return first_undefined_argument(args, kwargs) { |arg| nested_propagated_undefined(arg) }
+        return first_undefined_argument(args, kwargs) { |arg| KrikriJinja.nested_propagated_undefined(arg) }
       end
       nil
     end

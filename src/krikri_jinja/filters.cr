@@ -175,6 +175,9 @@ module KrikriJinja
       next raw.first_value.try { |n| AnyValue.new(n) } ||
         empty_sequence_undefined(c, "No first item, sequence was empty.")
     end
+    if str = v.raw.as?(String)
+      next str.empty? ? empty_sequence_undefined(c, "No first item, sequence was empty.") : AnyValue.new(str[0].to_s)
+    end
     to_iterable(v).first? || empty_sequence_undefined(c, "No first item, sequence was empty.")
   end
   register_filter("last") do |v, _a, _k, c|
@@ -184,6 +187,9 @@ module KrikriJinja
       next empty_sequence_undefined(c, "No last item, sequence was empty.")
     end
     raw = v.raw
+    if str = raw.as?(String)
+      next str.empty? ? empty_sequence_undefined(c, "No last item, sequence was empty.") : AnyValue.new(str[-1].to_s)
+    end
     if range = raw.as?(RangeValue)
       next range.last_value.try { |n| AnyValue.new(n) } ||
         empty_sequence_undefined(c, "No last item, sequence was empty.")
@@ -393,8 +399,9 @@ module KrikriJinja
       end
     else
       x = KrikriJinja.numeric_f64(v.raw) || raise TemplateError.new("round expects a number", 0)
-      scaled = x * 10.0 ** precision
-      result = (method == "ceil" ? scaled.ceil : scaled.floor) / 10.0 ** precision
+      factor = 10.0 ** precision
+      scaled = x * factor
+      result = (method == "ceil" ? scaled.ceil : scaled.floor) / factor
       AnyValue.new(result)
     end
   end
@@ -526,12 +533,28 @@ module KrikriJinja
     indented = lines_out.join('\n')
     markup_wrap(markup, indented)
   end
+  # Tags and whitespace runs collapse in one pass and entities decode in a
+  # second: the strip between them is semantic - `&lt;` only becomes `<`
+  # after tags are gone, whitespace collapses before entities decode, and a
+  # space decoded from `&nbsp;` must survive the strip (krikri #100).
   register_filter("striptags") do |v, _a, _k, _c|
-    s = stringify(v).gsub(/<[^>]*>/, "").gsub(/\s+/, " ").strip
-    s = s.gsub(/&#(\d+);/) { $1.to_i.chr.to_s }
-      .gsub(/&#x([0-9a-fA-F]+);/) { $1.to_i(16).chr.to_s }
-      .gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", "\"")
-      .gsub("&#39;", "'").gsub("&nbsp;", " ").gsub("&amp;", "&")
+    s = stringify(v).gsub(/<[^>]*>|\s+/) { $~[0][0]? == '<' ? "" : " " }.strip
+    s = s.gsub(/&#(\d+);|&#x([0-9a-fA-F]+);|&lt;|&gt;|&quot;|&#39;|&nbsp;|&amp;/) do
+      if (d = $~[1]?)
+        d.to_i.chr.to_s
+      elsif (h = $~[2]?)
+        h.to_i(16).chr.to_s
+      else
+        case $~[0]
+        when "&lt;"   then "<"
+        when "&gt;"   then ">"
+        when "&quot;" then "\""
+        when "&#39;"  then "'"
+        when "&nbsp;" then " "
+        else               "&"
+        end
+      end
+    end
     AnyValue.new(s)
   end
 
@@ -574,6 +597,18 @@ module KrikriJinja
       AnyValue.new(GeneratorValue.new([] of AnyValue, "Can only get item pairs from a mapping."))
     end
   end
+
+  # The control kwargs are not the inner test's/filter's; the stripped copy
+  # is only needed when one of them is actually present (krikri #100).
+  private def self.map_inner_kwargs(kwargs : Hash(String, AnyValue)) : Hash(String, AnyValue)
+    kwargs.each_key do |k|
+      if k == "attribute" || k == "default" || k == "test" || k == "filter"
+        return kwargs.reject("attribute", "default", "test", "filter")
+      end
+    end
+    kwargs
+  end
+
   register_filter("map") do |v, args, kwargs, c|
     attr_s = attribute_name(kwargs["attribute"]?)
     result = if attr_s
@@ -593,7 +628,7 @@ module KrikriJinja
                # map's own control kwargs are not the inner test's; strip them so
                # the test binds against its real arguments (mirrors the filter
                # branch) and ArgValidation is the single source for its errors.
-               inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
+               inner_kwargs = map_inner_kwargs(kwargs)
                ArgValidation.validate_test(tname, args, inner_kwargs)
                soft_iterable(v).select { |item| t.call(item, args, inner_kwargs, c) }
              else
@@ -601,7 +636,7 @@ module KrikriJinja
                raise TemplateError.new("map requires a filter argument", 0) unless fname
                f = c.filter(fname)
                raise KrikriJinja.unknown_name_runtime_error("filter", fname) unless f
-               inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
+               inner_kwargs = map_inner_kwargs(kwargs)
                positional_args = args.size > 1 ? args[1..] : [] of AnyValue
                # bind the inner filter's arguments with the same CPython-style
                # rules as a direct filter call, so map('batch') surfaces
@@ -812,33 +847,38 @@ module KrikriJinja
       if !chunks.empty? && (bad = width_invalid)
         raise TemplateError.new("'<=' not supported between instances of '#{KrikriJinja.type_label(bad)}' and 'int'", 0, kind: ErrorKind::Type)
       end
+      # An index walks the chunks instead of Array#shift, which is O(n) per
+      # call (krikri #100).
       lines = [] of String
-      while !chunks.empty?
+      i = 0
+      while i < chunks.size
         cur_line = [] of String
         cur_len = 0
-        if !lines.empty? && chunks.first.strip.empty?
-          chunks.shift
+        if !lines.empty? && chunks[i].strip.empty?
+          i += 1
         end
-        while !chunks.empty?
-          l = chunks.first.size
+        while i < chunks.size
+          l = chunks[i].size
           if cur_len + l <= width
-            cur_line << chunks.shift
+            cur_line << chunks[i]
+            i += 1
             cur_len += l
           else
             break
           end
         end
-        if !chunks.empty? && chunks.first.size > width
+        if i < chunks.size && chunks[i].size > width
           space_left = width - cur_len
           space_left = 1 if space_left < 1
           if break_long
-            chunk = chunks.first
+            chunk = chunks[i]
             end_idx = Math.min(space_left, chunk.size)
             cur_line << chunk[0, end_idx]
-            chunks[0] = chunk[end_idx..]
-            chunks.shift if chunks.first.empty?
+            chunks[i] = chunk[end_idx..]
+            i += 1 if chunks[i].empty?
           elsif cur_line.empty?
-            cur_line << chunks.shift
+            cur_line << chunks[i]
+            i += 1
           end
         end
         cur_line.pop if !cur_line.empty? && cur_line.last.strip.empty?
@@ -961,10 +1001,14 @@ module KrikriJinja
     end
     idx = 0
     conversions = 0
-    fmt.scan(POSITIONAL_PERCENT) { |m| conversions += 1 unless m[4] == "%" }
+    # One validation pass both counts the conversions and rejects unsupported
+    # conversion characters; the count decides the zero-conversion error
+    # below, so an unsupported character is raised before any output (#21).
     fmt.scan(/%[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([^%])/) do |m|
       char = m[1]
-      unless "sdicuxXoeEfFgGr".includes?(char)
+      if "sdicuxXoeEfFgGr".includes?(char)
+        conversions += 1
+      else
         raise TemplateError.new("unsupported format character '#{char}'", 0)
       end
     end
@@ -1276,11 +1320,15 @@ module KrikriJinja
           token = token[1..]
         end
         trail = ""
+        gt_count = token.count('>')
+        lt_count = token.count('<')
         while !token.empty? && ".,)>".includes?(token[-1])
-          if token[-1] == '>' && token.count('>') <= token.count('<')
+          last = token[-1]
+          if last == '>' && gt_count <= lt_count
             break
           end
-          trail = "#{token[-1]}#{trail}"
+          gt_count -= 1 if last == '>'
+          trail = "#{last}#{trail}"
           token = token[0...-1]
         end
         href : String? = nil
@@ -1982,15 +2030,66 @@ module KrikriJinja
     positions
   end
 
-  # What filter *name* reads of *value*: only the named attribute of each item
-  # when it is given one, else the whole value.
-  def self.filter_reads(name : String, value : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue
-    return value unless ATTRIBUTE_FILTERS.has_key?(name) && (items = KrikriJinja.sequence_items(value))
+  # The first undefined reachable through what filter *name* reads of
+  # *value* - only the named attribute of each item when it is given one,
+  # else the whole value - or nil. The attribute reads are not kept: the
+  # filter body re-reads them with its own missing-attribute semantics, so
+  # this probe only needs to stop at the first reachable undefined (krikri
+  # #100). It runs before the filter body on purpose (#6): nested undefined
+  # must propagate before any filter error.
+  def self.filter_reads(name : String, value : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
+    unless ATTRIBUTE_FILTERS.has_key?(name) && (items = KrikriJinja.sequence_items(value))
+      return nested_propagated_undefined(value)
+    end
     position = ATTRIBUTE_FILTERS[name]
     given = kwargs["attribute"]? || position.try { |index| args[index]? }
-    return value if given.nil? || given.raw.nil?
+    return nested_propagated_undefined(value) if given.nil? || given.raw.nil?
     attribute = attribute_name(given)
-    AnyValue.new(items.map { |item| item_attr(item, attribute) || AnyValue.new(nil) })
+    items.each do |item|
+      attr = item_attr(item, attribute)
+      next if attr.nil?
+      if found = direct_propagated_undefined(attr) || nested_propagated_undefined(attr)
+        return found
+      end
+    end
+    nil
+  end
+
+  def self.direct_propagated_undefined(value : AnyValue) : AnyValue?
+    raw = value.raw
+    raw.is_a?(Undefined) && !raw.is_a?(CondExprUndefined) ? value : nil
+  end
+
+  # The first undefined reachable inside a value's containers (list, dict
+  # or tuple), skipping the container itself.
+  def self.nested_propagated_undefined(value : AnyValue) : AnyValue?
+    case raw = value.raw
+    when Array
+      raw.each do |item|
+        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+          return found
+        end
+      end
+    when Hash
+      raw.each_value do |item|
+        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+          return found
+        end
+      end
+    when TupleValue
+      raw.items.each do |item|
+        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+          return found
+        end
+      end
+    when GeneratorValue
+      raw.items.each do |item|
+        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+          return found
+        end
+      end
+    end
+    nil
   end
 
   private def self.item_attr(obj : AnyValue, name : String) : AnyValue?
@@ -2069,12 +2168,14 @@ module KrikriJinja
   # one entry per line under *prefix*, or comma-space separated without one.
   private def self.json_write_items(io : IO, count : Int32, prefix : String?, depth : Int32, &)
     if prefix && count > 0
+      indent = prefix.not_nil! * (depth + 1)
+      closing = prefix.not_nil! * depth
       count.times do |i|
         io << "," if i > 0
-        io << '\n' << (prefix.not_nil! * (depth + 1))
+        io << '\n' << indent
         yield i
       end
-      io << '\n' << (prefix.not_nil! * depth)
+      io << '\n' << closing
     else
       count.times do |i|
         io << ", " if i > 0
