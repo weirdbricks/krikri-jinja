@@ -343,7 +343,7 @@ trap for negative-literal-base `**` expressions.
 ## Development
 
 ```bash
-crystal spec -Duse_pcre2  # run the unit/integration suite (679 specs)
+crystal spec -Duse_pcre2  # run the unit/integration suite (697 specs)
 ./compare/run.sh    # differential test against real Jinja2 (3,035 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)

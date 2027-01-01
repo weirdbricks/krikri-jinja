@@ -9,7 +9,7 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (679 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (697 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
@@ -22,7 +22,7 @@ just format           # crystal tool format over src/, spec/, bench/, compare/
 - `./compare/run.sh` requires **python3 with the `jinja2` package installed** and regenerates `compare/cases.json` from `compare/gen_cases.py` on every run (so `cases.json` shows up as modified whenever `gen_cases.py` changes — that's expected, commit both together or as appropriate).
 - The harness writes intermediate JSONL to `/tmp/krikri-jinja-{py,cr}.jsonl`.
 - No CI config; enforcement is the local pre-commit hook. **ameba must always be clean and the compiler warning-free (deprecations included), no exceptions.** The tracked `.githooks/pre-commit` runs `lib/ameba/bin/ameba` over the whole repo plus a `crystal build --no-codegen -Duse_pcre2 --warnings all --exclude-warnings lib --error-on-warnings` type check of the spec entry points and `compare/render.cr`; enable it once per clone with `git config core.hooksPath .githooks`. Commits that touch no Crystal, shard or `.ameba.yml` files skip it. Both checks read the **working tree**, not the staged snapshot, so unstaged WIP blocks an unrelated commit and a fix made after staging must be re-staged. `shards install` only fetches ameba's source stub, so `just lint` builds `lib/ameba/bin/ameba` first; ameba 1.7.0 itself needs Crystal `~> 1.19`, even though the shard's own floor is `>= 1.10.0`.
-- `.ameba.yml` relaxes a few rules on purpose: short block parameter names, `.not_nil!`, `else nil` and parentheses around conditions are house style; `Metrics/CyclomaticComplexity` keeps a ceiling of 40 with nine inline `ameba:disable` exceptions on the flat dispatch tables; `Naming/QueryBoolMethods` is excluded for the five files whose Bool `property`/`getter` accessors are published API; one `while true` carries an inline exception because `loop do` would scope its loop-local `parent` away. Every entry carries its reason — add exceptions there with a comment (prefer the inline form) rather than rewriting working code, and keep `Lint/Formatting` clean by running `just format`.
+- `.ameba.yml` relaxes a few rules on purpose: short block parameter names, `.not_nil!`, `else nil` and parentheses around conditions are house style; `Metrics/CyclomaticComplexity` keeps a ceiling of 40 with seven inline `ameba:disable` exceptions on the flat dispatch tables; `Naming/QueryBoolMethods` is excluded for the five files whose Bool `property`/`getter` accessors are published API; one `while true` carries an inline exception because `loop do` would scope its loop-local `parent` away. Every entry carries its reason — add exceptions there with a comment (prefer the inline form) rather than rewriting working code, and keep `Lint/Formatting` clean by running `just format`.
 
 ## Architecture / Data Flow
 
@@ -33,7 +33,7 @@ Straightforward pipeline in `src/`:
 3. `evaluator.cr` — walks the AST and writes output to an `IO`. Also holds runtime classes: `LoopObject` / `LoopCallable` (the `loop` variable, incl. recursive `{{ loop(children) }}`), `MacroCallable`, `Markup` (autoescape-exempt strings).
 4. `context.cr` — scoped variable lookup (stack of scopes + globals); missing names resolve to `Undefined`.
 5. `filters.cr` / `tests.cr` — built-in filters (54) and tests (39) as `Hash(String, ...)`; custom ones are registered by mutating `BUILTIN_FILTERS` / `BUILTIN_TESTS`.
-6. `globals.cr` — `range`, `dict`, `namespace`, `cycler`, `lipsum`.
+6. `globals.cr` — `range`, `dict`, `namespace`, `cycler`, `joiner`, `lipsum`, `random`.
 
 Entry points: `KrikriJinja.render(source, vars)` for one-shot rendering, or `KrikriJinja::Engine.new(loader)` with `DictLoader` / `FileSystemLoader` for `extends`/`include`/`import`.
 
