@@ -129,7 +129,7 @@ module KrikriJinja
         when Callable then "<callable>"
         when Markup   then v.value
         when LoopObject, LoopCallable
-          "<LoopContext #{v.index + 1}/#{v.length}>"
+          v.context_repr
         when GeneratorValue
           # Real ansible-core 2.19 materializes a lazy filter generator
           # (`list | unique`, `list | map(...)`) into a real list before

@@ -32,9 +32,8 @@ module KrikriJinja
     def default_text : String
       return "<built-in method #{@name} of #{@owner_type} object at 0x0>" if @builtin
       owner = case raw = @owner.raw
-              when LoopObject   then "<LoopContext #{raw.index + 1}/#{raw.length}>"
-              when LoopCallable then "<LoopContext #{raw.index + 1}/#{raw.length}>"
-              else                   "<jinja2.utils.#{@owner_type} object at 0x0>"
+              when LoopBase then raw.context_repr
+              else               "<jinja2.utils.#{@owner_type} object at 0x0>"
               end
       "<bound method #{@owner_type}.#{@name} of #{owner}>"
     end
@@ -61,7 +60,7 @@ module KrikriJinja
       when Hash       then theirs.is_a?(Hash) && mine.same?(theirs)
       when TupleValue then theirs.is_a?(TupleValue) && mine.same?(theirs)
       when BytesValue then theirs.is_a?(BytesValue) && mine.bytes == theirs.bytes
-      when LoopObject then theirs.is_a?(LoopObject) && mine.same?(theirs)
+      when LoopBase   then theirs.is_a?(LoopBase) && mine.same?(theirs)
       when Callable   then theirs.is_a?(Callable) && mine.same?(theirs)
       else                 mine == theirs || (mine.is_a?(BigIntValue) && theirs.is_a?(BigIntValue) && mine.value == theirs.value)
       end
