@@ -150,6 +150,11 @@ describe KrikriJinja::HostObject do
 
     assert(err.message.not_nil!.includes?("unsupported operand type(s) for -: 'object' and 'int'"))
   end
+
+  it "supports sameas identity for host objects" do
+    variables = {"a" => KrikriJinja::AnyValue.new(Meters.new(2)), "b" => KrikriJinja::AnyValue.new(Meters.new(2))}
+    assert_equal("True False False", KrikriJinja.render("{{ a is sameas a }} {{ a is sameas b }} {{ a is sameas none }}", variables))
+  end
 end
 
 describe "KrikriJinja missing attribute messages" do
