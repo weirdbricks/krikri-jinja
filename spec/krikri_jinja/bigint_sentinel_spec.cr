@@ -111,4 +111,16 @@ describe "KrikriJinja bigint template behavior" do
     end
     assert_equal(true, (error.message || "").includes?("int too large to convert to float"))
   end
+
+  it "pprint renders a big int unquoted and enforces the digit limit" do
+    engine = KrikriJinja::Engine.new
+    within = KrikriJinja.from_json_any(JSON::Any.new(KrikriJinja::BIGINT_SENTINEL_PREFIX + "9" * 4300))
+    assert_equal("9" * 4300,
+      engine.evaluate_parsed(KrikriJinja.parse_expression("m | pprint"), variables: {"m" => within}).raw)
+    over = KrikriJinja.from_json_any(JSON::Any.new(KrikriJinja::BIGINT_SENTINEL_PREFIX + "9" * 4301))
+    error = assert_raises(KrikriJinja::TemplateError) do
+      engine.evaluate_parsed(KrikriJinja.parse_expression("m | pprint"), variables: {"m" => over})
+    end
+    assert_equal(true, (error.message || "").includes?("Exceeds the limit"))
+  end
 end
