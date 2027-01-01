@@ -7,9 +7,7 @@ require "../../src/krikri_jinja"
 # Jinja's message ("list object has no element 9", etc.). A missing dict KEY
 # stays the lenient undefined in both.
 private def strict_render(source : String, vars = {} of String => String) : String
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,
-    KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
-  engine.render_string(source, KrikriJinja.context(vars))
+  strict_engine.render_string(source, KrikriJinja.context(vars))
 end
 
 describe KrikriJinja do
@@ -45,8 +43,7 @@ describe KrikriJinja do
     end
 
     it "raises with StrictUndefined on an out-of-range tuple index" do
-      engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,
-        KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       node = KrikriJinja.parse_expression("pair[5]")
       err = assert_raises(KrikriJinja::TemplateError) do
         engine.evaluate_parsed(node, {"pair" => KrikriJinja::AnyValue.new(KrikriJinja::TupleValue.new([KrikriJinja::AnyValue.new(1_i64), KrikriJinja::AnyValue.new(2_i64)]))})
@@ -62,8 +59,7 @@ describe KrikriJinja do
     end
 
     it "raises for strict evaluate_parsed when the top-level result is out of range" do
-      engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,
-        KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       node = KrikriJinja.parse_expression("items[9]")
       err = assert_raises(KrikriJinja::TemplateError) do
         engine.evaluate_parsed(node, {"items" => KrikriJinja.wrap_value([1, 2, 3])})

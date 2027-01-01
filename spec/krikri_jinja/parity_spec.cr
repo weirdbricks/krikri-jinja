@@ -131,7 +131,7 @@ describe KrikriJinja do
     end
 
     it "supports StrictUndefined through the engine" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_raises(KrikriJinja::TemplateError) { engine.render_string("{{ missing }}") }
       assert_raises(KrikriJinja::TemplateError) { engine.render_string("{% if missing %}yes{% else %}no{% endif %}") }
       assert_equal("False fallback", engine.render_string("{{ missing is defined }} {{ missing | default('fallback') }}"))

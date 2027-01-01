@@ -7,8 +7,7 @@ private def render_autoescape(source : String, vars = {} of String => String)
 end
 
 private def render_strict(source : String)
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV, KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
-  engine.render_string(source, {} of String => KrikriJinja::AnyValue)
+  strict_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
 end
 
 describe KrikriJinja do

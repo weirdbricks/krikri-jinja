@@ -100,7 +100,7 @@ describe KrikriJinja do
       engine = KrikriJinja::Engine.new
       engine.undefined_propagation = true
       assert_equal("2", engine.render_string("{{ [missing, 'b'] | length }}"))
-      strict = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      strict = strict_engine
       strict.undefined_propagation = true
       assert_raises(KrikriJinja::TemplateError) { strict.render_string("{{ missing | length }}") }
     end
