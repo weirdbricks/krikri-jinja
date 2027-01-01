@@ -351,6 +351,33 @@ module KrikriJinja
       {nil, false, false}
     end
 
+    # PCRE2's `\s` under Unicode mode (probed on this build) matches exactly
+    # these codepoints: the ASCII control whitespace, plus U+0085, U+00A0,
+    # U+1680, U+180E, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F and
+    # U+3000. `Char#whitespace?` is *not* equivalent - it omits U+0085 and
+    # U+180E - so the set is spelled out to keep strip-marker whitespace
+    # identical to `/\A\s+/`.
+    private def pcre2_space?(ch : Char) : Bool
+      case ch.ord
+      when 0x09..0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x180E,
+           0x2000..0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000
+        true
+      else
+        false
+      end
+    end
+
+    # Advances `pos` past the run of PCRE2-`\s` whitespace at the head of
+    # `src`, scanning in place. Replaces `src[pos..].match(/\A\s+/)`, whose
+    # slice copied the whole remainder of the template on every strip marker.
+    private def skip_ws(src : String, pos : Int32) : Int32
+      while pos < src.size
+        break unless pcre2_space?(src[pos])
+        pos += 1
+      end
+      pos
+    end
+
     def tokens : Array(Token)
       out_tokens = [] of Token
       begin
@@ -438,8 +465,8 @@ module KrikriJinja
           # the parser then names what is wrong with it.
           var = opening == opts.var_start
           out_tokens << Token.new(var ? TokenType::VarStart : TokenType::BlockStart, opening, line)
-          tokenize_expression(out_tokens, src[content_start..], line, content_start,
-            var && opts.verbatim_expression_strings)
+          tokenize_expression(out_tokens, src, line, 0,
+            var && opts.verbatim_expression_strings, start: src.char_index_to_byte_index(content_start).not_nil!)
           break
         end
 
@@ -594,11 +621,10 @@ module KrikriJinja
         end
       end
       if strip_after
-        rest = src[after..]
-        if ws_match = rest.match(/\A\s+/)
-          ws = ws_match[0]
-          after += ws.size
-          line += ws.count('\n')
+        ws_end = skip_ws(src, after)
+        if ws_end > after
+          line += src[after...ws_end].count('\n')
+          after = ws_end
         end
       end
 
@@ -611,18 +637,20 @@ module KrikriJinja
       out_tokens[-1] = Token.new(TokenType::Text, last.value.rstrip, last.line)
     end
 
-    # Appends the tokens of `src`, found at char `offset` of the template.
+    # Appends the tokens of `src` from char `start`; `src` is found at char
+    # `offset` of the template, so `src[i]` is reported at `offset + i`.
     # `closer` is the tag's end delimiter when it was found. A `bare`
     # expression has none, but `}}` still ends it, as in Jinja2. The scan
     # runs on byte offsets of `src` (linear on non-ASCII templates); the
     # char-space `offset` only leaks back out through the raising
     # `unexpected_char` path.
     private def tokenize_expression(toks : Array(Token), src : String, base_line : Int32, offset : Int32,
-                                    verbatim_strings : Bool = false, closer : String? = nil, bare : Bool = false) : Nil
+                                    verbatim_strings : Bool = false, closer : String? = nil, bare : Bool = false,
+                                    start : Int32 = 0) : Nil
       # The closing bracket each open one is waiting for.
       brackets = [] of Char
       p = src.to_unsafe
-      i = 0
+      i = start
       line = base_line
       n = src.bytesize
 
