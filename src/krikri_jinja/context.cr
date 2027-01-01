@@ -330,7 +330,10 @@ module KrikriJinja
   end
 
   class FileSystemLoader < Loader
+    @@cache_limit = 4096
+
     @cache : Hash(String, {Time, String})
+    @cache_lock = Sync::RWLock.new
 
     def initialize(@root : String)
       @root_path = File.expand_path(@root)
@@ -339,17 +342,21 @@ module KrikriJinja
 
     # Caches file contents keyed by name, invalidated by mtime, so
     # repeated includes/imports of the same template do not re-read disk.
+    # The cache is guarded by an RWLock (loaders are shared across threads)
+    # and capped at @@cache_limit entries.
     def get_source(name : String) : String?
       path = File.expand_path(name, @root_path)
       return unless path == @root_path || path.starts_with?(@root_path + File::SEPARATOR)
       info = File.info?(path)
       return unless info
       mtime = info.modification_time
-      if (cached = @cache[name]?) && cached[0] == mtime
-        return cached[1]
-      end
+      cached = @cache_lock.read { @cache[name]? }
+      return cached[1] if cached && cached[0] == mtime
       content = File.read(path)
-      @cache[name] = {mtime, content}
+      @cache_lock.write do
+        @cache.clear if @cache.size >= @@cache_limit
+        @cache[name] = {mtime, content}
+      end
       content
     end
   end
