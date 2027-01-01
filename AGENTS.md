@@ -9,14 +9,13 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (646 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (668 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
-./compare/run.sh      # differential test vs real Jinja2 (2,977 cases); exits nonzero on unmarked divergence
+./compare/run.sh      # differential test vs real Jinja2 (2,989 cases); exits nonzero on unmarked divergence
 ```
 
-- **Every Crystal build of this repo must pass `-Duse_pcre2`**: the justfile's `regex_policy` variable, the `.githooks/pre-commit` type check, `compare/run.sh`, and `compare/fuzz_run.sh` all do. `src/krikri_jinja/bigmath.cr` uses a `/\A0+(?=\d)/` lookahead that the default Mica regex engine (Crystal 1.22.3 fork) rejects at compile time. The engine policy is **PCRE2 only, never Mica** — do not rewrite the pattern to satisfy Mica and do not drop the flag; if a build fails on a regex, the missing flag is the bug.
 - **Every Crystal build of this repo must pass `-Duse_pcre2`**: the justfile's `regex_policy` variable, the `.githooks/pre-commit` type check, `compare/run.sh`, and `compare/fuzz_run.sh` all do. `src/krikri_jinja/bigmath.cr` uses a `/\A0+(?=\d)/` lookahead that the default Mica regex engine (Crystal 1.22.3 fork) rejects at compile time. The engine policy is **PCRE2 only, never Mica** — do not rewrite the pattern to satisfy Mica and do not drop the flag; if a build fails on a regex, the missing flag is the bug.
 - The suite runs on **minitest.cr**, not Crystal's built-in Spec (migrated 2026-09-27). `just test` builds with `-Dpreview_mt` and runs `CRYSTAL_WORKERS=4 ... --parallel 4`; see the `justfile` for the raw commands if you need to run outside `just`.
 - Because specs run on real OS threads under `-Dpreview_mt`, any module-level mutable singleton (like `KrikriJinja.default_engine`) needs explicit synchronization — see the `RWLock`/`Mutex` usage in `src/krikri_jinja/evaluator.cr`, `src/krikri_jinja/context.cr`, and `src/krikri_jinja.cr`. A spec that mutates such a singleton (`reset_default_engine`, `register_default_*`) must be serialized against the others that touch it, the way `spec/krikri_jinja/default_engine_spec.cr` does with its own `Mutex` — minitest.cr has no built-in per-test serial tag.

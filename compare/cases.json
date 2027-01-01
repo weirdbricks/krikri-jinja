@@ -20234,5 +20234,65 @@
     }
    ]
   }
+ },
+ {
+  "name": "map inner batch missing size",
+  "template": "{{ [1, 2] | map('batch') | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner slice missing count",
+  "template": "{{ [1, 2] | map('slice') | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner attr missing name",
+  "template": "{{ [{'a': 1}] | map('attr') | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner groupby missing attribute",
+  "template": "{{ [{'a': 1, 'b': 1}] | map('groupby') | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner urlencode unexpected keyword",
+  "template": "{{ [1] | map('urlencode', x=1) | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner center over-called",
+  "template": "{{ ['x'] | map('center', 1, 2) | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner upper unexpected keyword",
+  "template": "{{ ['a'] | map('upper', bogus=1) | list }}",
+  "data": {}
+ },
+ {
+  "name": "map inner trim over-called",
+  "template": "{{ ['a', 'b'] | map('trim', 'a', 'b') | list }}",
+  "data": {}
+ },
+ {
+  "name": "map center fillchar keyword",
+  "template": "{{ ['a', 'b'] | map('center', 5, fillchar='-') | join('|') }}",
+  "data": {}
+ },
+ {
+  "name": "map no filter argument",
+  "template": "{{ [1] | map() | list }}",
+  "data": {}
+ },
+ {
+  "name": "random unexpected keyword",
+  "template": "{{ [1, 2] | random(bogus=1) }}",
+  "data": {}
+ },
+ {
+  "name": "random integer over-called",
+  "template": "{{ 5 | random(1, 2, 3) }}",
+  "data": {}
  }
 ]

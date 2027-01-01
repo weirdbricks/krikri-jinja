@@ -3625,6 +3625,24 @@ add("loop callable nested in plain loop",
     "{% for i in [1] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
     {"nodes": [{"v": 1, "kids": [{"v": 2, "kids": []}]}]})
 
+# --- filter arity/keyword unification (issue #53) ----------------------------------------------------------------
+# map's inner dispatch binds the inner filter's arguments through ArgValidation,
+# so binding errors surface with CPython's wording (verified against Jinja2
+# 3.1.6 with the generator consumed). Both engines error on these; compare.py
+# counts both-error as compatible.
+add("map inner batch missing size", "{{ [1, 2] | map('batch') | list }}")
+add("map inner slice missing count", "{{ [1, 2] | map('slice') | list }}")
+add("map inner attr missing name", "{{ [{'a': 1}] | map('attr') | list }}")
+add("map inner groupby missing attribute", "{{ [{'a': 1, 'b': 1}] | map('groupby') | list }}")
+add("map inner urlencode unexpected keyword", "{{ [1] | map('urlencode', x=1) | list }}")
+add("map inner center over-called", "{{ ['x'] | map('center', 1, 2) | list }}")
+add("map inner upper unexpected keyword", "{{ ['a'] | map('upper', bogus=1) | list }}")
+add("map inner trim over-called", "{{ ['a', 'b'] | map('trim', 'a', 'b') | list }}")
+add("map center fillchar keyword", "{{ ['a', 'b'] | map('center', 5, fillchar='-') | join('|') }}")
+add("map no filter argument", "{{ [1] | map() | list }}")
+add("random unexpected keyword", "{{ [1, 2] | random(bogus=1) }}")
+add("random integer over-called", "{{ 5 | random(1, 2, 3) }}")
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

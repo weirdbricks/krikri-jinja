@@ -106,4 +106,89 @@ describe "built-in filter and test argument validation" do
     assert_equal("True", KrikriJinja.render("{{ true | default(false) is boolean }}"))
     assert_equal("True", KrikriJinja.render("{{ 1 is number == true }}"))
   end
+
+  # krikri #53: map's inner dispatch binds the inner filter's arguments with
+  # ArgValidation like a direct call, so the CPython-style messages (verified
+  # against Jinja2 3.1.6 with the generator consumed) replace the old
+  # hand-rolled soft messages.
+  it "binds map's inner filter arguments with the same rules as a direct call" do
+    batch = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1, 2] | map('batch') | list }}")
+    end
+    assert_equal("do_batch() missing 1 required positional argument: 'linecount'", batch.raw_message)
+
+    slice = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1, 2] | map('slice') | list }}")
+    end
+    assert_equal("sync_do_slice() missing 1 required positional argument: 'slices'", slice.raw_message)
+
+    attr = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [{'a': 1}] | map('attr') | list }}")
+    end
+    assert_equal("do_attr() missing 1 required positional argument: 'name'", attr.raw_message)
+
+    groupby = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [{'a': 1, 'b': 1}] | map('groupby') | list }}")
+    end
+    assert_equal("sync_do_groupby() missing 1 required positional argument: 'attribute'", groupby.raw_message)
+
+    urlencode = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1] | map('urlencode', x=1) | list }}")
+    end
+    assert_equal("do_urlencode() got an unexpected keyword argument 'x'", urlencode.raw_message)
+
+    center = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ ['x'] | map('center', 1, 2) | list }}")
+    end
+    assert_equal("do_center() takes from 1 to 2 positional arguments but 3 were given", center.raw_message)
+
+    upper = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ ['a'] | map('upper', bogus=1) | list }}")
+    end
+    assert_equal("do_upper() got an unexpected keyword argument 'bogus'", upper.raw_message)
+
+    trim = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ ['a', 'b'] | map('trim', 'a', 'b') | list }}")
+    end
+    assert_equal("do_trim() takes from 1 to 2 positional arguments but 3 were given", trim.raw_message)
+  end
+
+  it "keeps map's kwargs-forwarding forms working, including nested map" do
+    assert_equal("  a  |  b  ", KrikriJinja.render("{{ ['a', 'b'] | map('center', 5) | join('|') }}"))
+    assert_equal("1-2|3-4", KrikriJinja.render("{{ [1, 2, 3, 4] | batch(2) | map('join', '-') | join('|') }}"))
+    assert_equal("['A'],['B']", KrikriJinja.render("{{ ['a', 'b'] | map('map', 'upper') | join(',') }}"))
+    assert_equal("map requires a filter argument", (assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1] | map() | list }}")
+    end).raw_message)
+  end
+
+  it "rejects unexpected keywords on random with the do_random wording" do
+    sequence = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1, 2] | random(bogus=1) }}")
+    end
+    assert_equal("do_random() got an unexpected keyword argument 'bogus'", sequence.raw_message)
+
+    integer = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ 5 | random(bogus=1) }}")
+    end
+    assert_equal("do_random() got an unexpected keyword argument 'bogus'", integer.raw_message)
+  end
+
+  it "keeps random's seed and range extension working" do
+    assert_equal("8805", KrikriJinja.render("{{ 65534 | random(seed=1) }}"))
+    assert_equal("-4", KrikriJinja.render("{{ [-5, -4, -3, -4, -5] | random(seed=1) }}"))
+    assert_equal("1 11 10", KrikriJinja.render("{{ random(10, seed=42) }} {{ random(10, 20, seed=42) }} {{ random(10, 20, 2, seed=42) }}"))
+  end
+
+  it "keeps format's positional/keyword mixing error and selectattr's attribute check" do
+    mixed = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ 'x' | format(1, y=2) }}")
+    end
+    assert_equal("can't handle positional and keyword arguments at the same time", mixed.raw_message)
+
+    attribute = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [{'a': 1}] | selectattr() }}")
+    end
+    assert_equal("selectattr/rejectattr requires an attribute", attribute.raw_message)
+  end
 end
