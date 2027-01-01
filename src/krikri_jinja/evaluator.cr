@@ -69,11 +69,9 @@ module KrikriJinja
       sub_items = KrikriJinja.to_iterable(first)
       sub = LoopCallable.new(sub_items,
         @body, ctx, @engine, @targets, @depth + 1, @sink, ctx.undefined)
-      saved_loop = ctx.save_loop_binding
       sub_value = AnyValue.new(sub)
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
-      ctx.push_scope
-      begin
+      KrikriJinja.with_loop_scope(ctx, false, manage_visibility: false) do
         KrikriJinja.with_call_depth(ctx) do
           sub.items.each_with_index do |item, i|
             sub.index = i
@@ -82,9 +80,6 @@ module KrikriJinja
             sub_evaluator.render_nodes(@body)
           end
         end
-      ensure
-        ctx.pop_scope
-        ctx.restore_loop_binding(saved_loop)
       end
       AnyValue.new(Markup.new(""))
     end
@@ -95,6 +90,37 @@ module KrikriJinja
     getter value : String
 
     def initialize(@value)
+    end
+  end
+
+  # Shared scope bookkeeping for the `loop` variable: push the body scope
+  # and restore the outer `loop` binding on exit. *scope_local* marks the
+  # pushed scope local to this loop and sets `loop_is_local` to match.
+  # *manage_visibility* additionally applies the own-loop visibility rule:
+  # a template's OWN for loop owns `loop` for its body, even when an
+  # enclosing include hid the includer's loop var (real jinja2: an included
+  # template never sees the includer's `loop`, but its own loops always
+  # have one - martin-micimo.haproxy's haproxy.cfg.j2 includes hit
+  # "'loop' is undefined" otherwise). `loop(children)` sub-iterations
+  # inherit their call site's visibility instead.
+  def self.with_loop_scope(ctx : Context, scope_local : Bool, manage_visibility : Bool = true, &)
+    saved_loop = ctx.save_loop_binding
+    old_lil = ctx.loop_is_local
+    old_hide_loop = ctx.hide_loop_var
+    if manage_visibility
+      ctx.loop_is_local = scope_local
+      ctx.hide_loop_var = false
+    end
+    ctx.push_scope(scope_local)
+    begin
+      yield
+    ensure
+      ctx.pop_scope
+      if manage_visibility
+        ctx.loop_is_local = old_lil
+        ctx.hide_loop_var = old_hide_loop
+      end
+      ctx.restore_loop_binding(saved_loop)
     end
   end
 
@@ -931,21 +957,11 @@ module KrikriJinja
       when Nodes::IfNode
         node.branches.each do |(cond, body)|
           if truthy?(eval(cond))
-            @macro_frames.push({} of String => AnyValue)
-            begin
-              render_nodes(body)
-            ensure
-              @macro_frames.pop
-            end
+            in_macro_frame { render_nodes(body) }
             return
           end
         end
-        @macro_frames.push({} of String => AnyValue)
-        begin
-          render_nodes(node.orelse || [] of Nodes::Node)
-        ensure
-          @macro_frames.pop
-        end
+        in_macro_frame { render_nodes(node.orelse || [] of Nodes::Node) }
       when Nodes::ForNode
         render_for(node)
       when Nodes::SetNode
@@ -1078,68 +1094,45 @@ module KrikriJinja
 
       if node.recursive
         parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopCallable))
-        saved_loop = @ctx.save_loop_binding
         loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
         loop_value = AnyValue.new(loop_obj)
-        old_lil = @ctx.loop_is_local
-        @ctx.loop_is_local = false
-        # This template's OWN for loop owns `loop` for its body, even when
-        # an enclosing include hid the includer's loop var (real jinja2:
-        # an included template never sees the includer's `loop`, but its
-        # own loops always have one - martin-micimo.haproxy's
-        # haproxy.cfg.j2 includes hit "'loop' is undefined" otherwise).
-        old_hide_loop = @ctx.hide_loop_var
-        @ctx.hide_loop_var = false
-        @ctx.push_scope(false)
-        begin
+        KrikriJinja.with_loop_scope(@ctx, false) do
           items.each_with_index do |item, i|
             loop_obj.index = i
             assign_targets(node.targets, item)
             @ctx["loop"] = loop_value
             render_nodes(node.body)
           end
-        ensure
-          @ctx.pop_scope
-          @ctx.loop_is_local = old_lil
-          @ctx.hide_loop_var = old_hide_loop
-          @ctx.restore_loop_binding(saved_loop)
         end
         return
       end
 
-      saved_loop = @ctx.save_loop_binding
       loop_obj = LoopObject.new(items, 0, depth: 1, undefined: @ctx.undefined)
       loop_value = AnyValue.new(loop_obj)
-      old_lil = @ctx.loop_is_local
-      @ctx.loop_is_local = true
-      # Same own-loop visibility rule as the recursive path above: the
+      # Same own-loop visibility rule as the recursive path: the
       # include-time hide_loop_var must not mask THIS loop's own `loop`
       # inside its body.
-      old_hide_loop = @ctx.hide_loop_var
-      @ctx.hide_loop_var = false
-      @ctx.push_scope(true)
-      begin
+      KrikriJinja.with_loop_scope(@ctx, true) do
         items.each_with_index do |item, i|
           assign_targets(node.targets, item)
           @ctx["loop"] = loop_value
-          @macro_frames.push({} of String => AnyValue)
-          begin
-            render_nodes(node.body)
-          ensure
-            @macro_frames.pop
-          end
+          in_macro_frame { render_nodes(node.body) }
           loop_obj.index = i + 1
         end
-      ensure
-        @ctx.pop_scope
-        @ctx.loop_is_local = old_lil
-        @ctx.hide_loop_var = old_hide_loop
-        @ctx.restore_loop_binding(saved_loop)
       end
     end
 
     private def assign_targets(targets : Array(TargetSpec), value : AnyValue)
       KrikriJinja.assign_targets(@ctx, targets, value)
+    end
+
+    private def in_macro_frame(&)
+      @macro_frames.push({} of String => AnyValue)
+      begin
+        yield
+      ensure
+        @macro_frames.pop
+      end
     end
 
     private def render_set(node : Nodes::SetNode)
@@ -1971,7 +1964,6 @@ module KrikriJinja
       when TupleValue     then first_propagated_undefined(raw.items.each)
       when GeneratorValue then first_propagated_undefined(raw.items.each)
       end
-      nil
     end
 
     private def first_propagated_undefined(items : Iterator(AnyValue)) : AnyValue?
