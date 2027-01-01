@@ -20084,5 +20084,40 @@
   "name": "int invalid base fallback",
   "template": "{{ '10' | int(base=1) }} {{ '1_0' | int(base=1) }} {{ 'x' | int(base=1) }}",
   "data": {}
+ },
+ {
+  "name": "signed pow chain",
+  "template": "{{ -2 ** 2 ** 3 }} {{ -2 ** 3 ** 2 }}",
+  "data": {}
+ },
+ {
+  "name": "signed pow chain long",
+  "template": "{{ -2 ** 2 ** 3 ** 2 }}",
+  "data": {}
+ },
+ {
+  "name": "signed pow chain float",
+  "template": "{{ -2.0 ** 2 ** 3 }} {{ +2 ** 2 ** 3 }}",
+  "data": {}
+ },
+ {
+  "name": "signed pow chain var tail",
+  "template": "{{ -2 ** 2 ** q }}",
+  "data": {
+   "q": 3
+  }
+ },
+ {
+  "name": "signed pow chain var exp",
+  "template": "{{ -2 ** p ** q }}",
+  "data": {
+   "p": 2,
+   "q": 3
+  }
+ },
+ {
+  "name": "signed pow chain neg exp",
+  "template": "{{ -2 ** -2 ** 3 }} {{ -2 ** 2 }}",
+  "data": {}
  }
 ]
