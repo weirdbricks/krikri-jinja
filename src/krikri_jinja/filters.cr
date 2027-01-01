@@ -887,6 +887,319 @@ module KrikriJinja
     end
     AnyValue.new(decorated.map(&.[0]))
   end
+
+  # Implementations of the `filesizeformat` and `format` filters, colocated
+  # with their registrations below (krikri #73). The `format` filter renders
+  # Python %-style formatting (`'%(x)s' | format`), a different feature from
+  # the `.format` method on strings (PEP 3101 brace syntax): that one is
+  # StrFormat in str_format.cr and stays separate.
+  def self.filesizeformat(bytes : AnyV, base : Int64, prefixes : Array(String), binary : Bool) : String
+    # Match Python's filesizeformat: keep the original numeric value for the
+    # singular/plural check (`bytes == 1`) and the unit loop; never truncate
+    # a float to an integer before those. Exact integers (and big-ints) keep
+    # their decimal text for the "Bytes" branch; floats truncate toward zero
+    # there, as Python's "%d" does.
+    byte_string : String? = nil
+    value : Float64
+    singular : Bool
+    case raw = bytes
+    when Int64
+      byte_string = raw.to_s
+      value = raw.to_f64
+      singular = raw == 1
+    when BigIntValue
+      byte_string = raw.value
+      value = raw.to_f64
+      singular = raw.value == "1"
+    when Float64
+      value = raw
+      singular = raw == 1.0
+    when Bool
+      byte_string = raw ? "1" : "0"
+      value = raw ? 1.0 : 0.0
+      singular = raw
+    when String, Markup
+      str = raw.is_a?(Markup) ? raw.value : raw
+      stripped = str.strip
+      if big_int_string?(stripped)
+        return filesizeformat(BigIntValue.parse(stripped), base, prefixes, binary)
+      elsif (f = stripped.to_f64?)
+        value = f
+        singular = f == 1.0
+      else
+        raise TemplateError.new("could not convert string to float: #{py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
+      end
+    else
+      raise TemplateError.new("float() argument must be a string or a real number, not '#{type_label(raw)}'", 0, kind: ErrorKind::Type)
+    end
+
+    return "1 Byte" if singular
+    if value < base
+      text = byte_string || value.trunc.to_i64.to_s
+      return "#{text} Bytes"
+    end
+
+    units = ["Bytes"] + prefixes
+    i = 0
+    if value.nan?
+      i = units.size - 1
+      value /= base.to_f64 ** i
+    else
+      while value >= base && i < units.size - 1
+        value /= base
+        i += 1
+      end
+    end
+    "#{sprintf("%.1f", value)} #{units[i]}"
+  end
+
+  # Python %-style formatting (the `format` filter). `tuple_arg` marks a
+  # parenthesized right operand; CPython only errors on leftover args for
+  # tuples and scalars, never for lists/dicts/undefined.
+  def self.py_format(fmt : String, args : Array(AnyValue), tuple_arg : Bool = true, markup : Bool = false) : String
+    if fmt.includes?("%(")
+      # A format naming its keys needs a MAPPING operand. CPython only
+      # accepts a bare mapping here - `'%(a)s' % ({'a': 1},)` is "format
+      # requires a mapping", so a parenthesized (tuple) operand never
+      # counts even when it holds a dict, and neither does an empty or
+      # non-mapping one.
+      mapping = (!tuple_arg && args.size == 1) ? args[0].raw.as?(Hash) : nil
+      raise TemplateError.new("format requires a mapping", 0, kind: ErrorKind::Type) unless mapping
+      return py_format_named(fmt, mapping, markup)
+    end
+    idx = 0
+    conversions = 0
+    fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) { |m| conversions += 1 unless m[4] == "%" }
+    fmt.scan(/%[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([^%])/) do |m|
+      char = m[1]
+      unless "sdicuxXoeEfFgGr".includes?(char)
+        raise TemplateError.new("unsupported format character '#{char}'", 0)
+      end
+    end
+    if conversions == 0 && !tuple_arg && args.size == 1
+      a = args[0].raw
+      return fmt if a.is_a?(Array) || a.is_a?(Hash) || a.is_a?(Undefined) || a.is_a?(GeneratorValue)
+      raise TemplateError.new("not all arguments converted during string formatting", 0, kind: ErrorKind::Type)
+    end
+    out = String.build do |io|
+      pos = 0
+      fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) do |m|
+        io << fmt[pos...m.begin(0)]
+        pos = m.end(0)
+        md = m
+        flags = md[1]? || ""
+        width_spec = md[2]?
+        prec_spec = md[3]?
+        conv = md[4]?.try(&.[-1]) || 's'
+        if conv == '%'
+          io << "%"
+          next
+        end
+        width : Int64? = nil
+        prec : Int64? = nil
+        if width_spec == "*"
+          w = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
+          idx += 1
+          width = w.raw.as?(Int64)
+        elsif width_spec
+          width = width_spec.try(&.to_i?).try(&.to_i64)
+        end
+        if prec_spec == "*"
+          pv = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
+          idx += 1
+          prec = pv.raw.as?(Int64)
+        elsif prec_spec
+          prec = prec_spec.try(&.to_i?).try(&.to_i64)
+        end
+        arg = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
+        idx += 1
+        write_format_conversion(io, conv, flags, width, prec, arg, markup)
+      end
+      io << fmt[pos..]
+    end
+    if idx < args.size
+      raise TemplateError.new("not all arguments converted during string formatting", 0, kind: ErrorKind::Type)
+    end
+    out
+  end
+
+  # %-formatting against a MAPPING operand (`'%(name)spec' | format(name=...)`,
+  # `'%(name)s' % {'name': ...}`): each conversion names its key, `%%` is a
+  # literal percent, and anything else CPython cannot take from a mapping
+  # alone is an error with CPython's own wording.
+  private def self.py_format_named(fmt : String, mapping : Hash(String, AnyValue), markup : Bool = false) : String
+    spec = /%\(([^)]+)\)([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/
+    out = String.build do |io|
+      pos = 0
+      fmt.scan(spec) do |match|
+        append_format_text(io, fmt[pos...match.begin(0)])
+        pos = match.end(0)
+        conv = match[5]?.try(&.[-1]) || 's'
+        if conv == '%'
+          io << "%"
+          next
+        end
+        flags = match[2]? || ""
+        width_spec = match[3]?
+        prec_spec = match[4]?
+        raise TemplateError.new("* wants int", 0, kind: ErrorKind::Type) if width_spec == "*" || prec_spec == "*"
+        width = width_spec.try(&.to_i?).try(&.to_i64)
+        prec = prec_spec.try(&.to_i?).try(&.to_i64)
+        name = match[1]
+        arg = mapping[name]? || raise TemplateError.new("'#{name}'", 0)
+        write_format_conversion(io, conv, flags, width, prec, arg, markup)
+      end
+      append_format_text(io, fmt[pos..])
+    end
+    out
+  end
+
+  # Literal text between %-conversions: `%%` folds to a single `%`, and any
+  # other percent sign is a conversion CPython cannot satisfy from a mapping
+  # operand - judged with CPython's own wording.
+  private def self.append_format_text(io : String::Builder, text : String) : Nil
+    k = 0
+    while k < text.size
+      if text[k] != '%'
+        io << text[k]
+        k += 1
+        next
+      end
+      if k + 1 < text.size && text[k + 1] == '%'
+        io << '%'
+        k += 2
+        next
+      end
+      tail = text[(k + 1)..]
+      if tail.match(/\A[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([sdicuxXoeEfFgGr%])/)
+        raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
+      end
+      stripped = tail.lstrip
+      if stripped.starts_with?("(")
+        closing = stripped.index(')')
+        stripped = closing ? stripped[(closing + 1)..].lstrip : stripped
+      end
+      char = stripped[0]?
+      raise TemplateError.new(char ? "unsupported format character '#{char}'" : "incomplete format", 0)
+    end
+  end
+
+  # The one-character body of `%c`, rejecting non-int/single-char operands
+  # and codepoints outside Python's Unicode range.
+  private def self.percent_c_body(arg : AnyValue) : String
+    case raw = arg.raw
+    when Int64
+      raise TemplateError.new("%c arg not in range(0x110000)", 0) unless 0 <= raw < 0x110000
+      raw.unsafe_chr.to_s
+    when Bool
+      code = raw ? 1_i64 : 0_i64
+      code.unsafe_chr.to_s
+    when BigIntValue
+      code = raw.value.to_i64?
+      raise TemplateError.new("%c arg not in range(0x110000)", 0) unless code && 0 <= code < 0x110000
+      code.unsafe_chr.to_s
+    when String
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.chars.size == 1
+      raw
+    when Markup
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.value.chars.size == 1
+      raw.value
+    else
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type)
+    end
+  end
+
+  # `%c` pads with spaces, honors left alignment and negative star width,
+  # but ignores the zero flag and precision like CPython's PyUnicode_Format.
+  private def self.write_percent_c(io : String::Builder, flags : String, width : Int64?, arg : AnyValue) : Nil
+    body = percent_c_body(arg)
+    w = width || 0_i64
+    left = flags.includes?('-')
+    if w < 0
+      w = -w
+      left = true
+    end
+    pad = w - 1
+    if pad > 0
+      padding = " " * pad.to_i
+      io << (left ? body + padding : padding + body)
+    else
+      io << body
+    end
+  end
+
+  # One %-conversion's rendered output, shared by py_format's positional
+  # loop and py_format_named's mapping loop.
+  private def self.write_format_conversion(io : String::Builder, conv : Char, flags : String, width : Int64?, prec : Int64?, arg : AnyValue, markup : Bool = false) : Nil
+    cfmt = "%#{flags}#{width ? width.to_s : ""}#{prec ? ".#{prec}" : ""}#{conv}"
+    case conv
+    when 's'
+      # Markup %-formatting escapes a plain argument before applying the
+      # width/precision; a Markup argument already carries its own markup.
+      body = if markup && !arg.raw.is_a?(Markup)
+               escape_html(stringify(arg))
+             else
+               stringify(arg)
+             end
+      write_str_conversion(io, body, flags, width, prec)
+    when 'r'
+      body = if arg.raw.is_a?(String)
+               py_repr_string(arg.raw.as(String))
+             elsif arg.raw.is_a?(Markup)
+               stringify_repr(arg)
+             else
+               stringify(arg)
+             end
+      body = escape_html(body) if markup
+      write_str_conversion(io, body, flags, width, prec)
+    when 'c'
+      write_percent_c(io, flags, width, arg)
+    when 'd', 'i', 'u'
+      int_fmt = conv == 'u' ? cfmt.sub(/u\z/, "d") : cfmt
+      if raw = arg.raw.as?(Int64)
+        io << ::sprintf(int_fmt, raw)
+      elsif raw = arg.raw.as?(BigIntValue)
+        io << ::sprintf(int_fmt, BigInt.new(raw.value))
+      elsif raw = arg.raw.as?(Float64)
+        io << ::sprintf(int_fmt, raw.to_i64)
+      elsif raw = arg.raw.as?(Bool)
+        io << ::sprintf(int_fmt, raw ? 1_i64 : 0_i64)
+      else
+        raise TemplateError.new("%#{conv} format: a real number is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+      end
+    when 'x', 'X', 'o'
+      if raw = arg.raw.as?(Int64)
+        io << ::sprintf(cfmt, raw)
+      elsif raw = arg.raw.as?(BigIntValue)
+        io << ::sprintf(cfmt, BigInt.new(raw.value))
+      elsif raw = arg.raw.as?(Bool)
+        io << ::sprintf(cfmt, raw ? 1_i64 : 0_i64)
+      else
+        raise TemplateError.new("%#{conv} format: an integer is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+      end
+    when 'e', 'E', 'f', 'F', 'g', 'G'
+      f = case raw = arg.raw
+          when Float64 then raw
+          when Int64   then raw.to_f64
+          when BigIntValue
+            raw.value.to_f64? || raise TemplateError.new("int too large to convert to float", 0)
+          when Bool then raw ? 1.0 : 0.0
+          else
+            raise TemplateError.new("must be real number, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
+          end
+      io << ::sprintf(cfmt, f)
+    else
+      io << stringify(arg)
+    end
+  end
+
+  private def self.write_str_conversion(io : String::Builder, body : String, flags : String, width : Int64?, prec : Int64?) : Nil
+    if prec && prec >= 0 && prec < body.size
+      body = body[0, prec.to_i]
+    end
+    io << (width && body.size < width ? (flags.includes?('-') ? body.ljust(width) : body.rjust(width)) : body)
+  end
+
   register_filter("filesizeformat") do |v, args, kwargs, _c|
     binary = bool_option(kwargs["binary"]? || args[0]?)
     base = binary ? 1024i64 : 1000i64

@@ -1,7 +1,10 @@
 module KrikriJinja
   # Python's str.format / str.format_map: replacement fields with automatic,
   # positional and keyword names, `.attr` and `[key]` access, `!r`/`!s`/`!a`
-  # conversions and the format specification mini-language.
+  # conversions and the format specification mini-language. This backs the
+  # `.format` METHOD on strings (py_methods.cr); the `format` FILTER is a
+  # different, %-style feature implemented next to its registration in
+  # filters.cr (krikri #73) - the two never share code.
   class StrFormat
     SPEC = /\A(?:(.)?([<>=^]))?([-+ ])?(z)?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?(.)?\z/m
 
