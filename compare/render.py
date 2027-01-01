@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Renders compare/cases.json with real Jinja2; prints JSON lines:
-{"name": ..., "output": ..., "error": ...}
+{"name": ..., "output": ..., "error": ...}, plus "error_kind"
+("undefined" or "runtime") on error lines; compare.py ignores it.
 """
 import json
 import re
