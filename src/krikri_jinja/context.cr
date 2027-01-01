@@ -278,11 +278,15 @@ module KrikriJinja
     # `Engine#register_test` store them, so `| ansible.builtin.Ternary`
     # finds the filter registered as `ternary`.
     def filter(name : String) : FilterFn?
-      @rwlock.read { @filters[name.downcase]? || @filters[KrikriJinja.qualified_name_tail(name)]? }
+      @rwlock.read do
+        @filters[name]? || @filters[name.downcase]? || @filters[KrikriJinja.qualified_name_tail(name)]?
+      end
     end
 
     def test(name : String) : TestFn?
-      @rwlock.read { @tests[name.downcase]? || @tests[KrikriJinja.qualified_name_tail(name)]? }
+      @rwlock.read do
+        @tests[name]? || @tests[name.downcase]? || @tests[KrikriJinja.qualified_name_tail(name)]?
+      end
     end
 
     def []=(name : String, value : AnyValue)

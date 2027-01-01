@@ -374,15 +374,27 @@ module KrikriJinja
   # list is allocated per lookup), and contains?'s Hash branch resolves
   # through this same ladder, so the #25 precedence lives in one place.
   def self.dict_lookup_key(raw : Hash(String, AnyValue), key : AnyValue) : String?
-    stored = dict_key(key)
-    return stored if raw.has_key?(stored)
-    if alternate = dict_key_alt(key)
-      return alternate if raw.has_key?(alternate)
+    if (str = key.raw.as?(String))
+      # Plain-string fast path: the stored key IS the string, so no candidate
+      # array and no re-encoded key are built; the literal-string encoding of
+      # numeric-looking keys stays the second candidate, in #25's precedence.
+      if raw.has_key?(str)
+        str
+      elsif numeric_string_key?(str)
+        marked = "#{KEY_MARKER}s:#{str}"
+        raw.has_key?(marked) ? marked : nil
+      end
+    else
+      stored = dict_key(key)
+      return stored if raw.has_key?(stored)
+      if alternate = dict_key_alt(key)
+        return alternate if raw.has_key?(alternate)
+      end
+      if string_alt = dict_key_string_alt(key)
+        return string_alt if raw.has_key?(string_alt)
+      end
+      nil
     end
-    if string_alt = dict_key_string_alt(key)
-      return string_alt if raw.has_key?(string_alt)
-    end
-    nil
   end
 
   # One dict lookup for every call site: the type-preserving encoding,
@@ -631,13 +643,13 @@ module KrikriJinja
       x == y
     elsif x.is_a?(Array) && y.is_a?(Array)
       return false unless x.size == y.size
-      x.zip(y).all? { |p, q| items_equal(p, q, lenient_undefined) }
+      x.each_with_index.all? { |p, i| items_equal(p, y[i], lenient_undefined) }
     elsif x.is_a?(Hash) && y.is_a?(Hash)
       return false unless x.size == y.size
       x.all? { |k, v| y.has_key?(k) && items_equal(v, y[k], lenient_undefined) }
     elsif x.is_a?(TupleValue) && y.is_a?(TupleValue)
       return false unless x.items.size == y.items.size
-      x.items.zip(y.items).all? { |p, q| items_equal(p, q, lenient_undefined) }
+      x.items.each_with_index.all? { |p, i| items_equal(p, y.items[i], lenient_undefined) }
     elsif x.is_a?(BytesValue) && y.is_a?(BytesValue)
       x.bytes == y.bytes
     elsif x.is_a?(RangeValue) && y.is_a?(RangeValue)
@@ -860,13 +872,13 @@ module KrikriJinja
     end
   end
 
-  # The decimal string of *dec* * 2^*exp* (exp >= 0), by repeated
-  # doubling - the exponent only ever comes from a Float64's binary
-  # exponent, so at most ~1100 doublings of a short decimal string.
+  # The decimal string of *dec* * 2^*exp* (exp >= 0): one multiplication by
+  # 2^*exp* built by squaring. The exponent only ever comes from a Float64's
+  # binary exponent, so at most 1126 doublings' worth (the smallest
+  # subnormal's shift) of a short decimal string.
   private def self.scale_pow2(dec : String, exp : Int32) : String
-    result = dec
-    exp.times { result = KrikriJinja.big_mul(result, "2") }
-    result
+    return dec if exp <= 0
+    KrikriJinja.big_mul(dec, KrikriJinja.big_pow_str("2", exp))
   end
 
   # Containment (`in`).
