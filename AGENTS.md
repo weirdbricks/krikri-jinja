@@ -39,7 +39,7 @@ Entry points: `KrikriJinja.render(source, vars)` for one-shot rendering, or `Kri
 
 ### Value model (the key thing to understand)
 
-- **`AnyValue`** (in `nodes.cr`) is a JSON::Any-style wrapper around `AnyV` so arrays/hashes can be recursive — Crystal can't express that type alias. Nearly everything at render time is `AnyValue`; unwrap with `.raw`, re-wrap with `AnyValue.new(...)` or `AnyValue.wrap_deep` / `KrikriJinja.wrap_value` (deep-converts plain Crystal values) / `KrikriJinja.from_json_any`.
+- **`AnyValue`** (in `nodes.cr`) is a JSON::Any-style wrapper around `AnyV` so arrays/hashes can be recursive — Crystal can't express that type alias. Nearly everything at render time is `AnyValue`; unwrap with `.raw`, re-wrap with `AnyValue.new(...)` or `KrikriJinja.wrap_value` (deep-converts plain Crystal values) / `KrikriJinja.from_json_any`.
 - **Python semantics are simulated**: `Undefined` stringifies to `""` but `nil` stringifies to `"None"`; `True`/`False`/`None` capitalization; Python floor-division/modulo sign behavior; `True == 1`; tuple values are a distinct `TupleValue` class (repr uses `(...)`) because `dictsort`/`items` must render with parentheses. Truthiness lives in `value_helpers.cr` (`truthy?`, `stringify`, `format_float` — matches Python float repr, e.g. integral floats get `.0`).
 - `Undefined` is a first-class class (not nil-based), with a `StrictUndefined` subclass selectable per engine via `Engine.new(..., undefined:)` plus `KrikriJinja.ansible_strict_undefined` (Ansible's chaining variant); `value_helpers.undefined?` matches `Undefined` instances (strict included) — `nil` is a real value that stringifies as `"None"`.
 

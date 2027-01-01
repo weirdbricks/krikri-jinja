@@ -13,20 +13,6 @@ module KrikriJinja
       x.is_a?(AnyValue) ? x : AnyValue.new(x)
     end
 
-    # Boxes a raw value deeply (arrays/hashes get boxed element-wise).
-    def self.wrap_deep(x : AnyV | AnyValue) : AnyValue
-      case v = x
-      when Array
-        AnyValue.new(v.map { |e| wrap_deep(e) })
-      when Hash
-        h = {} of String => AnyValue
-        v.each { |k, e| h[k] = wrap_deep(e) }
-        AnyValue.new(h)
-      else
-        wrap(x)
-      end
-    end
-
     def self.pair(a : AnyV, b : AnyV) : AnyValue
       AnyValue.new([wrap(a), wrap(b)])
     end

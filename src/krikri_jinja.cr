@@ -460,31 +460,20 @@ module KrikriJinja
     end
   end
 
+  # Converts a JSON::Any value into a boxed template value. Deep boxing is
+  # delegated to .wrap_value; only the BIGINT sentinel wire form is special.
   def self.from_json_any(x : JSON::Any) : AnyValue
     raw = x.raw
-    case raw
-    when Nil  then AnyValue.new(nil)
-    when Bool then AnyValue.new(raw)
-    when String
+    if raw.is_a?(String) &&
+       raw.starts_with?(BIGINT_SENTINEL_PREFIX) &&
+       (digits = raw[BIGINT_SENTINEL_PREFIX.size..]) &&
+       digits.matches?(BIGINT_DECIMAL_REGEX)
       # A BIGINT_SENTINEL_PREFIX-marked string is the host's wire form of
       # an integer too wide for Int64 (see the constant's comment) -
       # templates, tests and comparisons must see a real int, not text.
-      if raw.starts_with?(BIGINT_SENTINEL_PREFIX) &&
-         (digits = raw[BIGINT_SENTINEL_PREFIX.size..]) &&
-         digits.matches?(BIGINT_DECIMAL_REGEX)
-        AnyValue.new(BigIntValue.new(digits))
-      else
-        AnyValue.new(raw)
-      end
-    when Int64, Float64 then AnyValue.new(raw)
-    when Array          then AnyValue.new(raw.map { |e| from_json_any(e) })
-    when Hash
-      h = {} of String => AnyValue
-      raw.each { |k, e| h[k] = from_json_any(e) }
-      AnyValue.new(h)
-    else
-      raise TemplateError.new("JSON value of type '#{KrikriJinja.crystal_type_label(raw)}' is unsupported", 0, kind: ErrorKind::Conversion)
+      return AnyValue.new(BigIntValue.new(digits))
     end
+    wrap_value(raw)
   end
 
   # Builds a boxed context hash from plain Crystal values.
