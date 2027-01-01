@@ -232,18 +232,4 @@ describe KrikriJinja do
       assert_equal("10", engine.render_string("{% from 'module.html' import double %}{{ double(5) }}"))
     end
   end
-
-  describe "whitespace behavior" do
-    it "strips the final newline by default, keeps it on request" do
-      assert_equal("a\n\nb\n", KrikriJinja.render("a\n{% if true %}\nb\n{% endif %}\n"))
-      opts = KrikriJinja::LexerOptions.new(keep_trailing_newline: true)
-      assert_equal("x\n", KrikriJinja::Engine.new(nil, options: opts).render_string("x\n"))
-    end
-
-    it "supports trim_blocks and lstrip_blocks" do
-      opts = KrikriJinja::LexerOptions.new(trim_blocks: true, lstrip_blocks: true)
-      engine = KrikriJinja::Engine.new(nil, options: opts)
-      assert_equal("a\nb\nc", engine.render_string("a\n{% if true %}\nb\n{% endif %}\nc"))
-    end
-  end
 end

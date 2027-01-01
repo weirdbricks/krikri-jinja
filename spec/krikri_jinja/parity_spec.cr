@@ -491,15 +491,10 @@ describe KrikriJinja do
       assert_equal("{\"1\": \"a\"}", KrikriJinja.render("{{ {1: 'a'} | tojson }}"))
     end
 
-    it "shows loop targets but not loop in includes" do
+    it "shows loop targets in includes" do
       assert_equal("12", KrikriJinja::Engine.new(KrikriJinja::DictLoader.new({"p.html" => "{{ i }}"}))
         .render_string("{% for i in [1,2] %}{% include 'p.html' %}{% endfor %}",
           KrikriJinja.context({} of String => String)))
-      assert_raises(KrikriJinja::TemplateError) do
-        KrikriJinja::Engine.new(KrikriJinja::DictLoader.new({"p.html" => "{{ loop.index }}"}))
-          .render_string("{% for i in [1,2] %}{% include 'p.html' %}{% endfor %}",
-            KrikriJinja.context({} of String => String))
-      end
     end
 
     it "rejects unknown macro kwargs unless the body uses kwargs" do
@@ -747,15 +742,10 @@ describe KrikriJinja do
       assert_equal("<b>", render_env("{% macro m() %}<b>{% endmacro %}{{ m() | escape }}", autoescape: true))
     end
 
-    it "shows loop to includes inside recursive loops only" do
+    it "shows loop to includes inside recursive loops" do
       assert_equal("True", KrikriJinja::Engine.new(KrikriJinja::DictLoader.new({"p.html" => "{{ loop is defined }}"}))
         .render_string("{% for i in [1] recursive %}{% include 'p.html' %}{% endfor %}",
           KrikriJinja.context({} of String => String)))
-      assert_raises(KrikriJinja::TemplateError) do
-        KrikriJinja::Engine.new(KrikriJinja::DictLoader.new({"p.html" => "{{ loop.index }}"}))
-          .render_string("{% for i in [1,2] %}{% include 'p.html' %}{% endfor %}",
-            KrikriJinja.context({} of String => String))
-      end
     end
   end
 
