@@ -63,10 +63,27 @@ describe "template syntax errors" do
       "{% trans %}a{% if %}{% endtrans %}"                     => {1, "control structures in translatable sections are not allowed; saw `if`"},
       "{{ a|upper['x'] }}"                                     => {1, "expected token 'end of print statement', got '['"},
       "{% if a|upper['x'] %}{% endif %}"                       => {1, "expected token 'end of statement block', got '['"},
+      # krikri #86: the raw body's newlines count once - Jinja2 reports line
+      # 6 (live-captured) where the raw branch's duplicated tail counted 9.
+      "a\n{% raw %}\n\n\n{% endraw %}\n{% if %}" => {6, "Expected an expression, got 'end of statement block'"},
     }.each do |template, expected|
       err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render(template) }
       assert_equal({KrikriJinja::ErrorKind::Syntax, expected}, {err.kind, {err.line, err.raw_message}})
     end
+  end
+
+  it "reports the failing tag's line after a raw block under trim_blocks" do
+    # krikri #86: trim_blocks eats the newline after {% endraw %} from the
+    # output but still counts it - Jinja2 reports line 6 (live-captured),
+    # where the old raw tail reported 10.
+    opts = KrikriJinja::LexerOptions.new(trim_blocks: true)
+    engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV, opts)
+    err = assert_raises(KrikriJinja::TemplateError) do
+      engine.render_string("a\n{% raw %}\n\n\n{% endraw %}\n{% if %}",
+        KrikriJinja.context({} of String => String))
+    end
+    assert_equal({KrikriJinja::ErrorKind::Syntax, {6, "Expected an expression, got 'end of statement block'"}},
+      {err.kind, {err.line, err.raw_message}})
   end
 
   it "reports bare expression errors as Jinja2's compile_expression does" do
