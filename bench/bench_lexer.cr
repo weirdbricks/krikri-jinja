@@ -11,9 +11,9 @@ end
 N = 300
 opts = KrikriJinja::LexerOptions.new
 
-t = Time.monotonic
+t = Time.instant
 count = 0
 N.times { count += KrikriJinja::Lexer.new(body, opts).tokens.size }
-ms = (Time.monotonic - t).total_milliseconds
+ms = t.elapsed.total_milliseconds
 puts "lexing #{body.bytesize}B template (#{N}x): #{ms.round(1)} ms  (#{(N / (ms / 1000)).round(0)} lexes/s)"
 puts count
