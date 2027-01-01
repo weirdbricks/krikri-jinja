@@ -568,11 +568,11 @@ module KrikriJinja
     end
 
     def known_filter?(name : String) : Bool
-      @filters.has_key?(name.downcase)
+      @rwlock.read { @filters.has_key?(name.downcase) }
     end
 
     def known_test?(name : String) : Bool
-      @tests.has_key?(name.downcase)
+      @rwlock.read { @tests.has_key?(name.downcase) }
     end
 
     def evaluate_expression(source : String, variables : Hash(String, AnyV) = {} of String => AnyV) : AnyValue
