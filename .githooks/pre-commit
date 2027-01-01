@@ -31,7 +31,7 @@ fi
 # with warnings-as-errors covers the library.
 # Like any type check it only sees code something uses, so an unused method can
 # still hide a deprecation until it is called.
-if ! out=$(crystal build --no-codegen --warnings all --exclude-warnings lib --error-on-warnings spec/krikri_jinja/*.cr compare/render.cr -o /dev/null 2>&1); then
+if ! out=$(crystal build --no-codegen -Duse_pcre2 --warnings all --exclude-warnings lib --error-on-warnings spec/krikri_jinja/*.cr compare/render.cr -o /dev/null 2>&1); then
   echo "$out" | tail -40
   echo "pre-commit: the compiler reported warnings or errors" >&2
   fail=1

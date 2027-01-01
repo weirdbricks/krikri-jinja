@@ -9,5 +9,5 @@ cd "$(dirname "$0")/.."
 
 python3 compare/gen_cases.py > /dev/null
 python3 compare/render.py compare/cases.json > /tmp/krikri-jinja-py.jsonl
-crystal run compare/render.cr -- compare/cases.json > /tmp/krikri-jinja-cr.jsonl 2>/dev/null
+crystal run -Duse_pcre2 compare/render.cr -- compare/cases.json > /tmp/krikri-jinja-cr.jsonl 2>/dev/null
 python3 compare/compare.py /tmp/krikri-jinja-py.jsonl /tmp/krikri-jinja-cr.jsonl

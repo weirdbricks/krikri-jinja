@@ -16,11 +16,11 @@ test: build-spec
 # Single-threaded run (no -Dpreview_mt) - use this to bisect whether a
 # failure is a real bug or a parallel-run race like the one above.
 test-serial:
-    crystal spec
+    crystal spec -Duse_pcre2
 
 build-spec:
     mkdir -p .crystal-build-cache
-    crystal build -Dpreview_mt spec/krikri_jinja/*.cr -o {{abs_spec_bin}}
+    crystal build -Dpreview_mt -Duse_pcre2 spec/krikri_jinja/*.cr -o {{abs_spec_bin}}
 
 # Differential test vs real Jinja2 (2000+ cases); exits nonzero on divergence.
 compare:
