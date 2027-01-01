@@ -101,27 +101,7 @@ module KrikriJinja
       default
     end
   end
-  register_filter("list") do |v, _a, _k, _c|
-    items = case raw = v.raw
-            when Array          then raw
-            when GeneratorValue then raw.materialize
-            when TupleValue     then raw.items
-            when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
-            when RangeValue     then raw.to_a
-            when Undefined
-              raise KrikriJinja.undefined_error(raw) if raw.strict?
-              [] of AnyValue
-            when String      then raw.chars.map { |c| AnyValue.new(c.to_s) }
-            when Markup      then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
-            when BigIntValue then raise TemplateError.new("'int' object is not iterable", 0, kind: ErrorKind::Type)
-            when Hash        then raw.keys.map { |k| KrikriJinja.decode_key(k) }
-            else
-              label = KrikriJinja.type_label(v)
-              raise TemplateError.new("'#{label}' object is not iterable", 0,
-                kind: ErrorKind::Type, operand_types: [label])
-            end
-    AnyValue.new(items)
-  end
+  register_filter("list") { |v, _a, _k, _c| AnyValue.new(to_iterable(v)) }
   register_filter("join") do |v, args, kwargs, c|
     sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
     attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
@@ -1298,17 +1278,10 @@ module KrikriJinja
 
   private def self.urlencode_pair_elements(item : AnyValue) : Array(AnyValue)
     case raw = item.raw
-    when Array          then raw
-    when TupleValue     then raw.items
-    when String         then raw.chars.map { |ch| AnyValue.new(ch.to_s) }
-    when Markup         then raw.value.chars.map { |ch| AnyValue.new(ch.to_s) }
-    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
-    when GeneratorValue then raw.materialize
-    when RangeValue     then raw.to_a
     when Undefined
       raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined)
     else
-      raise TemplateError.new("cannot unpack non-iterable #{KrikriJinja.type_label(item)} object", 0, kind: ErrorKind::Type)
+      to_iterable(item, unpack: true)
     end
   end
 
@@ -1492,27 +1465,35 @@ module KrikriJinja
     end
   end
 
-  def self.to_iterable(v : AnyValue) : Array(AnyValue)
+  def self.to_iterable(v : AnyValue, line : Int32 = 0, unpack : Bool = false,
+                       not_iterable : String? = nil) : Array(AnyValue)
     case raw = v.raw
     when Array          then raw
     when GeneratorValue then raw.materialize
     when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
     when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
-    when BigIntValue    then raise TemplateError.new("'int' object is not iterable", 0, kind: ErrorKind::Type)
+    when BigIntValue    then raise TemplateError.new("'int' object is not iterable", line, kind: ErrorKind::Type)
     when BoundMethod
-      raise TemplateError.new("'#{raw.type_name}' object is not iterable", 0,
+      raise TemplateError.new("'#{raw.type_name}' object is not iterable", line,
         kind: ErrorKind::Type, operand_types: [raw.type_name])
     when Markup     then raw.value.chars.map { |c| AnyValue.new(c.to_s) }
     when TupleValue then raw.items
     when RangeValue then raw.to_a
     when Hash       then raw.keys.map { |k| KrikriJinja.decode_key(k) }
     when Undefined
-      raise KrikriJinja.undefined_error(raw) if raw.strict?
+      raise KrikriJinja.undefined_error(raw, line) if raw.strict?
       [] of AnyValue
     else
       label = KrikriJinja.type_label(v)
-      raise TemplateError.new("'#{label}' object is not iterable", 0,
-        kind: ErrorKind::Type, operand_types: [label])
+      if msg = not_iterable
+        raise TemplateError.new(msg, line, kind: ErrorKind::Type)
+      elsif unpack
+        raise TemplateError.new("cannot unpack non-iterable #{label} object", line,
+          kind: ErrorKind::Type, operand_types: [label])
+      else
+        raise TemplateError.new("'#{label}' object is not iterable", line,
+          kind: ErrorKind::Type, operand_types: [label])
+      end
     end
   end
 
