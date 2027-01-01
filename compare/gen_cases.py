@@ -3573,6 +3573,27 @@ add("signed pow chain float", "{{ -2.0 ** 2 ** 3 }} {{ +2 ** 2 ** 3 }}")
 add("signed pow chain var tail", "{{ -2 ** 2 ** q }}", data={"q": 3})
 add("signed pow chain var exp", "{{ -2 ** p ** q }}", data={"p": 2, "q": 3})
 add("signed pow chain neg exp", "{{ -2 ** -2 ** 3 }} {{ -2 ** 2 }}")
+
+# --- loop-variable save/restore (issue #44) ---------------------------------------------------------------
+# A pre-existing `loop` binding (a top-level `{% set %}`, an enclosing
+# loop) must survive every for-loop flavor unchanged: the binding is
+# restored to the scope it was found in, not deleted or re-homed.
+add("loop var survives plain for", "{% set loop = 5 %}{% for x in [1,2] %}{% endfor %}[{{ loop }}]")
+add("loop var survives recursive for",
+    "{% set loop = 'x' %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop }}]",
+    {"nodes": [{"v": 1, "kids": [{"v": 2, "kids": []}]}]})
+add("loop var survives nested for", "{% set loop = 5 %}{% for i in [1] %}{% for j in [2] %}{% endfor %}{% endfor %}[{{ loop }}]")
+add("outer loop visible after nested plain loop", "{% for i in [1,2] %}{% for j in [3] %}{% endfor %}[{{ loop.index0 }}]{% endfor %}")
+add("outer loop visible after nested recursive loop",
+    "{% for i in [1,2] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+    {"nodes": [{"v": 1, "kids": []}]})
+add("loop var survives include with own for",
+    "{% set loop = 5 %}{% include 'p.html' %}[{{ loop }}]",
+    templates={"p.html": "{% for x in [1] %}{{ loop.index0 }}{% endfor %}"})
+add("loop callable nested in plain loop",
+    "{% for i in [1] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+    {"nodes": [{"v": 1, "kids": [{"v": 2, "kids": []}]}]})
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")
