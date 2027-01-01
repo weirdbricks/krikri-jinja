@@ -161,13 +161,16 @@ module KrikriJinja
     end
 
     def self.validate_filter(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      if sig = FILTER_SIGS[KrikriJinja.qualified_name_tail(name)]?
+      # The tables' keys are plain downcased names, so an exact hit needs no
+      # qualified-name tail computation; only dotted/mixed-case names fall
+      # through to the tail lookup (#46).
+      if sig = FILTER_SIGS[name]? || FILTER_SIGS[KrikriJinja.qualified_name_tail(name)]?
         validate(sig, args.size, kwargs.keys)
       end
     end
 
     def self.validate_test(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      if sig = TEST_SIGS[KrikriJinja.qualified_name_tail(name)]?
+      if sig = TEST_SIGS[name]? || TEST_SIGS[KrikriJinja.qualified_name_tail(name)]?
         validate(sig, args.size, kwargs.keys)
       end
     end

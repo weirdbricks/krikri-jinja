@@ -104,7 +104,8 @@ module KrikriJinja
     # `reserve` is room the caller still needs on the last line of this entry:
     # a separating comma, a closing bracket, both.
     private def self.format(entry : Entry, col : Int32, reserve : Int32 = 0) : String
-      return entry.flat if col + entry.flat.size + reserve <= WIDTH
+      text = entry.flat
+      return text if col + text.size + reserve <= WIDTH
       case entry
       when Mapping
         indent = col + 1

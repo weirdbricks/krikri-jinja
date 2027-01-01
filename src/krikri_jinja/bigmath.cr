@@ -79,10 +79,12 @@ module KrikriJinja
       b = b[1..]
     end
     digits = Array(Int32).new(a.size + b.size, 0)
-    a.chars.reverse!.each_with_index do |ca, i|
+    ra = a.chars.reverse!
+    rb = b.chars.reverse!
+    ra.each_with_index do |ca, i|
       next if ca == '0'
       da = ca - '0'
-      b.chars.reverse!.each_with_index do |cb, j|
+      rb.each_with_index do |cb, j|
         digits[i + j] += da * (cb - '0')
       end
     end
@@ -130,16 +132,17 @@ module KrikriJinja
 
   # Unsigned long division of decimal strings; a and b must be non-negative.
   def self.big_udivmod(da : String, db : String) : Tuple(String, String)
-    q = ""
     rem = "0"
-    da.each_char do |c|
-      rem = rem == "0" ? c.to_s : "#{rem}#{c}"
-      digit = 0
-      while big_cmp(rem, db) >= 0
-        rem = big_usub(rem, db)
-        digit += 1
+    q = String.build do |io|
+      da.each_char do |c|
+        rem = rem == "0" ? c.to_s : "#{rem}#{c}"
+        digit = 0
+        while big_cmp(rem, db) >= 0
+          rem = big_usub(rem, db)
+          digit += 1
+        end
+        io << digit
       end
-      q += digit.to_s
     end
     q = q.lstrip('0')
     q = "0" if q.empty?

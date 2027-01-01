@@ -29,40 +29,50 @@ module KrikriJinja
     end
 
     private def render(fmt : String, depth : Int32) : String
-      chars = fmt.chars
+      # Scanned by byte: '{' and '}' are ASCII, so UTF-8 continuation bytes
+      # (>= 0x80) can never match them, and the field spec boundaries are
+      # byte-exact. Literal bytes are written raw, never re-encoded.
+      bytes = fmt.to_slice
+      size = bytes.size
+      lb = '{'.ord.to_u8
+      rb = '}'.ord.to_u8
       String.build do |io|
         i = 0
-        while i < chars.size
-          c = chars[i]
-          if c == '{' || c == '}'
-            if chars[i + 1]? == c
-              io << c
+        while i < size
+          c = bytes[i]
+          if c == lb || c == rb
+            if i + 1 < size && bytes[i + 1] == c
+              io << c.chr
               i += 2
               next
             end
-            fail("Single '}' encountered in format string") if c == '}'
-            close = closing_brace(chars, i)
-            io << field(chars[(i + 1)...close].join, depth)
+            fail("Single '}' encountered in format string") if c == rb
+            close = closing_brace(bytes, i)
+            io << field(fmt.byte_slice(i + 1, close - i - 1), depth)
             i = close + 1
           else
-            io << c
+            io.write_byte(c)
             i += 1
           end
         end
       end
     end
 
-    private def closing_brace(chars : Array(Char), open : Int32) : Int32
+    private def closing_brace(bytes : Slice(UInt8), open : Int32) : Int32
       level = 0
-      (open...chars.size).each do |i|
-        case chars[i]
-        when '{' then level += 1
-        when '}'
+      size = bytes.size
+      i = open
+      while i < size
+        case bytes[i]
+        when '{'.ord.to_u8
+          level += 1
+        when '}'.ord.to_u8
           level -= 1
           return i if level == 0
         end
+        i += 1
       end
-      fail(open == chars.size - 1 ? "Single '{' encountered in format string" : "expected '}' before end of string")
+      fail(open == size - 1 ? "Single '{' encountered in format string" : "expected '}' before end of string")
     end
 
     private def field(source : String, depth : Int32) : String
@@ -158,8 +168,18 @@ module KrikriJinja
       when Array, TupleValue, String
         label = KrikriJinja.type_label(value)
         fail("#{label} indices must be integers#{raw.is_a?(String) ? "" : " or slices"}, not str") unless number
-        items = raw.is_a?(String) ? raw.chars.map { |c| AnyValue.new(c.to_s) } : KrikriJinja.to_iterable(value)
-        items[number]? || fail("#{raw.is_a?(String) ? "string" : label} index out of range")
+        if (str = raw.as?(String))
+          # Index the string directly instead of building a per-character
+          # AnyValue array for every lookup.
+          if (c = str[number]?)
+            AnyValue.new(c.to_s)
+          else
+            fail("string index out of range")
+          end
+        else
+          items = KrikriJinja.to_iterable(value)
+          items[number]? || fail("#{label} index out of range")
+        end
       else
         fail("'#{KrikriJinja.type_label(value)}' object is not subscriptable")
       end
@@ -248,15 +268,28 @@ module KrikriJinja
     private def layout(sign : String, prefix : String, digits : String, rest : String,
                        spec : Spec, size : Int32) : String
       if grouping = spec.grouping
-        grouped = group(digits, grouping, size)
         if spec.fill == '0' && spec.align == '='
+          # Zero padding shifts group boundaries, so the padded digit count
+          # is solved up front (grouped size n + separators(n) grows with n)
+          # and the digits are grouped once, instead of re-grouping the whole
+          # digit string per added zero.
           room = spec.width - sign.size - prefix.size - rest.size
-          while grouped.size < room
-            digits = "0" + digits
-            grouped = group(digits, grouping, size)
+          n = digits.size
+          if n < room
+            grouped_size = ->(k : Int32) { k > 0 ? k + (k - 1) // size : 0 }
+            lo, hi = n, room
+            while lo < hi
+              mid = lo + (hi - lo) // 2
+              if grouped_size.call(mid) >= room
+                hi = mid
+              else
+                lo = mid + 1
+              end
+            end
+            digits = "0" * (lo - n) + digits
           end
         end
-        digits = grouped
+        digits = group(digits, grouping, size)
       end
       pad(sign + prefix, digits + rest, spec, '>')
     end

@@ -795,29 +795,42 @@ module KrikriJinja
     # --- template-level rendering -----------------------------------------------
 
     def render_template(node : Nodes::TemplateNode) : String
+      render_template_into(node)
+      @out.to_s
+    end
+
+    # The render_template body without the buffer materialization: callers
+    # that already own the output buffer (include) skip the extra copy.
+    # Protected rather than private because the include path calls it on a
+    # sibling evaluator instance.
+    protected def render_template_into(node : Nodes::TemplateNode) : Nil
       collect_blocks(node.body)
-      has_extends = node.body.any?(Nodes::ExtendsNode)
-      if has_extends
+      extends_idx = node.body.index { |n| n.is_a?(Nodes::ExtendsNode) }
+      if extends_idx
         # follow the inheritance chain to the root parent
         chain_bodies = [node.body]
+        chain_extends = [extends_idx]
         current_body = node.body
+        current_extends = extends_idx
         while true # ameba:disable Style/WhileTrue
-          parent_idx = current_body.index! { |n| n.is_a?(Nodes::ExtendsNode) }
-          extends_node = current_body[parent_idx].as(Nodes::ExtendsNode)
+          extends_node = current_body[current_extends].as(Nodes::ExtendsNode)
           parent_name = eval(extends_node.template).raw.as?(String) ||
                         raise TemplateError.new("extends expects a template name", extends_node.line)
           parent = @engine.load(parent_name)
           collect_blocks(parent.body)
-          break unless parent.body.any?(Nodes::ExtendsNode)
+          parent_extends = parent.body.index { |n| n.is_a?(Nodes::ExtendsNode) }
+          break if parent_extends.nil?
           current_body = parent.body
+          current_extends = parent_extends
           chain_bodies << current_body
+          chain_extends << parent_extends
         end
         # Child/ancestor module-level statements (sets, macros, imports) run
         # even though only the root parent's markup renders.
-        chain_bodies.each do |b|
+        chain_bodies.each_with_index do |b, bi|
           # top-level statements execute anywhere, but visible content only
           # before the extends tag renders (jinja drops the rest)
-          limit = b.index { |n| n.is_a?(Nodes::ExtendsNode) } || b.size
+          limit = chain_extends[bi]
           b.each_with_index do |n, i|
             case n
             when Nodes::SetNode, Nodes::MacroNode, Nodes::ImportNode, Nodes::DoNode
@@ -831,7 +844,6 @@ module KrikriJinja
       else
         render_nodes(node.body)
       end
-      @out.to_s
     end
 
     # Renders the template and returns the native value when the runtime
@@ -1315,11 +1327,10 @@ module KrikriJinja
         @ctx.hide_super = true
         @ctx.blocks = {} of String => Array(Nodes::BlockNode)
         begin
-          sub_eval = Evaluator.new(@ctx, @engine)
+          sub_eval = Evaluator.new(@ctx, @engine, @out)
           KrikriJinja.with_call_depth(@ctx, node.line) do
-            sub_eval.render_template(sub_node)
+            sub_eval.render_template_into(sub_node)
           end
-          @out << sub_eval.output.to_s
         ensure
           @ctx.hide_loop_var = old_noloop
           @ctx.hide_super = old_nosuper
@@ -1328,11 +1339,10 @@ module KrikriJinja
         end
       else
         sub_ctx = @ctx.child_context
-        sub_eval = Evaluator.new(sub_ctx, @engine)
+        sub_eval = Evaluator.new(sub_ctx, @engine, @out)
         KrikriJinja.with_call_depth(@ctx, node.line) do
-          sub_eval.render_template(sub_node)
+          sub_eval.render_template_into(sub_node)
         end
-        @out << sub_eval.output.to_s
       end
     end
 
@@ -1423,8 +1433,8 @@ module KrikriJinja
         AnyValue.new(expr.value)
       when Nodes::NameNode
         @macro_frames.reverse_each do |frame|
-          if frame.has_key?(expr.name)
-            return frame[expr.name]
+          if (value = frame[expr.name]?)
+            return value
           end
         end
         @ctx[expr.name]
@@ -1569,16 +1579,18 @@ module KrikriJinja
         end
         # String % value is %-formatting in python; big-int decimal strings
         # are numeric and use numeric modulo instead; Markup formats too
-        fmt_left : String? = case left
-        when Markup then left.as(Markup).value
-        when String then left.as(String)
-        else             nil
-        end
-        if expr.op == "%" && (f = fmt_left)
-          tuple_arg = right.is_a?(TupleValue)
-          fmt_args = tuple_arg ? right.as(TupleValue).items : [AnyValue.new(right)]
-          formatted = KrikriJinja.py_format(f, fmt_args, tuple_arg, left.is_a?(Markup))
-          return AnyValue.new(left.is_a?(Markup) ? Markup.new(formatted) : formatted)
+        if expr.op == "%"
+          fmt_left : String? = case left
+          when Markup then left.as(Markup).value
+          when String then left.as(String)
+          else             nil
+          end
+          if f = fmt_left
+            tuple_arg = right.is_a?(TupleValue)
+            fmt_args = tuple_arg ? right.as(TupleValue).items : [AnyValue.new(right)]
+            formatted = KrikriJinja.py_format(f, fmt_args, tuple_arg, left.is_a?(Markup))
+            return AnyValue.new(left.is_a?(Markup) ? Markup.new(formatted) : formatted)
+          end
         end
         # Real Jinja2 fails every binary arithmetic operation that touches
         # an undefined value with the undefined value's OWN message
@@ -1942,7 +1954,12 @@ module KrikriJinja
     CONTAINER_NON_CONSUMING_FILTERS = Set{"length", "count", "first", "last"}
 
     private def filter_name_in?(names : Set(String), name : String) : Bool
-      names.includes?(name.downcase) || names.includes?(KrikriJinja.qualified_name_tail(name))
+      return true if names.includes?(name)
+      down = name.downcase
+      return true if names.includes?(down)
+      # Qualified names tail-look up the registered trailing segment (#46);
+      # the tail is the downcased name itself for unqualified names.
+      name.count('.') >= 2 && names.includes?(down.rpartition('.')[2])
     end
 
     private def filter_accepts_undefined_value?(name : String) : Bool
@@ -2023,28 +2040,30 @@ module KrikriJinja
       nil
     end
 
-    private def direct_filter_propagation(name : String, value : AnyValue,
-                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
-      unless filter_accepts_undefined_value?(name)
+    private def direct_filter_propagation(value : AnyValue,
+                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue),
+                                          accepts_value : Bool, accepts_argument : Bool) : AnyValue?
+      unless accepts_value
         if found = direct_propagated_undefined(value)
           return found
         end
       end
-      unless filter_accepts_undefined_argument?(name)
+      unless accepts_argument
         return first_undefined_argument(args, kwargs) { |arg| direct_propagated_undefined(arg) }
       end
       nil
     end
 
     private def nested_filter_propagation(name : String, value : AnyValue,
-                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
+                                          args : Array(AnyValue), kwargs : Hash(String, AnyValue),
+                                          accepts_value : Bool, accepts_argument : Bool) : AnyValue?
       short = KrikriJinja.qualified_name_tail(name)
-      unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short)
+      unless accepts_value || CONTAINER_NON_CONSUMING_FILTERS.includes?(short)
         if found = nested_propagated_undefined(KrikriJinja.filter_reads(short, value, args, kwargs))
           return found
         end
       end
-      unless filter_accepts_undefined_argument?(name)
+      unless accepts_argument
         return first_undefined_argument(args, kwargs) { |arg| nested_propagated_undefined(arg) }
       end
       nil
@@ -2056,8 +2075,13 @@ module KrikriJinja
           raise KrikriJinja.unknown_name_error("filter", expr.name, expr.line, expr.soft?)
       args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
       ArgValidation.validate_filter(expr.name, args, kwargs)
-      if @engine.undefined_propagation
-        if found = direct_filter_propagation(expr.name, value, args, kwargs)
+      # The accepts-undefined answers are computed once per call and shared
+      # by the propagation checks and the rescue path below.
+      propagating = @engine.undefined_propagation
+      accepts_value = propagating ? filter_accepts_undefined_value?(expr.name) : false
+      accepts_argument = propagating ? filter_accepts_undefined_argument?(expr.name) : false
+      if propagating
+        if found = direct_filter_propagation(value, args, kwargs, accepts_value, accepts_argument)
           return found
         end
         begin
@@ -2066,15 +2090,14 @@ module KrikriJinja
           raise e unless e.kind == ErrorKind::Undefined
           return propagated_undefined_from(e)
         end
-        if found = nested_filter_propagation(expr.name, value, args, kwargs)
+        if found = nested_filter_propagation(expr.name, value, args, kwargs, accepts_value, accepts_argument)
           return strict_propagated_undefined(found)
         end
       end
       result = begin
         f.call(value, args, kwargs, @ctx)
       rescue e : TemplateError
-        if @engine.undefined_propagation && e.kind == ErrorKind::Undefined &&
-           !filter_accepts_undefined_value?(expr.name) && !filter_accepts_undefined_argument?(expr.name)
+        if propagating && e.kind == ErrorKind::Undefined && !accepts_value && !accepts_argument
           return propagated_undefined_from(e)
         end
         raise e
@@ -2312,11 +2335,9 @@ module KrikriJinja
         stop_i = slice_int_arg(raw_stop, expr.line)
         case raw
         when String
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
+          AnyValue.new(slice_string(raw, start_i, stop_i, step))
         when Markup
-          idxs = slice_indices(raw.value.size, start_i, stop_i, step)
-          AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
+          AnyValue.new(Markup.new(slice_string(raw.value, start_i, stop_i, step)))
         when Array
           idxs = slice_indices(raw.size, start_i, stop_i, step)
           AnyValue.new(idxs.map { |i| raw[i] })
@@ -2369,6 +2390,38 @@ module KrikriJinja
       end
     end
 
+    # String slicing by character index: a step of 1 slices the substring
+    # directly, any other step appends characters into a builder instead of
+    # allocating one String per character.
+    private def slice_string(str : String, start : Int64?, stop : Int64?, step : Int64) : String
+      if step == 1
+        size = str.size
+        s = if start.nil?
+              0i64
+            elsif start < 0
+              size.to_i64 + start
+            else
+              start
+            end
+        e = if stop.nil?
+              size.to_i64
+            elsif stop < 0
+              size.to_i64 + stop
+            else
+              stop
+            end
+        s = 0i64 if s < 0
+        from = s.clamp(0i64, size.to_i64)
+        to = e.clamp(from, size.to_i64)
+        from >= to ? "" : str[from.to_i, (to - from).to_i]
+      else
+        idxs = slice_indices(str.size, start, stop, step)
+        String.build do |io|
+          idxs.each { |i| io << str[i] }
+        end
+      end
+    end
+
     private def slice_indices(size : Int32, start : Int64?, stop : Int64?, step : Int64) : Array(Int32)
       s = if start.nil?
             step > 0 ? 0i64 : (size - 1).to_i64
@@ -2412,11 +2465,18 @@ module KrikriJinja
     # x|a|b where this engine rendered x|['a', 'b']).
     private def eval_call_arguments(args : Array(ExprNode), kwargs : Array(Tuple(String, ExprNode))) : Tuple(Array(AnyValue), Hash(String, AnyValue))
       positional = [] of AnyValue
-      kw_exprs = kwargs.dup
+      # The kwargs array is only copied when a `**` spread actually adds to
+      # it; plain calls keep the AST's array and skip the copy.
+      kw_exprs = kwargs
+      spread = false
       args.each do |a|
         if a.is_a?(Nodes::UnaryOpNode) && a.op == "*"
           positional.concat(KrikriJinja.to_iterable(eval(a.operand)))
         elsif a.is_a?(Nodes::UnaryOpNode) && a.op == "**"
+          unless spread
+            kw_exprs = kwargs.dup
+            spread = true
+          end
           item = eval(a.operand)
           if item.raw.is_a?(Hash)
             item.raw.as(Hash).each { |k, v| kw_exprs << {k, Nodes::ConstNode.new(v.raw, a.line)} }

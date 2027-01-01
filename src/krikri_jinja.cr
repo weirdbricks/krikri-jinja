@@ -73,6 +73,10 @@ module KrikriJinja
   @@quote_table_mutex = Mutex.new
 
   private def self.quote_table : Array(Bool)
+    # Fast path: once built, the table is read-only and needs no mutex.
+    if (table = @@quote_table)
+      return table
+    end
     @@quote_table_mutex.synchronize do
       @@quote_table ||= begin
         t = Array(Bool).new(256, false)
@@ -87,21 +91,47 @@ module KrikriJinja
   # Percent-encoding matching urllib.parse.quote (space becomes %20).
   def self.percent_encode(s : String, extra_safe : String = "") : String
     table = quote_table
-    extra = extra_safe.bytes
-    String.build do |io|
-      s.each_byte do |b|
-        if table.unsafe_fetch(b) || (!extra.empty? && extra.includes?(b))
-          io << b.chr
-        else
-          io << '%' << HEX[b >> 4] << HEX[b & 15]
+    if extra_safe.empty?
+      String.build do |io|
+        s.each_byte do |b|
+          if table.unsafe_fetch(b)
+            io << b.chr
+          else
+            io << '%' << HEX[b >> 4] << HEX[b & 15]
+          end
+        end
+      end
+    else
+      extra = extra_safe.bytes
+      String.build do |io|
+        s.each_byte do |b|
+          if table.unsafe_fetch(b) || extra.includes?(b)
+            io << b.chr
+          else
+            io << '%' << HEX[b >> 4] << HEX[b & 15]
+          end
         end
       end
     end
   end
 
   # Percent-encoding matching urllib.parse.quote_plus (space becomes +).
+  # One pass: every '%' in percent_encode's output starts a three-char
+  # escape, and only byte 0x20 encodes to "%20", so mapping the space byte
+  # to '+' here is byte-identical to encoding then gsub("%20", "+").
   def self.quote_plus(s : String) : String
-    percent_encode(s).gsub("%20", "+")
+    table = quote_table
+    String.build do |io|
+      s.each_byte do |b|
+        if b === 0x20_u8
+          io << '+'
+        elsif table.unsafe_fetch(b)
+          io << b.chr
+        else
+          io << '%' << HEX[b >> 4] << HEX[b & 15]
+        end
+      end
+    end
   end
 
   # Python's str.center: the odd padding character goes left only when width is odd.
