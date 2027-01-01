@@ -56,7 +56,7 @@ compare:
 # `shards install` only fetches ameba's source stub (its own shard.yml has no
 # postinstall), so lib/ameba/bin/ameba does not exist after installing.
 lint:
-    crystal build lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
+    crystal build {{regex_policy}} lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
     lib/ameba/bin/ameba
 
 format:
