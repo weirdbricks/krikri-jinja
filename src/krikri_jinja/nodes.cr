@@ -116,6 +116,30 @@ module KrikriJinja
     def ==(other) : Bool
       false
     end
+
+    # The one construction path for undefined miss markers: the concrete class
+    # follows the resolved strictness (*base*'s unless +strict+ overrides it, so
+    # a lenient engine stays lenient, a strict chain stays strict, and a
+    # propagated marker is promoted), chainability is carried from *base* unless
+    # overridden, and the miss metadata is stamped in one place. Every miss site
+    # (Context name/attribute/element misses, the empty-sequence and
+    # item-attribute filters, evaluator propagation and chaining) routes through
+    # here so the strict/lenient branch and the metadata fields cannot drift.
+    def self.build(base : Undefined? = nil, name : String? = nil, strict : Bool? = nil,
+                   chainable : Bool? = nil, hint : String? = nil,
+                   object_type : String? = nil, attribute : String? = nil,
+                   key : String? = nil) : Undefined
+      default_strict = base.nil? ? false : base.strict?
+      default_chainable = base.nil? ? false : base.chainable
+      is_strict = strict.nil? ? default_strict : strict
+      is_chainable = chainable.nil? ? default_chainable : chainable
+      value = is_strict ? StrictUndefined.new(name, is_chainable) : Undefined.new(name, is_chainable)
+      value.hint = hint
+      value.object_type = object_type
+      value.attribute = attribute
+      value.key = key
+      value
+    end
   end
 
   # The base Undefined an else-less inline conditional yields; a distinct
@@ -143,6 +167,18 @@ module KrikriJinja
   # missing; fall back to a generic word when the name is unknown.
   def self.undefined_message(value : Undefined) : String
     value.hint || "'#{value.name || "missing"}' is undefined"
+  end
+
+  # Jinja's own message for an attribute miss on a resolved container
+  # ("'dict object' has no attribute 'x'", or the 'None' variant), shared by
+  # Context#missing_attribute and the min/max filters' item-attribute miss so
+  # both word it identically.
+  def self.attribute_miss_hint(obj : AnyValue, name : String) : String
+    if obj.raw.nil?
+      "'None' has no attribute '#{name}'"
+    else
+      "'#{type_label(obj)} object' has no attribute '#{name}'"
+    end
   end
 
   # One structured undefined error, carrying the missing name and any

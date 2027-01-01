@@ -2052,9 +2052,7 @@ module KrikriJinja
     end
 
     private def propagated_undefined_from(error : TemplateError) : AnyValue
-      undefined = StrictUndefined.new(nil, chainable: true)
-      undefined.hint = error.raw_message
-      AnyValue.new(undefined)
+      AnyValue.new(Undefined.build(strict: true, chainable: true, hint: error.raw_message))
     end
 
     # A propagated undefined must still fail when it reaches output without
@@ -2062,9 +2060,7 @@ module KrikriJinja
     private def strict_propagated_undefined(found : AnyValue) : AnyValue
       raw = found.raw
       return found if !raw.is_a?(Undefined) || raw.is_a?(StrictUndefined)
-      undefined = StrictUndefined.new(raw.name, raw.chainable)
-      undefined.hint = raw.hint
-      AnyValue.new(undefined)
+      AnyValue.new(Undefined.build(raw, name: raw.name, strict: true, hint: raw.hint))
     end
 
     private def call_undefined_hook(kind : String, name : String, value : AnyValue,
@@ -2231,11 +2227,9 @@ module KrikriJinja
     private def chain_undefined(undefined : Undefined, fallback_name : String? = nil) : AnyValue
       name = undefined.name || fallback_name || "value"
       if undefined.strict?
-        chained = StrictUndefined.new(name, chainable: true)
-        chained.hint = undefined.hint
-        chained.object_type = undefined.object_type
-        chained.attribute = undefined.attribute
-        chained.key = undefined.key
+        chained = Undefined.build(undefined, name: name, chainable: true,
+          hint: undefined.hint, object_type: undefined.object_type,
+          attribute: undefined.attribute, key: undefined.key)
         return AnyValue.new(chained)
       end
       KrikriJinja.copy_undefined_meta(@ctx.undefined_named(name, undefined.hint), undefined)
