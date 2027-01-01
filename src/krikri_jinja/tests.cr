@@ -128,15 +128,4 @@ module KrikriJinja
     end
     num_mod(v, AnyValue.new(2i64))
   end
-
-  private def self.int_of(v : AnyValue) : Int64 | BigIntValue
-    case raw = v.raw
-    when Int64       then raw
-    when BigIntValue then raw
-    when Float64     then raw.to_i64
-    when Bool        then raw ? 1i64 : 0i64
-    when String      then raw.to_i64? || 0i64
-    else                  0i64
-    end
-  end
 end

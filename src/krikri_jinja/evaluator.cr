@@ -160,10 +160,6 @@ module KrikriJinja
       (name = macro_name) ? "<Macro '#{name}'>" : "<Macro anonymous>"
     end
 
-    def references_special?(body : Array(Nodes::Node), name : String) : Bool
-      NameUsage.reads?(name, body)
-    end
-
     # Whether a parameter without a default must be passed.
     protected def require_parameters? : Bool
       true
@@ -1623,8 +1619,6 @@ module KrikriJinja
           end
         elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
           (x ? x.to_f64 : a.as(Float64)) + (y ? y.to_f64 : b.as(Float64))
-        elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
-          KrikriJinja.norm_decimal(KrikriJinja.big_add(s1, s2))
         elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
           s1.to_f64 + (b.as?(Float64) || y.not_nil!.to_f64)
         elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
@@ -1775,10 +1769,6 @@ module KrikriJinja
           rescue OverflowError
             KrikriJinja.norm_decimal(KrikriJinja.big_mul(x.to_s, y.to_s))
           end
-        elsif a.is_a?(BigIntValue) && (y || b.is_a?(BigIntValue))
-          KrikriJinja.norm_decimal(KrikriJinja.big_mul(a.value, y ? y.to_s : b.as(BigIntValue).value))
-        elsif b.is_a?(BigIntValue) && x
-          KrikriJinja.norm_decimal(KrikriJinja.big_mul(x.to_s, b.value))
         elsif (x || a.is_a?(Float64) || a.is_a?(BigIntValue)) &&
               (y || b.is_a?(Float64) || b.is_a?(BigIntValue))
           (x || (a.is_a?(Float64) ? a.as(Float64) : a.as(BigIntValue).to_f64)) *
@@ -2131,7 +2121,7 @@ module KrikriJinja
       end
       found = get_attr(obj, expr.attr)
       return @ctx.adopt(found) if found
-      expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any
+      @ctx.missing_attribute(obj, expr.attr)
     end
 
     # One link in a chainable undefined's attribute/item/slice chain, shared
@@ -2438,8 +2428,6 @@ module KrikriJinja
         else
           result
         end
-      when LoopCallable
-        raw.call(args, kwargs, @ctx)
       when Markup
         AnyValue.new(raw)
       when Undefined
