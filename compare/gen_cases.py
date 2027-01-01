@@ -3267,6 +3267,8 @@ add("range kw error", "{{ range(stop=3) | list }}")
 add("pprint strings", "{{ '' | pprint }}|{{ 'a\\nb' | pprint }}|{{ missing | pprint }}")
 add("pprint containers", "{{ {'b': 1, 'a': 2} | pprint }}|{{ [{'name': 'a', 'age': 30}] | pprint }}")
 add("pprint range tuple", "{{ range(3) | pprint }}|{{ (1,) | pprint }}|{{ {'a': 1.5, 'b': [1, 2]} | pprint }}")
+add("pprint bigint at digit limit", "{{ (10**4299) | pprint }}")
+add("pprint bigint over digit limit", "{{ (10**4301) | pprint }}")
 
 # tojson: Markup return, indent positional/keyword, key sorting
 add("tojson indent positional", "{{ [1, 2] | tojson(2) }}")

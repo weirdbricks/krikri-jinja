@@ -1341,20 +1341,11 @@ module KrikriJinja
     (KrikriJinja.type_label(a) <=> KrikriJinja.type_label(b)) || 0
   end
 
+  # pprint keeps its own container shapes (dict keys sorted, recursion so
+  # nested containers sort too); every scalar goes through the shared
+  # `stringify_repr` so the repr mapping lives in exactly one place.
   def self.pprint_value(value : AnyValue) : String
     case raw = value.raw
-    when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
-      "Undefined"
-    when Nil         then "None"
-    when Bool        then raw ? "True" : "False"
-    when Int64       then raw.to_s
-    when BigIntValue then raw.value
-    when Float64     then KrikriJinja.format_float(raw)
-    when String      then KrikriJinja.py_repr_string(raw)
-    when Markup      then "Markup(#{KrikriJinja.py_repr_string(raw.value)})"
-    when BytesValue  then KrikriJinja.py_repr_bytes(raw.bytes)
-    when RangeValue  then raw.repr
     when TupleValue
       if raw.items.size == 1
         "(#{pprint_value(raw.items[0])},)"
@@ -1370,8 +1361,8 @@ module KrikriJinja
         cmp == 0 ? a[2] <=> b[2] : cmp
       end
       "{" + pairs.map { |k, x, _| "#{pprint_value(k)}: #{pprint_value(x)}" }.join(", ") + "}"
-    when HostObject then raw.repr
-    else                 stringify(value)
+    else
+      stringify_repr(value)
     end
   end
 

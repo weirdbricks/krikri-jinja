@@ -17908,6 +17908,16 @@
   "data": {}
  },
  {
+  "name": "pprint bigint at digit limit",
+  "template": "{{ (10**4299) | pprint }}",
+  "data": {}
+ },
+ {
+  "name": "pprint bigint over digit limit",
+  "template": "{{ (10**4301) | pprint }}",
+  "data": {}
+ },
+ {
   "name": "tojson indent positional",
   "template": "{{ [1, 2] | tojson(2) }}",
   "data": {}
