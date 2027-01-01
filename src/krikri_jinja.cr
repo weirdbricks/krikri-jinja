@@ -20,6 +20,17 @@ require "./krikri_jinja/globals"
 module KrikriJinja
   VERSION = "1.5.0"
 
+  # Trailing segment of a (possibly collection-qualified) filter or test
+  # name: `ansible.builtin.ternary` tails to `ternary`, the way Ansible
+  # resolves `| ansible.builtin.ternary` to the registered `ternary`. A
+  # name with fewer than two dots is not qualified, so the name itself is
+  # returned. Downcased because filters and tests are registered downcased
+  # (see Engine#register_filter / Engine#register_test), so lookups must
+  # downcase too or `| ansible.builtin.Ternary` would miss.
+  def self.qualified_name_tail(name : String) : String
+    (name.count('.') >= 2 ? name.rpartition('.')[2] : name).downcase
+  end
+
   # Prefix marking a string as the decimal text of an integer too wide
   # for Int64 (RSA moduli, EC coordinates, big certificate serial
   # numbers), carried through the JSON::Any world krikri's engine

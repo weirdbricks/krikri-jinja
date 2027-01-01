@@ -1955,18 +1955,14 @@ module KrikriJinja
     # direct undefined value still propagates.
     CONTAINER_NON_CONSUMING_FILTERS = Set{"length", "count", "first", "last"}
 
-    private def short_filter_name(name : String) : String
-      (name.count('.') >= 2 ? name.rpartition('.')[2] : name).downcase
-    end
-
     private def filter_accepts_undefined_value?(name : String) : Bool
       names = @engine.undefined_value_filters
-      names.includes?(name.downcase) || names.includes?(short_filter_name(name))
+      names.includes?(name.downcase) || names.includes?(KrikriJinja.qualified_name_tail(name))
     end
 
     private def filter_accepts_undefined_argument?(name : String) : Bool
       names = @engine.undefined_argument_filters
-      names.includes?(name.downcase) || names.includes?(short_filter_name(name))
+      names.includes?(name.downcase) || names.includes?(KrikriJinja.qualified_name_tail(name))
     end
 
     private def direct_propagated_undefined(value : AnyValue) : AnyValue?
@@ -2052,8 +2048,9 @@ module KrikriJinja
 
     private def nested_filter_propagation(name : String, value : AnyValue,
                                           args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
-      unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short_filter_name(name))
-        if found = nested_propagated_undefined(KrikriJinja.filter_reads(short_filter_name(name), value, args, kwargs))
+      short = KrikriJinja.qualified_name_tail(name)
+      unless filter_accepts_undefined_value?(name) || CONTAINER_NON_CONSUMING_FILTERS.includes?(short)
+        if found = nested_propagated_undefined(KrikriJinja.filter_reads(short, value, args, kwargs))
           return found
         end
       end
