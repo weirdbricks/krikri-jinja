@@ -10,6 +10,8 @@ from jinja2 import nodes
 from jinja2.ext import Extension
 from markupsafe import Markup
 
+from common import ADDR
+
 
 class SpacelessExtension(Extension):
     """Adds the `{% spaceless %}` tag, which Jinja2 itself never shipped (it is
@@ -57,8 +59,10 @@ for case in cases:
     try:
         template = env.from_string(case["template"])
         output = template.render(case["data"])
-        # object addresses can never match
-        output = re.sub(r"(?i)(at 0x)[0-9a-f]+(>|&gt;)", r"\g<1>0\2", output)
+        # object addresses can never match; zero the digits while keeping the
+        # prefix's case (a filter may have uppercased the whole repr) so the
+        # result matches the fixed 0x0 the engine prints
+        output = ADDR.sub(r"\g<1>0", output)
         print(json.dumps({"name": name, "output": output, "error": None}))
     except Exception as e:  # noqa: BLE001 - we record errors as results
         error_kind = "undefined" if type(e).__name__ == "UndefinedError" else "runtime"

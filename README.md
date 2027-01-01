@@ -296,6 +296,9 @@ the outputs byte for byte:
 - `compare/render.py` renders with real Jinja2 (same environment defaults:
   `trim_blocks=false`, `keep_trailing_newline=false`, default `Undefined`)
 - `compare/render.cr` renders with krikri-jinja
+- `compare/common.py` holds the shared harness rules (krikri #79): JSONL
+  loading, the compatibility rules and the single address-skipping regex,
+  imported by `compare.py`, `fuzz_compare.py` and `render.py`
 - `compare/compare.py` diffs; both-error counts as compatible (the two
   engines use different exception vocabularies), one-ok-one-error or any
   output difference is a divergence; cases carrying an `expected_divergence`
