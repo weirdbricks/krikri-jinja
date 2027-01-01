@@ -364,7 +364,6 @@ module KrikriJinja
     @@cache_limit = 4096
     @template_cache : Hash(String, Nodes::TemplateNode)
     @expression_cache : Hash(String, Nodes::ExprNode)
-    @options_key : String
     getter filters : Hash(String, FilterFn)
     getter tests : Hash(String, TestFn)
 
@@ -389,7 +388,6 @@ module KrikriJinja
       @tests = BUILTIN_TESTS.dup
       @template_cache = {} of String => Nodes::TemplateNode
       @expression_cache = {} of String => Nodes::ExprNode
-      @options_key = build_options_key
     end
 
     # The single place an Engine's feature set is copied: the properties
@@ -671,34 +669,25 @@ module KrikriJinja
     # across calls. Parsed nodes are shared, so evaluators must never
     # mutate them (see the **kwargs fix in `eval_call`).
     def parsed_template(source : String) : Nodes::TemplateNode
-      key = "t\x1f#{@options_key}\x1f#{source}"
-      cached = @rwlock.read { @template_cache[key]? }
+      cached = @rwlock.read { @template_cache[source]? }
       return cached if cached
       node = Parser.parse(source, @options)
       @rwlock.write do
         @template_cache.clear if @template_cache.size >= @@cache_limit
-        @template_cache[key] = node
+        @template_cache[source] = node
       end
       node
     end
 
     def parsed_expression(source : String) : Nodes::ExprNode
-      key = "e\x1f#{@options_key}\x1f#{source}"
-      cached = @rwlock.read { @expression_cache[key]? }
+      cached = @rwlock.read { @expression_cache[source]? }
       return cached if cached
       node = Parser.parse_expression(source, @options)
       @rwlock.write do
         @expression_cache.clear if @expression_cache.size >= @@cache_limit
-        @expression_cache[key] = node
+        @expression_cache[source] = node
       end
       node
-    end
-
-    private def build_options_key : String
-      o = @options
-      [o.block_start, o.block_end, o.var_start, o.var_end, o.comment_start,
-       o.comment_end, o.trim_blocks, o.lstrip_blocks, o.keep_trailing_newline,
-       o.verbatim_expression_strings].join("\x1e")
     end
   end
 

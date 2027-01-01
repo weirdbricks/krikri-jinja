@@ -59,4 +59,33 @@ describe KrikriJinja::Engine do
     other = KrikriJinja::Engine.new(options: KrikriJinja::LexerOptions.new(trim_blocks: true))
     refute_same(a, other.parsed_template("{{ 1 }}"))
   end
+
+  it "clears a parse cache once it fills past the entry limit" do
+    engine = KrikriJinja::Engine.new
+
+    first_template = engine.parsed_template("{{ 0 }}")
+    template_cleared = false
+    1.upto(20_000) do |i|
+      engine.parsed_template("{{ #{i} }}")
+      unless engine.parsed_template("{{ 0 }}").same?(first_template)
+        template_cleared = true
+        break
+      end
+    end
+    assert(template_cleared)
+
+    first_expression = engine.parsed_expression("0")
+    expression_cleared = false
+    1.upto(20_000) do |i|
+      engine.parsed_expression("#{i}")
+      unless engine.parsed_expression("0").same?(first_expression)
+        expression_cleared = true
+        break
+      end
+    end
+    assert(expression_cleared)
+
+    assert_same(engine.parsed_template("{{ 0 }}"), engine.parsed_template("{{ 0 }}"))
+    assert_equal("0", engine.render_string("{{ 0 }}"))
+  end
 end
