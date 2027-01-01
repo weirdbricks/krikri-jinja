@@ -27,8 +27,19 @@ module KrikriJinja
   register_test("float") { |v, _a, _k, _c| v.raw.is_a?(Float64) }
   register_test("boolean") { |v, _a, _k, _c| v.raw.is_a?(Bool) }
   register_test("mapping") { |v, _a, _k, _c| v.raw.is_a?(Hash) }
-  register_test("sequence") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(BytesValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
-  register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(BytesValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
+
+  # The type list `sequence` and `iterable` share (krikri #99); `iterable`
+  # additionally accepts generators.
+  private def self.sequential?(v : AnyValue, generator : Bool) : Bool
+    case v.raw
+    when Array, String, Markup, Hash, TupleValue, BytesValue, RangeValue, Undefined then true
+    when GeneratorValue                                                             then generator
+    else                                                                                 false
+    end
+  end
+
+  register_test("sequence") { |v, _a, _k, _c| sequential?(v, false) }
+  register_test("iterable") { |v, _a, _k, _c| sequential?(v, true) }
   register_test("callable") { |v, _a, _k, _c| v.raw.is_a?(Callable) || v.raw.is_a?(Undefined) }
   register_test("sameas") do |v, args, kwargs, _c|
     other = (args[0]? || kwargs["other"]?).not_nil!
@@ -89,8 +100,8 @@ module KrikriJinja
       return mod if mod.is_a?(Int64)
       return mod.as(BigIntValue).zero? ? 0i64 : 1i64
     end
-    x = v.raw.as?(Int64) || v.raw.as?(Float64) || (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil)
-    y = other.raw.as?(Int64) || other.raw.as?(Float64) || (other.raw.is_a?(Bool) ? (other.raw.as(Bool) ? 1i64 : 0i64) : nil)
+    x = KrikriJinja.numeric_operand(v.raw)
+    y = KrikriJinja.numeric_operand(other.raw)
     if x.nil? && (v.raw.is_a?(String) || v.raw.is_a?(Markup))
       # In Python `'ab' % 2` formats the string.
       raise TemplateError.new("not all arguments converted during string formatting", 0, kind: ErrorKind::Type)

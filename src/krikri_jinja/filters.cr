@@ -100,7 +100,7 @@ module KrikriJinja
     sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
     attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
     parts = to_iterable(v).map do |item|
-      item = c.adopt(item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) if attr && !item.raw.nil?
+      item = c.adopt(item_attr_or_missing(item, attr, c.undefined)) if attr && !item.raw.nil?
       stringify(item)
     end
     AnyValue.new(parts.join(sep))
@@ -161,6 +161,13 @@ module KrikriJinja
     AnyValue.new(Undefined.build(base,
       hint: KrikriJinja.attribute_miss_hint(item, name),
       object_type: KrikriJinja.type_label(item), attribute: name))
+  end
+
+  # The one attribute lookup of an item for the filters that read
+  # `attribute=` (krikri #99): the value when present, else the strict
+  # undefined carrying the attribute-miss hint.
+  private def self.item_attr_or_missing(item : AnyValue, attr : String, undefined : Undefined) : AnyValue
+    item_attr(item, attr) || missing_item_attr(item, attr, undefined)
   end
 
   register_filter("first") do |v, _a, _k, c|
@@ -229,7 +236,7 @@ module KrikriJinja
     others = [] of AnyValue
     src = to_iterable(v)
     src.each do |item|
-      key = attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item
+      key = attr ? item_attr_or_missing(item, attr, c.undefined) : item
       key = AnyValue.new(stringify(key).downcase) if !case_sensitive && key.raw.is_a?(String)
       if scalar = unique_hash_key(key)
         encoded = KrikriJinja.dict_key(scalar)
@@ -253,27 +260,26 @@ module KrikriJinja
     end
     AnyValue.new(GeneratorValue.new(result))
   end
-  register_filter("min") do |v, args, kwargs, c|
+
+  private def self.extreme_filter(v : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue),
+                                  c : Context, choose_max : Bool) : AnyValue
     attr = attribute_name(kwargs["attribute"]? || args[1]?)
     case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
-    extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) ||
+    extreme(to_iterable(v), attr, case_sensitive, choose_max, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
-  register_filter("max") do |v, args, kwargs, c|
-    attr = attribute_name(kwargs["attribute"]? || args[1]?)
-    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
-    extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) ||
-      empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
-  end
+
+  register_filter("min") { |v, args, kwargs, c| extreme_filter(v, args, kwargs, c, false) }
+  register_filter("max") { |v, args, kwargs, c| extreme_filter(v, args, kwargs, c, true) }
 
   private def self.extreme(items : Array(AnyValue), attr : String?, case_sensitive : Bool, choose_max : Bool,
                            undefined : Undefined = Undefined.new) : AnyValue?
     return if items.empty?
     best = items[0]
-    best_key = sort_key(attr ? (item_attr(best, attr) || missing_item_attr(best, attr.not_nil!, undefined)) : best, case_sensitive)
+    best_key = sort_key(attr ? item_attr_or_missing(best, attr.not_nil!, undefined) : best, case_sensitive)
     items.each_with_index do |item, index|
       next if index == 0
-      key = sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr.not_nil!, undefined)) : item, case_sensitive)
+      key = sort_key(attr ? item_attr_or_missing(item, attr.not_nil!, undefined) : item, case_sensitive)
       comparison = compare_values(key, best_key, choose_max ? ">" : "<")
       if (choose_max && comparison > 0) || (!choose_max && comparison < 0)
         best = item
@@ -293,25 +299,12 @@ module KrikriJinja
     end
   end
 
-  # The one stable sort shared by every filter that orders values (issue
-  # #63): tagging each element with its original index breaks ties, so equal
-  # keys keep their input order the way Python's sorted() does.
-  private def self.stable_sort(items : Array(T), reverse : Bool = false, &cmp : (T, T -> Int32)) : Array(T) forall T
-    decorated = items.map_with_index { |item, i| {item, i} }
-    decorated.sort! do |a, b|
-      comparison = cmp.call(a[0], b[0])
-      comparison = -comparison if reverse
-      comparison == 0 ? a[1] <=> b[1] : comparison
-    end
-    decorated.map(&.[0])
-  end
-
   register_filter("sort") do |v, args, kwargs, c|
     reverse = bool_option(args[0]? || kwargs["reverse"]?)
     case_sensitive = bool_option(args[1]? || kwargs["case_sensitive"]?)
     attr = attribute_name(args[2]? || kwargs["attribute"]?)
     items = to_iterable(v)
-    keys = items.map { |item| sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item, case_sensitive) }
+    keys = items.map { |item| sort_key(attr ? item_attr_or_missing(item, attr, c.undefined) : item, case_sensitive) }
     if keys.any? { |k| k.raw.is_a?(Undefined) }
       if keys.any? { |k| !k.raw.is_a?(Undefined) }
         und = keys.find! { |k| k.raw.is_a?(Undefined) }.raw.as(Undefined)
@@ -332,7 +325,7 @@ module KrikriJinja
     attr = attribute_name(args[0]? || kwargs["attribute"]?)
     items = to_iterable(v)
     if attr
-      items = items.map { |i| item_attr(i, attr.not_nil!) || missing_item_attr(i, attr.not_nil!, c.undefined) }
+      items = items.map { |i| item_attr_or_missing(i, attr.not_nil!, c.undefined) }
     end
     start = (kwargs["start"]? || args[1]? || AnyValue.new(0i64)).raw
     if start.is_a?(String) || start.is_a?(Markup)
@@ -399,14 +392,7 @@ module KrikriJinja
         AnyValue.new(result)
       end
     else
-      x = case raw = v.raw
-          when Int64       then raw.to_f64
-          when BigIntValue then raw.to_f64
-          when Float64     then raw
-          when Bool        then raw ? 1.0 : 0.0
-          else
-            raise TemplateError.new("round expects a number", 0)
-          end
+      x = KrikriJinja.numeric_f64(v.raw) || raise TemplateError.new("round expects a number", 0)
       scaled = x * 10.0 ** precision
       result = (method == "ceil" ? scaled.ceil : scaled.floor) / 10.0 ** precision
       AnyValue.new(result)
@@ -548,6 +534,16 @@ module KrikriJinja
       .gsub("&#39;", "'").gsub("&nbsp;", " ").gsub("&amp;", "&")
     AnyValue.new(s)
   end
+
+  # urlencode's per-item pair rendering, shared by the sequence-shaped
+  # branches (krikri #99).
+  private def self.urlencode_items(items : Array(AnyValue)) : String
+    items.map do |item|
+      pair = urlencode_pair!(item)
+      "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
+    end.join("&")
+  end
+
   register_filter("urlencode") do |v, _a, _k, _c|
     case raw = v.raw
     when String then AnyValue.new(KrikriJinja.percent_encode(raw, "/"))
@@ -558,29 +554,19 @@ module KrikriJinja
         "#{KrikriJinja.quote_plus(KrikriJinja.stringify(key))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(x))}"
       end.join("&"))
     when Array
-      AnyValue.new(raw.map do |item|
-        pair = urlencode_pair!(item)
-        "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
-      end.join("&"))
+      AnyValue.new(urlencode_items(raw))
     when RangeValue, GeneratorValue
       items = raw.is_a?(RangeValue) ? raw.to_a : raw.as(GeneratorValue).materialize
-      AnyValue.new(items.map do |item|
-        pair = urlencode_pair!(item)
-        "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
-      end.join("&"))
+      AnyValue.new(urlencode_items(items))
     when TupleValue
-      AnyValue.new(raw.items.map do |item|
-        pair = urlencode_pair!(item)
-        "#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[0]))}=#{KrikriJinja.quote_plus(KrikriJinja.stringify(pair[1]))}"
-      end.join("&"))
+      AnyValue.new(urlencode_items(raw.items))
     else AnyValue.new(KrikriJinja.percent_encode(stringify(v)))
     end
   end
   register_filter("items") do |v, _a, _k, _c|
     case raw = v.raw
     when Hash
-      pairs = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
-      AnyValue.new(GeneratorValue.new(pairs))
+      AnyValue.new(GeneratorValue.new(KrikriJinja.decoded_pair_values(raw)))
     when Undefined
       raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined) if raw.strict?
       AnyValue.new(GeneratorValue.new([] of AnyValue))
@@ -678,11 +664,20 @@ module KrikriJinja
     end
     AnyValue.new(grouped)
   end
+
+  # batch/slice's `fill_with` argument: the value when given and not None,
+  # nil otherwise (krikri #99).
+  private def self.fill_with_arg(args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
+    arg = args[1]? || kwargs["fill_with"]?
+    return if arg.nil?
+    return if arg.raw.nil?
+    arg
+  end
+
   register_filter("batch") do |v, args, kwargs, _c|
     size_raw = args[0]? || kwargs["linecount"]?
     size = size_raw.try(&.raw.as?(Int64)) || raise TemplateError.new("batch requires a size", 0, kind: ErrorKind::Type)
-    fill_with = args[1]? || kwargs["fill_with"]?
-    fill_with = nil if fill_with.try(&.raw.nil?)
+    fill_with = fill_with_arg(args, kwargs)
     items = to_iterable(v)
     out_arr = [] of AnyValue
     items.each_slice(size) do |slice|
@@ -703,8 +698,7 @@ module KrikriJinja
       begin
         count = length_of(a0)
       rescue
-        fill_with = args[1]? || kwargs["fill_with"]?
-        fill_with = nil if fill_with.try(&.raw.nil?)
+        fill_with = fill_with_arg(args, kwargs)
         next fill_with ? AnyValue.new([] of AnyValue) : AnyValue.new(GeneratorValue.new([] of AnyValue, "slice: count must be an integer"))
       end
     end
@@ -717,8 +711,7 @@ module KrikriJinja
       # the deferred error stays lazy past the filter-call boundary (krikri #32)
       next AnyValue.new(GeneratorValue.new([] of AnyValue, "integer division or modulo by zero"))
     end
-    fill_with = args[1]? || kwargs["fill_with"]?
-    fill_with = nil if fill_with.try(&.raw.nil?)
+    fill_with = fill_with_arg(args, kwargs)
     begin
       items = to_iterable(v)
     rescue
@@ -865,7 +858,7 @@ module KrikriJinja
     by = by_arg ? stringify(by_arg) : "key"
     reverse = bool_option(args[2]? || kwargs["reverse"]?)
     index = by == "value" ? 1 : 0
-    entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
+    entries = KrikriJinja.decoded_pair_values(raw)
     # Each entry's sort key is computed once (krikri #91) instead of inside
     # every comparator call.
     paired = entries.map { |e| {sort_key(e.raw.as(TupleValue).items[index], case_sensitive), e} }
@@ -938,6 +931,20 @@ module KrikriJinja
     "#{sprintf("%.1f", value)} #{units[i]}"
   end
 
+  # The %-conversion fields the positional and mapping scanners match
+  # (krikri #99): flags, star-or-digits width, optional precision,
+  # conversion character. Defined once so both scanners' capture groups
+  # stay in step; the mapping form prefixes the key group.
+  PERCENT_FIELDS     = "([-+ #0]*)(\\*|\\d+)?(?:\\.(\\*|\\d+))?([sdicuxXoeEfFgGr%])"
+  POSITIONAL_PERCENT = Regex.new("%" + PERCENT_FIELDS)
+  NAMED_PERCENT      = Regex.new("%\\(([^)]+)\\)" + PERCENT_FIELDS)
+
+  # A width/precision spec's digits as Int64; the star forms are handled by
+  # whichever scanner owns the argument stream.
+  private def self.spec_to_int(spec : String?) : Int64?
+    spec.try(&.to_i?).try(&.to_i64)
+  end
+
   # Python %-style formatting (the `format` filter). `tuple_arg` marks a
   # parenthesized right operand; CPython only errors on leftover args for
   # tuples and scalars, never for lists/dicts/undefined.
@@ -954,7 +961,7 @@ module KrikriJinja
     end
     idx = 0
     conversions = 0
-    fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) { |m| conversions += 1 unless m[4] == "%" }
+    fmt.scan(POSITIONAL_PERCENT) { |m| conversions += 1 unless m[4] == "%" }
     fmt.scan(/%[-+ #0]*(?:\*|\d+)?(?:\.(?:\*|\d+))?([^%])/) do |m|
       char = m[1]
       unless "sdicuxXoeEfFgGr".includes?(char)
@@ -968,7 +975,7 @@ module KrikriJinja
     end
     out = String.build do |io|
       pos = 0
-      fmt.scan(/%([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/) do |m|
+      fmt.scan(POSITIONAL_PERCENT) do |m|
         io << fmt[pos...m.begin(0)]
         pos = m.end(0)
         md = m
@@ -987,14 +994,14 @@ module KrikriJinja
           idx += 1
           width = w.raw.as?(Int64)
         elsif width_spec
-          width = width_spec.try(&.to_i?).try(&.to_i64)
+          width = spec_to_int(width_spec)
         end
         if prec_spec == "*"
           pv = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
           idx += 1
           prec = pv.raw.as?(Int64)
         elsif prec_spec
-          prec = prec_spec.try(&.to_i?).try(&.to_i64)
+          prec = spec_to_int(prec_spec)
         end
         arg = args[idx]? || raise TemplateError.new("not enough arguments for format string", 0, kind: ErrorKind::Type)
         idx += 1
@@ -1013,10 +1020,9 @@ module KrikriJinja
   # literal percent, and anything else CPython cannot take from a mapping
   # alone is an error with CPython's own wording.
   private def self.py_format_named(fmt : String, mapping : Hash(String, AnyValue), markup : Bool = false) : String
-    spec = /%\(([^)]+)\)([-+ #0]*)(\*|\d+)?(?:\.(\*|\d+))?([sdicuxXoeEfFgGr%])/
     out = String.build do |io|
       pos = 0
-      fmt.scan(spec) do |match|
+      fmt.scan(NAMED_PERCENT) do |match|
         append_format_text(io, fmt[pos...match.begin(0)])
         pos = match.end(0)
         conv = match[5]?.try(&.[-1]) || 's'
@@ -1028,8 +1034,8 @@ module KrikriJinja
         width_spec = match[3]?
         prec_spec = match[4]?
         raise TemplateError.new("* wants int", 0, kind: ErrorKind::Type) if width_spec == "*" || prec_spec == "*"
-        width = width_spec.try(&.to_i?).try(&.to_i64)
-        prec = prec_spec.try(&.to_i?).try(&.to_i64)
+        width = spec_to_int(width_spec)
+        prec = spec_to_int(prec_spec)
         name = match[1]
         arg = mapping[name]? || raise TemplateError.new("'#{name}'", 0)
         write_format_conversion(io, conv, flags, width, prec, arg, markup)
@@ -1561,8 +1567,7 @@ module KrikriJinja
     when Array
       "[#{raw.map { |x| pprint_value(x) }.join(", ")}]"
     when Hash
-      pairs = raw.to_a.map { |(k, x)| {KrikriJinja.decode_key(k), x} }
-      ordered = stable_sort(pairs) { |a, b| pprint_key_cmp(a[0], b[0]) }
+      ordered = stable_sort(KrikriJinja.decoded_pairs(raw)) { |a, b| pprint_key_cmp(a[0], b[0]) }
       "{" + ordered.map { |k, x| "#{pprint_value(k)}: #{pprint_value(x)}" }.join(", ") + "}"
     else
       stringify_repr(value)
@@ -1624,13 +1629,13 @@ module KrikriJinja
       inner_kwargs = kwargs.reject("test")
       ArgValidation.validate_test(fname, rest, inner_kwargs)
       items.select do |item|
-        val = item_attr(item, attr) || missing_item_attr(item, attr, ctx.undefined)
+        val = item_attr_or_missing(item, attr, ctx.undefined)
         result = test.call(val, rest, inner_kwargs, ctx)
         keep ? result : !result
       end
     else
       items.select do |item|
-        val = item_attr(item, attr) || missing_item_attr(item, attr, ctx.undefined)
+        val = item_attr_or_missing(item, attr, ctx.undefined)
         result = !undefined?(val) && truthy?(val)
         keep ? result : !result
       end
@@ -1781,14 +1786,10 @@ module KrikriJinja
   end
 
   private def self.to_float(v : AnyV) : Float64?
-    case v
-    when Int64       then v.to_f64
-    when BigIntValue then v.to_f64
-    when Bool        then v ? 1.0 : 0.0
-    when Float64     then v
-    when String
-      KrikriJinja.parse_python_float(v)
-    else nil
+    if s = v.as?(String)
+      KrikriJinja.parse_python_float(s)
+    else
+      KrikriJinja.numeric_f64(v)
     end
   end
 
@@ -1809,8 +1810,8 @@ module KrikriJinja
       when Bool    then return KrikriJinja.norm_decimal(KrikriJinja.big_add(a ? "1" : "0", b_big.value))
       end
     end
-    x = a.as?(Int64) || a.as?(Float64) || (a.is_a?(Bool) ? (a ? 1i64 : 0i64) : nil)
-    y = b.as?(Int64) || b.as?(Float64) || (b.is_a?(Bool) ? (b ? 1i64 : 0i64) : nil)
+    x = KrikriJinja.numeric_operand(a)
+    y = KrikriJinja.numeric_operand(b)
     if x && y
       if x.is_a?(Int64) && y.is_a?(Int64)
         if (x > 0 && y > 0 && x > Int64::MAX - y) || (x < 0 && y < 0 && x < Int64::MIN - y)
@@ -1926,7 +1927,8 @@ module KrikriJinja
       else
         raw.field(name) || PyMethods.lookup(obj, name)
       end
-    when BytesValue then PyMethods.lookup(obj, name)
+    when BytesValue, Markup, Int64, BigIntValue, Bool, Float64, SimpleCallable
+      PyMethods.lookup(obj, name)
     when Array, String
       case name
       when "first"
@@ -1943,10 +1945,7 @@ module KrikriJinja
         end
       else PyMethods.lookup(obj, name)
       end
-    when Markup                            then PyMethods.lookup(obj, name)
-    when Int64, BigIntValue, Bool, Float64 then PyMethods.lookup(obj, name)
-    when SimpleCallable                    then PyMethods.lookup(obj, name)
-    else                                        nil
+    else nil
     end
   end
 
@@ -1956,9 +1955,7 @@ module KrikriJinja
   # for `.name`.
   def self.python_get_attr(obj : AnyValue, name : String) : AnyValue?
     case raw = obj.raw
-    when Hash
-      PyMethods.lookup(obj, name)
-    when Array, String
+    when Hash, Array, String
       PyMethods.lookup(obj, name)
     when TupleValue
       raw.field(name) || PyMethods.lookup(obj, name)
@@ -2005,16 +2002,20 @@ module KrikriJinja
     case raw = obj.raw
     when Hash
       KrikriJinja.dict_lookup(raw, AnyValue.new(name.to_i64? || name)) || get_attr(obj, name)
-    when Array, String
+    when Array, String, Markup
       index = name.to_i64?
       return get_attr(obj, name) unless index
-      return unless 0 <= index < raw.size
-      raw.is_a?(String) ? AnyValue.new(raw[index].to_s) : raw[index]
-    when Markup
-      index = name.to_i64?
-      return get_attr(obj, name) unless index
-      return unless 0 <= index < raw.value.size
-      AnyValue.new(Markup.new(raw.value[index].to_s))
+      case raw
+      when Array
+        return unless 0 <= index < raw.size
+        raw[index]
+      when String
+        return unless 0 <= index < raw.size
+        AnyValue.new(raw[index].to_s)
+      else
+        return unless 0 <= index < raw.value.size
+        AnyValue.new(Markup.new(raw.value[index].to_s))
+      end
     else
       get_attr(obj, name)
     end
@@ -2064,6 +2065,24 @@ module KrikriJinja
     io << '"'
   end
 
+  # The element loop json_write's array and object arms share (krikri #99):
+  # one entry per line under *prefix*, or comma-space separated without one.
+  private def self.json_write_items(io : IO, count : Int32, prefix : String?, depth : Int32, &)
+    if prefix && count > 0
+      count.times do |i|
+        io << "," if i > 0
+        io << '\n' << (prefix.not_nil! * (depth + 1))
+        yield i
+      end
+      io << '\n' << (prefix.not_nil! * depth)
+    else
+      count.times do |i|
+        io << ", " if i > 0
+        yield i
+      end
+    end
+  end
+
   private def self.json_write(io : IO, v : AnyV, prefix : String?, depth : Int32)
     case v
     when Nil   then io << "null"
@@ -2085,23 +2104,11 @@ module KrikriJinja
     when BoundMethod then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, prefix, depth)
     when Array
       io << "["
-      if prefix && !v.empty?
-        v.each_with_index do |item, i|
-          io << "," if i > 0
-          io << '\n' << (prefix.not_nil! * (depth + 1))
-          json_write(io, item.raw, prefix, depth + 1)
-        end
-        io << '\n' << (prefix.not_nil! * depth)
-      else
-        v.each_with_index do |item, i|
-          io << ", " if i > 0
-          json_write(io, item.raw, prefix, depth + 1)
-        end
-      end
+      json_write_items(io, v.size, prefix, depth) { |i| json_write(io, v[i].raw, prefix, depth + 1) }
       io << "]"
     when Hash
       # Python json.dumps(sort_keys=True) as configured by Jinja's tojson.
-      entries = v.map { |k, x| {KrikriJinja.decode_key(k), x} }
+      entries = KrikriJinja.decoded_pairs(v)
       entries.sort! do |a, b|
         compare_values(a[0], b[0])
       end
@@ -2116,22 +2123,11 @@ module KrikriJinja
         end
       end
       io << "{"
-      if prefix && !entries.empty?
-        entries.each_with_index do |(k, x), i|
-          io << "," if i > 0
-          io << '\n' << (prefix.not_nil! * (depth + 1))
-          json_string(io, key_str.call(k))
-          io << ": "
-          json_write(io, x.raw, prefix, depth + 1)
-        end
-        io << '\n' << (prefix.not_nil! * depth)
-      else
-        entries.each_with_index do |(k, x), i|
-          io << ", " if i > 0
-          json_string(io, key_str.call(k))
-          io << ": "
-          json_write(io, x.raw, prefix, depth + 1)
-        end
+      json_write_items(io, entries.size, prefix, depth) do |i|
+        k, x = entries[i]
+        json_string(io, key_str.call(k))
+        io << ": "
+        json_write(io, x.raw, prefix, depth + 1)
       end
       io << "}"
     when Undefined

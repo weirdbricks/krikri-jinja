@@ -1809,10 +1809,6 @@ module KrikriJinja
       end
     end
 
-    private def numish(v : AnyV) : Float64?
-      v.as?(Float64) || KrikriJinja.as_int(v).try(&.to_f64) || v.as?(BigIntValue).try(&.to_f64)
-    end
-
     # CPython's ZeroDivisionError wording depends on the operand types:
     # int true division says "division by zero", a float operand says
     # "float division by zero"; `//` keeps "integer division or modulo by
@@ -1820,8 +1816,8 @@ module KrikriJinja
     # `%` uses "integer modulo by zero" for ints and "float modulo by zero"
     # with a float. Big-int values count as ints.
     private def divide(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
-      x = numish(a)
-      y = numish(b)
+      x = KrikriJinja.numeric_f64(a)
+      y = KrikriJinja.numeric_f64(b)
       raise operand_error(a, b, "/", line) unless x && y
       if y == 0.0
         float_operand = a.is_a?(Float64) || b.is_a?(Float64)
@@ -1839,8 +1835,8 @@ module KrikriJinja
         q, _ = KrikriJinja.big_divmod(s1, s2)
         KrikriJinja.norm_decimal(q)
       else
-        x = numish(a)
-        y = numish(b)
+        x = KrikriJinja.numeric_f64(a)
+        y = KrikriJinja.numeric_f64(b)
         raise operand_error(a, b, "//", line) unless x && y
         raise TemplateError.new("float floor division by zero", 0) if y == 0.0
         r = PyLibM.fmod(x, y)
@@ -1858,8 +1854,8 @@ module KrikriJinja
       if (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
         return KrikriJinja.py_mod_int_str(s1, s2)
       end
-      x = numish(a)
-      y = numish(b)
+      x = KrikriJinja.numeric_f64(a)
+      y = KrikriJinja.numeric_f64(b)
       raise operand_error(a, b, "%", line) unless x && y
       KrikriJinja.py_mod_float(x, y)
     end
@@ -1887,8 +1883,8 @@ module KrikriJinja
         return x if x == 0 || x == 1
         return (big_exp.digits[-1] - '0') % 2 == 0 ? 1i64 : -1i64 if x == -1
       end
-      af = numish(a)
-      bf = numish(b)
+      af = KrikriJinja.numeric_f64(a)
+      bf = KrikriJinja.numeric_f64(b)
       raise operand_error(a, b, "** or pow()", line) unless af && bf
       raise TemplateError.new("0.0 cannot be raised to a negative power", 0) if af == 0.0 && bf < 0
       r = af ** bf
