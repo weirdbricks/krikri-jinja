@@ -153,13 +153,13 @@ module KrikriJinja
 
     # An argument used as an integer (Python's __index__).
     private def self.int_arg(v : AnyValue) : Int64
-      case raw = v.raw
-      when Int64       then raw
-      when Bool        then raw ? 1_i64 : 0_i64
-      when BigIntValue then fail("Python int too large to convert to C ssize_t")
+      if n = KrikriJinja.as_int(v.raw)
+        n
+      elsif v.raw.is_a?(BigIntValue)
+        fail("Python int too large to convert to C ssize_t")
       else
         str_of(v)
-        fail("'#{type_name(v)}' object cannot be interpreted as an integer")
+        raise KrikriJinja.index_error(v)
       end
     end
 

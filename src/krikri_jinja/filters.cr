@@ -369,11 +369,14 @@ module KrikriJinja
     p_raw = args[0]?.try(&.raw) || kwargs["precision"]?.try(&.raw)
     precision = if p_raw.nil?
                   0i64
+                elsif n = KrikriJinja.as_int(p_raw)
+                  n
+                elsif big = p_raw.as?(BigIntValue)
+                  big.negative? ? -20i64 : 20i64
+                elsif s = p_raw.as?(String)
+                  big_int_string?(s) ? (s.starts_with?('-') ? -20i64 : 20i64) : raise(KrikriJinja.index_error(AnyValue.new(p_raw.as(AnyV))))
                 else
-                  (p_raw.as?(Int64) || (p_raw.as?(Bool).try { |b| b ? 1i64 : 0i64 }) ||
-                    (p_raw.as?(BigIntValue).try { |n| n.negative? ? -20i64 : 20i64 }) ||
-                    (s = p_raw.as?(String); s && big_int_string?(s) ? (s.starts_with?('-') ? -20i64 : 20i64) : nil) ||
-                    raise(TemplateError.new("'#{KrikriJinja.type_label(AnyValue.new(p_raw.as(AnyV)))}' object cannot be interpreted as an integer", 0))).to_i64
+                  raise KrikriJinja.index_error(AnyValue.new(p_raw.as(AnyV)))
                 end
     method_arg = args[1]? || kwargs["method"]?
     method = method_arg ? stringify(method_arg) : "common"
@@ -426,17 +429,15 @@ module KrikriJinja
     new = stringify(new_arg)
     count = Int64::MAX
     if count_arg = args[2]? || kwargs["count"]?
-      case raw_count = count_arg.raw
-      when Nil
+      raw_count = count_arg.raw
+      if raw_count.nil?
         count = Int64::MAX
-      when Bool
-        count = raw_count ? 1i64 : 0i64
-      when Int64
-        count = raw_count < 0 ? Int64::MAX : raw_count
-      when BigIntValue
-        count = raw_count.negative? ? Int64::MAX : (raw_count.value.to_i64? || Int64::MAX)
+      elsif n = KrikriJinja.as_int(raw_count)
+        count = n < 0 ? Int64::MAX : n
+      elsif big = raw_count.as?(BigIntValue)
+        count = big.negative? ? Int64::MAX : (big.value.to_i64? || Int64::MAX)
       else
-        raise TemplateError.new("'#{KrikriJinja.type_label(count_arg)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
+        raise KrikriJinja.index_error(count_arg)
       end
     end
     AnyValue.new(replace_limited(s, old, new, count))
@@ -799,7 +800,7 @@ module KrikriJinja
     width_arg = args[0]? || kwargs["width"]?
     width_invalid : AnyValue? = nil
     width = if w = width_arg
-              w.raw.as?(Int64) || (w.raw.as?(Bool).try { |b| b ? 1i64 : 0i64 }) ||
+              KrikriJinja.as_int(w.raw) ||
                 begin
                   width_invalid = w
                   79i64
@@ -920,9 +921,8 @@ module KrikriJinja
     raise TemplateError.new("center() takes at most 1 positional argument(s)", 0) if args.size > 1
     width_raw = args[0]?.try(&.raw) || kwargs["width"]?.try(&.raw) || 80i64
     width_value = args[0]? || kwargs["width"]?
-    width = width_raw.as?(Int64) || (width_raw.as?(Bool).try { |b| b ? 1i64 : 0i64 }) ||
-            (label = KrikriJinja.type_label(width_value || AnyValue.new(width_raw))
-            raise TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type))
+    width = KrikriJinja.as_int(width_raw) ||
+            raise(KrikriJinja.index_error(width_value || AnyValue.new(width_raw)))
     s = stringify(v)
     pad = width - s.size
     result = if pad <= 0
@@ -1149,14 +1149,8 @@ module KrikriJinja
     values += [kwargs["start"]] if kwargs["start"]?
     values += [kwargs["step"]] if kwargs["step"]?
 
-    numbers = [] of Int64
-    values.each do |value|
-      case raw = value.raw
-      when Int64 then numbers << raw
-      when Bool  then numbers << (raw ? 1i64 : 0i64)
-      else
-        raise TemplateError.new("'#{KrikriJinja.type_label(value)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
-      end
+    numbers = values.map do |value|
+      KrikriJinja.as_int(value.raw) || raise(KrikriJinja.index_error(value))
     end
 
     start, stop, step = case numbers.size

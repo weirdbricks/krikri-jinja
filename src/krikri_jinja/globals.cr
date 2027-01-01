@@ -87,14 +87,7 @@ module KrikriJinja
     raise TemplateError.new("range expected at least 1 argument, got 0", 0, kind: ErrorKind::Type) if args.empty?
     raise TemplateError.new("range expected at most 3 arguments, got #{args.size}", 0, kind: ErrorKind::Type) if args.size > 3
     values = args.map do |arg|
-      case raw = arg.raw
-      when Int64 then raw
-      when Bool  then raw ? 1i64 : 0i64
-      else
-        label = KrikriJinja.type_label(arg)
-        raise TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0,
-          kind: ErrorKind::Type, operand_types: [label])
-      end
+      KrikriJinja.as_int(arg.raw) || raise(KrikriJinja.index_error(arg))
     end
     start, stop, step = if values.size == 1
                           {0i64, values[0], 1i64}
