@@ -5,9 +5,6 @@ require "../spec_helper"
 # empty and is consumed by default(); with StrictUndefined it raises with
 # Jinja's message ("list object has no element 9", etc.). A missing dict KEY
 # stays the lenient undefined in both.
-private def strict_render(source : String, vars = {} of String => String) : String
-  strict_engine.render_string(source, KrikriJinja.context(vars))
-end
 
 describe KrikriJinja do
   describe "out-of-range subscripts" do

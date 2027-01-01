@@ -1,12 +1,7 @@
 require "../spec_helper"
 
-private def render_autoescape(source : String, vars = {} of String => String)
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV, KrikriJinja::LexerOptions.new, true)
-  engine.render_string(source, KrikriJinja.context(vars))
-end
-
-private def render_strict(source : String)
-  strict_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
+private def render_autoescape(source : String)
+  autoescape_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
 end
 
 describe KrikriJinja do
@@ -206,7 +201,7 @@ describe KrikriJinja do
     it "renders comma separated expressions as consecutive output nodes" do
       assert_equal("12|a||(1, 2)x", KrikriJinja.render("{% print 1, 2 %}|{% print 'a' %}|{% print %}|{% print (1, 2), 'x' %}"))
       assert_equal("&lt;b&gt;|", render_autoescape("{% print '<b>' %}|{% print missing %}"))
-      assert_raises(KrikriJinja::TemplateError) { render_strict("{% print missing %}") }
+      assert_raises(KrikriJinja::TemplateError) { strict_render("{% print missing %}") }
       assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{% print 1, %}") }
     end
   end

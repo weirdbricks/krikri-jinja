@@ -5,10 +5,6 @@ require "../spec_helper"
 # branch and falsy ones (0, '', []) the disabled branch. Expected outputs were
 # verified against Jinja2 3.1.6.
 
-private def render_bool_truthy_strict(source : String)
-  strict_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
-end
-
 describe "boolean filter options use Python truthiness" do
   it "applies truthiness to unique's case_sensitive" do
     assert_equal("['A', 'a']", KrikriJinja.render("{{ ['A', 'a'] | unique(case_sensitive=1) | list }}"))
@@ -123,10 +119,10 @@ describe "boolean filter options use Python truthiness" do
     assert_equal("['A']", KrikriJinja.render("{{ ['A', 'a'] | unique(case_sensitive=missing) | list }}"))
     assert_equal("1.0 kB", KrikriJinja.render("{{ 1024 | filesizeformat(binary=missing) }}"))
     assert_raises(KrikriJinja::TemplateError) do
-      render_bool_truthy_strict("{{ ['A', 'a'] | unique(case_sensitive=missing) | list }}")
+      strict_render("{{ ['A', 'a'] | unique(case_sensitive=missing) | list }}")
     end
     assert_raises(KrikriJinja::TemplateError) do
-      render_bool_truthy_strict("{{ 1024 | filesizeformat(binary=missing) }}")
+      strict_render("{{ 1024 | filesizeformat(binary=missing) }}")
     end
   end
 

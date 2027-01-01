@@ -5,25 +5,8 @@ require "../spec_helper"
 # converts a bool to int the way Python/Jinja2/ansible-core 2.21.6 do.
 # Expected outputs and error wording were verified empirically against
 # Jinja2 3.1.6 and real ansible-playbook (ansible-core 2.21.6).
-private def slice_chain_engine : KrikriJinja::Engine
-  KrikriJinja::Engine.new(undefined: KrikriJinja::Undefined.new(chainable: true))
-end
-
-private def slice_error(source : String, engine : KrikriJinja::Engine? = nil) : KrikriJinja::TemplateError
-  begin
-    if engine
-      engine.render_string(source, KrikriJinja.context({} of String => String))
-    else
-      KrikriJinja.render(source)
-    end
-  rescue err : KrikriJinja::TemplateError
-    return err
-  end
-  raise "expected TemplateError for #{source.inspect}"
-end
-
 private def slice_chain_render(source : String) : String
-  slice_chain_engine.render_string(source, KrikriJinja.context({} of String => String))
+  chainable_engine.render_string(source, KrikriJinja.context({} of String => String))
 end
 
 describe "slice semantics" do
@@ -47,7 +30,7 @@ describe "slice semantics" do
       "{{ (1,2)[1.5:] }}",
       "{{ range(5)[1.5:] }}",
     ].each do |template|
-      err = slice_error(template)
+      err = error_of(template)
       assert_equal("slice indices must be integers or None or have an __index__ method", err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Type, err.kind, template)
     end
@@ -58,7 +41,7 @@ describe "slice semantics" do
      "{{ [1,2,3][::0] }}", "{{ (1,2,3)[::0] }}", "{{ range(5)[::0] }}",
      "{{ 'abc'[::False] }}", "{{ 'abc'[::false] }}",
      "{{ 'abc'[nope::False] }}"].each do |template|
-      err = slice_error(template)
+      err = error_of(template)
       assert_equal("slice step cannot be zero", err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Runtime, err.kind, template)
     end
@@ -82,7 +65,7 @@ describe "slice semantics" do
   it "raises for a base Undefined slice target and ignores bounds on it" do
     ["{{ missing[0:1] }}", "{{ missing[0:1] | default('D') }}", "{{ missing[0:1] is defined }}",
      "{{ missing[nope:] }}", "{{ missing[::0] }}"].each do |template|
-      err = slice_error(template)
+      err = error_of(template)
       assert_equal("'missing' is undefined", err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Undefined, err.kind, template)
       assert_equal("missing", err.undefined_name, template)
@@ -105,7 +88,7 @@ describe "slice semantics" do
     assert_equal("D", engine.render_string("{{ missing[0:1] | default('D') }}", KrikriJinja.context({} of String => String)))
     assert_equal("False", engine.render_string("{{ missing[0:1] is defined }}", KrikriJinja.context({} of String => String)))
     assert_equal("True", engine.render_string("{{ missing[0:1] is undefined }}", KrikriJinja.context({} of String => String)))
-    err = slice_error("{{ missing[0:1] }}", engine)
+    err = error_of("{{ missing[0:1] }}", engine: engine)
     assert_equal("'missing' is undefined", err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Undefined, err.kind)
     assert_equal("missing", err.undefined_name)
@@ -114,32 +97,32 @@ describe "slice semantics" do
   it "raises immediately for a non-chainable strict Undefined slice target" do
     engine = strict_engine()
     ["{{ missing[0:1] }}", "{{ missing[0:1] | default('D') }}", "{{ missing[0:1] is defined }}"].each do |template|
-      err = slice_error(template, engine)
+      err = error_of(template, engine: engine)
       assert_equal("'missing' is undefined", err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Undefined, err.kind, template)
     end
   end
 
   it "keeps the dict slice runtime error and encodes undefined bounds" do
-    err = slice_error("{{ {'a':1}[0:1] }}")
+    err = error_of("{{ {'a':1}[0:1] }}")
     assert_equal("slice(0, 1, None)", err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Runtime, err.kind)
 
-    float_err = slice_error("{{ {'a':1}[1.5:] }}")
+    float_err = error_of("{{ {'a':1}[1.5:] }}")
     assert_equal("slice(1.5, None, None)", float_err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Runtime, float_err.kind)
 
-    undef_err = slice_error("{{ {'a':1}[nope:] }}")
+    undef_err = error_of("{{ {'a':1}[nope:] }}")
     assert_equal("slice(Undefined, None, None)", undef_err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Runtime, undef_err.kind)
 
-    zero_err = slice_error("{{ {'a':1}[::0] }}")
+    zero_err = error_of("{{ {'a':1}[::0] }}")
     assert_equal("slice(None, None, 0)", zero_err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Runtime, zero_err.kind)
   end
 
   it "raises the undefined bound's error for a dict slice under strict undefined" do
-    err = slice_error("{{ {'a':1}[nope:] }}", strict_engine())
+    err = error_of("{{ {'a':1}[nope:] }}", strict: true)
     assert_equal("'nope' is undefined", err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Undefined, err.kind)
     assert_equal("nope", err.undefined_name)
@@ -150,7 +133,7 @@ describe "slice semantics" do
     assert_equal("", KrikriJinja.render("{{ 5[nope:] }}"))
     assert_equal("", KrikriJinja.render("{{ none[nope:] }}"))
     ["{{ 5[nope:] }}", "{{ none[nope:] }}", "{{ 5[::0] }}", "{{ none[::0] }}"].each do |template|
-      err = slice_error(template, strict_engine())
+      err = error_of(template, strict: true)
       assert_match(/object is not subscriptable/, err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Type, err.kind, template)
     end

@@ -1,22 +1,5 @@
 require "../spec_helper"
 
-private def gap_strict_render(source : String, vars = {} of String => String) : String
-  strict_engine.render_string(source, KrikriJinja.context(vars))
-end
-
-private def gap_error(source : String, strict = false, vars = {} of String => String) : KrikriJinja::TemplateError
-  begin
-    if strict
-      gap_strict_render(source, vars)
-    else
-      KrikriJinja.render(source, KrikriJinja.context(vars))
-    end
-  rescue err : KrikriJinja::TemplateError
-    return err
-  end
-  raise "expected TemplateError for #{source.inspect}"
-end
-
 describe KrikriJinja do
   describe "call block parameters" do
     it "supports defaults, keyword overrides and caller arguments" do
@@ -33,9 +16,9 @@ describe KrikriJinja do
     end
 
     it "rejects a caller keyword argument in the call tag at parse time" do
-      err = gap_error("{% macro m() %}{{ caller() }}{% endmacro %}{% call m(caller=1) %}x{% endcall %}")
+      err = error_of("{% macro m() %}{{ caller() }}{% endmacro %}{% call m(caller=1) %}x{% endcall %}")
       assert_equal("keyword argument repeated: caller", err.raw_message)
-      err2 = gap_error("{% macro m() %}{{ caller() }}{% endmacro %}{% call m(a=1, caller=2) %}x{% endcall %}")
+      err2 = error_of("{% macro m() %}{{ caller() }}{% endmacro %}{% call m(a=1, caller=2) %}x{% endcall %}")
       assert_equal("keyword argument repeated: caller", err2.raw_message)
     end
   end
@@ -49,8 +32,8 @@ describe KrikriJinja do
       assert_equal("False", KrikriJinja.render("{{ 1 is sameas y }}", {"y" => KrikriJinja.wrap_value([1, 2])}))
       assert_equal("False", KrikriJinja.render("{% macro m(a,b) %}{% endmacro %}{{ x is sameas m.arguments }}", {"x" => KrikriJinja.wrap_value([1, 2])}))
       assert_equal("True", KrikriJinja.render("{% macro m(a,b) %}{% endmacro %}{{ m.arguments is sameas m.arguments }}"))
-      assert_equal("test_in() takes 2 positional arguments but 3 were given", gap_error("{{ 1 is in (1,2) }}").raw_message)
-      assert_equal("eq expected 2 arguments, got 3", gap_error("{{ x is eq (1,2) }}", vars: {"x" => KrikriJinja.wrap_value([1, 2])}).raw_message)
+      assert_equal("test_in() takes 2 positional arguments but 3 were given", error_of("{{ 1 is in (1,2) }}").raw_message)
+      assert_equal("eq expected 2 arguments, got 3", error_of("{{ x is eq (1,2) }}", variables: {"x" => KrikriJinja.wrap_value([1, 2])}).raw_message)
     end
   end
 
@@ -88,43 +71,43 @@ describe KrikriJinja do
 
   describe "membership errors" do
     it "rejects non-container right operands regardless of left undefined" do
-      assert_equal("argument of type 'NoneType' is not iterable", gap_error("{{ 1 in none }}").raw_message)
-      assert_equal("argument of type 'NoneType' is not iterable", gap_error("{{ x in none }}").raw_message)
-      assert_equal("argument of type 'bool' is not iterable", gap_error("{{ 1 in true }}").raw_message)
-      assert_equal("argument of type 'int' is not iterable", gap_error("{{ x in 5 }}", strict: true).raw_message)
-      assert_equal("argument of type 'float' is not iterable", gap_error("{{ 1 in 1.5 }}").raw_message)
+      assert_equal("argument of type 'NoneType' is not iterable", error_of("{{ 1 in none }}").raw_message)
+      assert_equal("argument of type 'NoneType' is not iterable", error_of("{{ x in none }}").raw_message)
+      assert_equal("argument of type 'bool' is not iterable", error_of("{{ 1 in true }}").raw_message)
+      assert_equal("argument of type 'int' is not iterable", error_of("{{ x in 5 }}", strict: true).raw_message)
+      assert_equal("argument of type 'float' is not iterable", error_of("{{ 1 in 1.5 }}").raw_message)
     end
 
     it "reports unhashable dict keys and names the right strict undefined" do
-      assert_equal("unhashable type: 'list'", gap_error("{{ [1] in {} }}").raw_message)
-      assert_equal("unhashable type: 'dict'", gap_error("{{ {} in {} }}").raw_message)
-      assert_equal("unhashable type: 'list'", gap_error("{{ (1,[2]) in {} }}").raw_message)
-      assert_equal("'y' is undefined", gap_error("{{ x in y }}", strict: true).raw_message)
-      assert_equal("'x' is undefined", gap_error("{{ x in [1] }}", strict: true).raw_message)
-      assert_equal("'x' is undefined", gap_error("{{ x in {} }}", strict: true).raw_message)
+      assert_equal("unhashable type: 'list'", error_of("{{ [1] in {} }}").raw_message)
+      assert_equal("unhashable type: 'dict'", error_of("{{ {} in {} }}").raw_message)
+      assert_equal("unhashable type: 'list'", error_of("{{ (1,[2]) in {} }}").raw_message)
+      assert_equal("'y' is undefined", error_of("{{ x in y }}", strict: true).raw_message)
+      assert_equal("'x' is undefined", error_of("{{ x in [1] }}", strict: true).raw_message)
+      assert_equal("'x' is undefined", error_of("{{ x in {} }}", strict: true).raw_message)
       assert_equal("False", KrikriJinja.render("{{ x in [] }}"))
-      assert_equal("False", gap_strict_render("{{ x in [] }}"))
+      assert_equal("False", strict_render("{{ x in [] }}"))
     end
   end
 
   describe "divisibleby, dict slices and out-of-range indexing" do
     it "raises the undefined error from divisibleby on either side" do
-      assert_equal("'x' is undefined", gap_error("{{ x is divisibleby 2 }}").raw_message)
-      assert_equal("'x' is undefined", gap_error("{{ 4 is divisibleby x }}").raw_message)
-      assert_equal("'x' is undefined", gap_error("{{ x is divisibleby 2 }}", strict: true).raw_message)
+      assert_equal("'x' is undefined", error_of("{{ x is divisibleby 2 }}").raw_message)
+      assert_equal("'x' is undefined", error_of("{{ 4 is divisibleby x }}").raw_message)
+      assert_equal("'x' is undefined", error_of("{{ x is divisibleby 2 }}", strict: true).raw_message)
     end
 
     it "raises a runtime slice error for dict slices in both undefined modes" do
-      err = gap_error("{{ {'a':1}[0:1] }}")
+      err = error_of("{{ {'a':1}[0:1] }}")
       assert_equal("slice(0, 1, None)", err.raw_message)
       assert_equal(KrikriJinja::ErrorKind::Runtime, err.kind)
-      err2 = gap_error("{{ {'a':1}[-1:] }}")
+      err2 = error_of("{{ {'a':1}[-1:] }}")
       assert_equal("slice(-1, None, None)", err2.raw_message)
       assert_equal(KrikriJinja::ErrorKind::Runtime, err2.kind)
-      err3 = gap_error("{{ {'a':1}[0:1] | default('d') }}", strict: true)
+      err3 = error_of("{{ {'a':1}[0:1] | default('d') }}", strict: true)
       assert_equal("slice(0, 1, None)", err3.raw_message)
       assert_equal(KrikriJinja::ErrorKind::Runtime, err3.kind)
-      err4 = gap_error("{{ {'a':1}[0:1] | default('d') }}")
+      err4 = error_of("{{ {'a':1}[0:1] | default('d') }}")
       assert_equal("slice(0, 1, None)", err4.raw_message)
     end
 
@@ -135,8 +118,8 @@ describe KrikriJinja do
         assert_equal("", KrikriJinja.render(t))
         assert_equal("d", KrikriJinja.render("#{t[0..-3]} | default('d') }}"))
       end
-      assert_equal("list object has no element 5", gap_error("{{ [1,2,3][5] }}", strict: true).raw_message)
-      assert_equal("range object has no element 9", gap_error("{{ range(5)[9] }}", strict: true).raw_message)
+      assert_equal("list object has no element 5", error_of("{{ [1,2,3][5] }}", strict: true).raw_message)
+      assert_equal("range object has no element 9", error_of("{{ range(5)[9] }}", strict: true).raw_message)
     end
   end
 
@@ -162,8 +145,8 @@ describe KrikriJinja do
       assert_equal("True|False|True|True|False|False", KrikriJinja.render(
         "{{ 2 in range(3) }}|{{ 3 in range(3) }}|{{ 2.0 in range(3) }}|{{ false in range(3) }}|{{ 'a' in range(3) }}|{{ [1] in range(3) }}"))
       assert_equal("empty|range(0, 1)", KrikriJinja.render("{{ range(0) or 'empty' }}|{{ range(1) or 'empty' }}"))
-      assert_equal("unsupported operand type(s) for +: 'range' and 'range'", gap_error("{{ range(3) + range(2) }}").raw_message)
-      assert_equal("unsupported operand type(s) for *: 'range' and 'int'", gap_error("{{ range(3) * 2 }}").raw_message)
+      assert_equal("unsupported operand type(s) for +: 'range' and 'range'", error_of("{{ range(3) + range(2) }}").raw_message)
+      assert_equal("unsupported operand type(s) for *: 'range' and 'int'", error_of("{{ range(3) * 2 }}").raw_message)
       assert_equal("range(2, 5)|range(2, 8, 2)|range(9, -1, -1)|range(2, 5, 3)|range(-1, -1, -1)|range(9, -3, -3)|range(1, 13, 3)",
         KrikriJinja.render("{{ range(10)[2:5] }}|{{ range(10)[2:8:2] }}|{{ range(10)[::-1] }}|{{ range(10)[2:5:3] }}|{{ range(0)[::-1] }}|{{ range(0,10,3)[::-1] }}|{{ range(10,0,-3)[::-1] }}"))
     end
@@ -181,8 +164,8 @@ describe KrikriJinja do
       assert_equal("[range(0, 3)]|{'a': range(0, 3)}", KrikriJinja.render("{{ [range(3)] }}|{{ {'a': range(3)} }}"))
       assert_equal("0|3|1|1|1|0", KrikriJinja.render(
         "{{ range(3).start }}|{{ range(3).stop }}|{{ range(3).step }}|{{ range(3).index(1) }}|{{ range(3).count(1) }}|{{ range(3).count(5) }}"))
-      assert_equal("5 is not in range", gap_error("{{ range(3).index(5) }}").raw_message)
-      assert_equal("Object of type range is not JSON serializable", gap_error("{{ range(3)|tojson }}").raw_message)
+      assert_equal("5 is not in range", error_of("{{ range(3).index(5) }}").raw_message)
+      assert_equal("Object of type range is not JSON serializable", error_of("{{ range(3)|tojson }}").raw_message)
     end
 
     it "handles huge ranges without materializing them" do
@@ -192,10 +175,10 @@ describe KrikriJinja do
     end
 
     it "validates range arguments with Python's messages" do
-      assert_equal("range expected at least 1 argument, got 0", gap_error("{{ range() }}").raw_message)
-      assert_equal("range expected at most 3 arguments, got 4", gap_error("{{ range(1,2,3,4) }}").raw_message)
-      assert_equal("'float' object cannot be interpreted as an integer", gap_error("{{ range(1.5) }}").raw_message)
-      assert_equal("range() arg 3 must not be zero", gap_error("{{ range(2, 10, 0) }}").raw_message)
+      assert_equal("range expected at least 1 argument, got 0", error_of("{{ range() }}").raw_message)
+      assert_equal("range expected at most 3 arguments, got 4", error_of("{{ range(1,2,3,4) }}").raw_message)
+      assert_equal("'float' object cannot be interpreted as an integer", error_of("{{ range(1.5) }}").raw_message)
+      assert_equal("range() arg 3 must not be zero", error_of("{{ range(2, 10, 0) }}").raw_message)
     end
   end
 

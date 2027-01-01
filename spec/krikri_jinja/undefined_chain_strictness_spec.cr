@@ -8,7 +8,7 @@ require "../spec_helper"
 # lenient sentinel: `{{ items[9].foo }}` rendered "" while
 # `{{ items[9][0] }}` raised "list object has no element 9".
 private def chain_strict_subscript_engine : KrikriJinja::Engine
-  engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::Undefined.new(chainable: true))
+  engine = chainable_engine
   engine.strict_subscripts = true
   engine
 end
@@ -41,15 +41,14 @@ describe "undefined chain strictness" do
   end
 
   it "keeps the chain lenient without strict_subscripts" do
-    engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::Undefined.new(chainable: true))
+    engine = chainable_engine
     vars = KrikriJinja.context({"items" => [1, 2, 3]})
     assert_equal("", engine.render_string("{{ items[9].foo }}", vars))
     assert_equal("D", engine.render_string("{{ items[9].foo | default('D') }}", vars))
   end
 
   it "keeps a propagated undefined strict through an attribute chain" do
-    engine = KrikriJinja::Engine.new
-    engine.undefined_propagation = true
+    engine = propagating_engine
     engine.undefined_hook = ->(_kind : String, name : String, value : KrikriJinja::AnyValue, _args : Array(KrikriJinja::AnyValue), _kwargs : Hash(String, KrikriJinja::AnyValue)) do
       if name == "strict"
         raise KrikriJinja::TemplateError.new("'hidden' is undefined", 0, kind: KrikriJinja::ErrorKind::Undefined)
@@ -57,10 +56,6 @@ describe "undefined chain strictness" do
       value
     end
     engine.register_filter("strict") { |value, _args, _kwargs, _ctx| value }
-    engine.register_filter("default") do |value, args, _kwargs, _ctx|
-      value.raw.is_a?(KrikriJinja::Undefined) ? args[0] : value
-    end
-    engine.undefined_value_filters = Set{"default"}
     assert_equal("D", engine.render_string("{{ ('x' | strict).foo | default('D') }}"))
     err = assert_raises(KrikriJinja::TemplateError) do
       engine.render_string("{{ ('x' | strict).foo }}")

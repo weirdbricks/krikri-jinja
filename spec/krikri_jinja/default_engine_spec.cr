@@ -4,13 +4,11 @@ require "../spec_helper"
 # `reset_default_engine` swaps it out and every `register_default_*` mutates
 # the current one, so tests exercising that lifecycle must not run
 # concurrently with each other or they race on which registrations are
-# visible. minitest.cr has no per-test serial tag, so serialize explicitly.
-DEFAULT_ENGINE_MUTEX = Mutex.new
-
+# visible. minitest.cr has no per-test serial tag, so serialize explicitly
+# with `with_default_engine` (spec_helper.cr).
 describe "KrikriJinja default engine" do
   it "registers filters, tests, functions, and globals for module-level rendering" do
-    DEFAULT_ENGINE_MUTEX.synchronize do
-      KrikriJinja.reset_default_engine
+    with_default_engine do
       KrikriJinja.register_default_json_filter("exclaim") do |value, _args, _kwargs|
         JSON::Any.new("#{value.as_s}!")
       end
@@ -24,14 +22,11 @@ describe "KrikriJinja default engine" do
 
       rendered = KrikriJinja.render("{{ 'hello' | exclaim }} {{ 'hello' is text }} {{ identity([1, true]) | tojson }} {{ answer }}")
       assert_equal("hello! True [1, true] 42", rendered)
-    ensure
-      KrikriJinja.reset_default_engine
     end
   end
 
   it "keeps default-engine registrations visible when a loader is passed" do
-    DEFAULT_ENGINE_MUTEX.synchronize do
-      KrikriJinja.reset_default_engine
+    with_default_engine do
       KrikriJinja.register_default_json_filter("exclaim") do |value, _args, _kwargs|
         JSON::Any.new("#{value.as_s}!")
       end
@@ -42,22 +37,17 @@ describe "KrikriJinja default engine" do
 
       evaluated = KrikriJinja.evaluate_expression("'hello' | exclaim", loader: loader)
       assert_equal(JSON::Any.new("hello!"), evaluated)
-    ensure
-      KrikriJinja.reset_default_engine
     end
   end
 
   it "exposes registered feature names for compile-time checks" do
-    DEFAULT_ENGINE_MUTEX.synchronize do
-      KrikriJinja.reset_default_engine
+    with_default_engine do
       KrikriJinja.register_default_json_filter("shout") { |value, _args, _kwargs| JSON::Any.new(value.as_s.upcase) }
       KrikriJinja.register_default_json_test("small") { |value, _args, _kwargs| value.as_i < 10 }
 
       assert_equal(true, KrikriJinja.default_known_filter?("shout"))
       assert_equal(true, KrikriJinja.default_known_test?("small"))
       assert_equal(false, KrikriJinja.default_known_filter?("missing_filter"))
-    ensure
-      KrikriJinja.reset_default_engine
     end
   end
 end
@@ -91,8 +81,7 @@ end
 
 describe "KrikriJinja host context" do
   it "hands the caller context to registered functions" do
-    DEFAULT_ENGINE_MUTEX.synchronize do
-      KrikriJinja.reset_default_engine
+    with_default_engine do
       KrikriJinja.register_default_function("greet") do |args, _kwargs, ctx|
         host = ctx.host_context
         KrikriJinja.from_json_any(JSON::Any.new("#{host.not_nil!.as(SpecHostContext).prefix}#{KrikriJinja.stringify(args[0].not_nil!)}"))
@@ -101,8 +90,6 @@ describe "KrikriJinja host context" do
       assert_equal("hello world", KrikriJinja.render("{{ greet('world') }}", host_context: SpecHostContext.new("hello ")))
       assert_equal("hi world", KrikriJinja.evaluate_expression("greet('world')", host_context: SpecHostContext.new("hi "))
         .not_nil!.as_s)
-    ensure
-      KrikriJinja.reset_default_engine
     end
   end
 end

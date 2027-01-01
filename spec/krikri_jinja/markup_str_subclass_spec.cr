@@ -4,9 +4,7 @@ require "../spec_helper"
 # concatenation/multiplication work on it, with Markup's escaping and return
 # types. Expected outputs were verified against Jinja2 3.1.6 / markupsafe 2.1.5.
 private def markup_autoescape_render(source : String) : String
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,
-    KrikriJinja::LexerOptions.new, true)
-  engine.render_string(source, {} of String => KrikriJinja::AnyValue)
+  autoescape_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
 end
 
 describe KrikriJinja do
