@@ -44,14 +44,17 @@ module KrikriJinja
   # fibers each see only their own increments and a missed reset can never
   # hide a signal. Keyed by fiber because substitution never yields.
   @@miss_signals = {} of Fiber => Int32
+  @@miss_signals_mutex = Mutex.new
 
   def self.note_miss : Nil
     fiber = Fiber.current
-    @@miss_signals[fiber] = (@@miss_signals[fiber]? || 0) + 1
+    @@miss_signals_mutex.synchronize do
+      @@miss_signals[fiber] = (@@miss_signals[fiber]? || 0) + 1
+    end
   end
 
   def self.miss_count : Int32
-    @@miss_signals[Fiber.current]? || 0
+    @@miss_signals_mutex.synchronize { @@miss_signals[Fiber.current]? || 0 }
   end
 
   @@quote_table : Array(Bool)?
