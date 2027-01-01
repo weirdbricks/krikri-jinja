@@ -23,8 +23,8 @@ def load(path):
     return results
 
 
-py = load(sys.argv[1] if len(sys.argv) > 1 else "py.jsonl")
-cr = load(sys.argv[2] if len(sys.argv) > 2 else "cr.jsonl")
+py = load(sys.argv[1] if len(sys.argv) > 1 else "/tmp/krikri-jinja-py.jsonl")
+cr = load(sys.argv[2] if len(sys.argv) > 2 else "/tmp/krikri-jinja-cr.jsonl")
 
 mismatches = []
 both_error = 0
