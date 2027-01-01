@@ -431,7 +431,7 @@ module KrikriJinja
     when Nil, Bool, Int64, Float64, String then AnyValue.new(v)
     when Int32                             then AnyValue.new(v.to_i64)
     else
-      raise TemplateError.new("value of type '#{KrikriJinja.crystal_type_label(v)}' is not JSON-compatible", 0, kind: ErrorKind::Conversion)
+      raise KrikriJinja.json_compatibility_error(KrikriJinja.crystal_type_label(v))
     end
   end
 
@@ -443,7 +443,7 @@ module KrikriJinja
       JSON::Any.new(nil)
     when TupleValue then JSON::Any.new(raw.items.map { |item| to_json_any(item) })
     when BytesValue
-      raise TemplateError.new("Object of type bytes is not JSON serializable", 0, kind: ErrorKind::Type)
+      raise KrikriJinja.json_serialization_error("bytes")
     when GeneratorValue then JSON::Any.new(raw.materialize.map { |item| to_json_any(item) })
     when Array          then JSON::Any.new(raw.map { |item| to_json_any(item) })
     when Hash
@@ -456,7 +456,7 @@ module KrikriJinja
     when Markup                            then JSON::Any.new(raw.value)
     when Nil, Bool, Int64, Float64, String then JSON::Any.new(raw)
     else
-      raise TemplateError.new("value of type '#{KrikriJinja.type_label(raw)}' is not JSON-compatible", 0, kind: ErrorKind::Conversion)
+      raise KrikriJinja.json_compatibility_error(KrikriJinja.type_label(raw))
     end
   end
 

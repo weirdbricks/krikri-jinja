@@ -1820,11 +1820,11 @@ module KrikriJinja
     when Markup
       json_string(io, v.value)
     when BytesValue
-      raise TemplateError.new("Object of type bytes is not JSON serializable", 0, kind: ErrorKind::Type)
+      raise KrikriJinja.json_serialization_error("bytes")
     when HostObject then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, prefix, depth)
     when TupleValue then json_write(io, v.items, prefix, depth)
     when RangeValue
-      raise TemplateError.new("Object of type range is not JSON serializable", 0, kind: ErrorKind::Type)
+      raise KrikriJinja.json_serialization_error("range")
     when BoundMethod then json_write(io, KrikriJinja.from_json_any(v.to_json_any).raw, prefix, depth)
     when Array
       io << "["
@@ -1878,7 +1878,7 @@ module KrikriJinja
       end
       io << "}"
     when Undefined
-      raise TemplateError.new("Object of type Undefined is not JSON serializable", 0, kind: ErrorKind::Type)
+      raise KrikriJinja.json_serialization_error("Undefined")
     else
       stringify(AnyValue.wrap(v)).to_json(io)
     end

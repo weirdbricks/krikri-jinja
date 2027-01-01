@@ -46,7 +46,7 @@ module KrikriJinja
       if hook = @json_hook
         return hook.call(self)
       end
-      raise TemplateError.new("Object of type #{type_name} is not JSON serializable", 0, kind: ErrorKind::Conversion)
+      raise KrikriJinja.json_serialization_error(type_name, kind: ErrorKind::Conversion)
     end
 
     # Python's `==`: the same method of the same object. Immutable scalars are

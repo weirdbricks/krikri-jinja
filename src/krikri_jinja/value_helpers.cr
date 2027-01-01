@@ -98,6 +98,16 @@ module KrikriJinja
       kind: ErrorKind::Type, operand_types: [label])
   end
 
+  # Python's json.dumps TypeError for values it cannot serialize.
+  def self.json_serialization_error(type_name : String, kind : ErrorKind = ErrorKind::Type) : TemplateError
+    TemplateError.new("Object of type #{type_name} is not JSON serializable", 0, kind: kind)
+  end
+
+  # The engine's error for values that cannot be boxed into JSON::Any.
+  def self.json_compatibility_error(label : String) : TemplateError
+    TemplateError.new("value of type '#{label}' is not JSON-compatible", 0, kind: ErrorKind::Conversion)
+  end
+
   def self.undefined?(value : AnyValue) : Bool
     value.raw.is_a?(Undefined)
   end
