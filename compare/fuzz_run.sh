@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 ROUNDS=${1:-5}
 N=${2:-3000}
 SEED0=${3:-1000}
-RENDERER=${KRIRKI_RENDERER:-/tmp/krikri-jinja-render}
+RENDERER=${KRIKRI_RENDERER:-/tmp/krikri-jinja-render}
 
 mkdir -p /tmp/krikri-fuzz
 crystal build --release -Duse_pcre2 compare/render.cr -o "$RENDERER"

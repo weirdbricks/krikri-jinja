@@ -1,10 +1,9 @@
 require "json"
 require "../src/krikri_jinja"
 
-# Renders compare/cases.json with krikri-jinja; prints JSON lines
-# {"name": ..., "output": ..., "error": ...} for compare.py to diff against
-# compare/render.py's output (which adds an "error_kind" field on error
-# lines, ignored by compare.py).
+# Renders compare/cases.json with krikri-jinja; prints the same JSON lines
+# as compare/render.py - {"name", "output", "error"}, where "error" is
+# "ExceptionName: message" or null - so the two can be diffed.
 
 cases_path = ARGV[0]? || "compare/cases.json"
 cases = Array(JSON::Any).from_json(File.read(cases_path))
