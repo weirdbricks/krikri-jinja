@@ -296,12 +296,7 @@ module KrikriJinja
     end
     if range = value.raw.as?(RangeValue)
       kids = target.children.not_nil!
-      len = range.length
-      if len > kids.size.to_i64
-        raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
-      elsif len < kids.size.to_i64
-        raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{len})", 0)
-      end
+      check_unpack_sizes(kids, range.length)
       kids.each_with_index do |t, i|
         assign_one(ctx, t, AnyValue.new(range.at(i.to_i64).not_nil!))
       end
@@ -309,12 +304,16 @@ module KrikriJinja
     end
     unpacked = KrikriJinja.to_iterable(value, unpack: true)
     kids = target.children.not_nil!
-    if unpacked.size > kids.size
-      raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
-    elsif unpacked.size < kids.size
-      raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{unpacked.size})", 0)
-    end
+    check_unpack_sizes(kids, unpacked.size.to_i64)
     kids.each_with_index { |t, i| assign_one(ctx, t, unpacked[i]) }
+  end
+
+  def self.check_unpack_sizes(kids : Array(TargetSpec), len : Int64)
+    if len > kids.size.to_i64
+      raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
+    elsif len < kids.size.to_i64
+      raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{len})", 0)
+    end
   end
 
   class Engine
@@ -1452,15 +1451,11 @@ module KrikriJinja
         case expr.op
         when "not" then AnyValue.new(!truthy?(eval(expr.operand)))
         when "-"
-          raw = eval(expr.operand).raw
           # Real Jinja2 raises the undefined value's own message for unary
           # +/- too (same Undefined hooks as the binary operators).
-          raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
-          AnyValue.new(negate(raw, expr.line))
+          AnyValue.new(negate(unary_operand(expr), expr.line))
         when "+"
-          raw = eval(expr.operand).raw
-          raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
-          case raw
+          case raw = unary_operand(expr)
           when Bool                        then AnyValue.new(raw ? 1i64 : 0i64)
           when Int64, Float64, BigIntValue then AnyValue.new(raw)
           else
@@ -1516,6 +1511,15 @@ module KrikriJinja
     # error kind so hosts can route it like a failed variable lookup.
     private def undefined_operand_error(value : Undefined, line : Int32) : TemplateError
       KrikriJinja.undefined_error(value, line)
+    end
+
+    # The operand of a unary +/- expression: real Jinja2 raises the
+    # undefined value's own message here too (same Undefined hooks as the
+    # binary operators).
+    private def unary_operand(expr : Nodes::UnaryOpNode) : AnyV
+      raw = eval(expr.operand).raw
+      raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
+      raw
     end
 
     # Python's TypeError for an unsupported binary operator.
@@ -1962,29 +1966,18 @@ module KrikriJinja
     # or tuple), skipping the container itself.
     private def nested_propagated_undefined(value : AnyValue) : AnyValue?
       case raw = value.raw
-      when Array
-        raw.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when Hash
-        raw.each_value do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when TupleValue
-        raw.items.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
-        end
-      when GeneratorValue
-        raw.items.each do |item|
-          if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-            return found
-          end
+      when Array          then first_propagated_undefined(raw.each)
+      when Hash           then first_propagated_undefined(raw.each_value)
+      when TupleValue     then first_propagated_undefined(raw.items.each)
+      when GeneratorValue then first_propagated_undefined(raw.items.each)
+      end
+      nil
+    end
+
+    private def first_propagated_undefined(items : Iterator(AnyValue)) : AnyValue?
+      items.each do |item|
+        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+          return found
         end
       end
       nil
