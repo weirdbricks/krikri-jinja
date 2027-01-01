@@ -885,7 +885,7 @@ module KrikriJinja
       # a single trailing argument without parens is allowed: `is divisibleby 3`;
       # it binds as a primary/postfix chain, so `1 is eq 1 + 1` is (1 is eq 1) + 1
       if !at_block_or_var_end && !at_filter_or_paren_end && test_arg_start?
-        args << parse_postfix_no_filter
+        args << parse_unary_postfix(false, allow_filter: false, allow_test: false)
       end
       if accept_op("(")
         parse_comma_list(")") { parse_call_arg(args, kwargs) }
@@ -960,7 +960,7 @@ module KrikriJinja
     end
 
     private def parse_pow : Nodes::ExprNode
-      expr = parse_unary
+      expr = parse_unary_postfix(true)
       if expr.is_a?(Nodes::UnaryOpNode) && {"-", "+"}.includes?(expr.op) &&
          numeric_const?(expr.operand) && current.type == TokenType::Op && current.value == "**"
         # jinja folds -<literal> ** <constant> into a signed constant, then
@@ -970,7 +970,7 @@ module KrikriJinja
         # result (-2 ** p ** q == (-(2**p))**q)
         base = expr.not_nil!
         advance
-        exp = parse_unary
+        exp = parse_unary_postfix(true)
         if expr_constant?(exp)
           expr = Nodes::BinOpNode.new("**", base, exp, base.line)
         else
@@ -981,7 +981,7 @@ module KrikriJinja
       end
       while current.type == TokenType::Op && current.value == "**"
         advance
-        expr = Nodes::BinOpNode.new("**", expr, parse_unary, expr.line)
+        expr = Nodes::BinOpNode.new("**", expr, parse_unary_postfix(true), expr.line)
       end
       expr
     end
@@ -1009,37 +1009,20 @@ module KrikriJinja
       end
     end
 
-    private def parse_unary : Nodes::ExprNode
+    private def parse_unary_postfix(allow_unary : Bool, allow_filter : Bool = true,
+                                    allow_test : Bool = true, keep_plus : Bool = true) : Nodes::ExprNode
       tok = current
-      if tok.type == TokenType::Op && {"-", "+"}.includes?(tok.value)
+      if allow_unary && tok.type == TokenType::Op && {"-", "+"}.includes?(tok.value)
         advance
-        operand = parse_unary_no_filter
+        operand = parse_unary_postfix(true, allow_filter: false, allow_test: false, keep_plus: false)
+        return operand if tok.value == "+" && !keep_plus
         expr = Nodes::UnaryOpNode.new(tok.value, operand, tok.line).as(ExprNode)
         # python: unary binds tighter than `is` tests and filters apply to
         # the negated value (-4.7|abs == abs(-4.7))
-        return parse_postfix_from(expr, expr.line, allow_filter: true, allow_test: true)
+        return parse_postfix_from(expr, expr.line, allow_filter: allow_filter, allow_test: allow_test)
       end
-      parse_postfix
-    end
-
-    private def parse_unary_no_filter : Nodes::ExprNode
-      tok = current
-      if tok.type == TokenType::Op && {"-", "+"}.includes?(tok.value)
-        advance
-        operand = parse_unary_no_filter
-        return tok.value == "-" ? Nodes::UnaryOpNode.new("-", operand, tok.line).as(ExprNode) : operand
-      end
-      parse_postfix_no_filter
-    end
-
-    private def parse_postfix : Nodes::ExprNode
       expr = parse_primary
-      parse_postfix_from(expr, expr.line)
-    end
-
-    private def parse_postfix_no_filter : Nodes::ExprNode
-      expr = parse_primary
-      parse_postfix_from(expr, expr.line, allow_filter: false, allow_test: false)
+      parse_postfix_from(expr, expr.line, allow_filter: allow_filter, allow_test: allow_test)
     end
 
     private def parse_postfix_from(expr : ExprNode, line : Int32, allow_filter = true, allow_test = true) : ExprNode
