@@ -70,6 +70,7 @@ module KrikriJinja
     when {Nil, Nil}                 then true
     when {Bool, Bool}               then a == b
     when {Markup, Markup}           then a.same?(b)
+    when {BoundMethod, BoundMethod} then a.same_method?(b, identity: true)
     when {Callable, Callable}       then a.same?(b)
     when {Int64, Int64}             then a == b
     when {BigIntValue, BigIntValue} then a.value == b.value

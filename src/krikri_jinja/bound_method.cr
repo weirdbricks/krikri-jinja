@@ -49,9 +49,16 @@ module KrikriJinja
       raise KrikriJinja.json_serialization_error(type_name, kind: ErrorKind::Conversion)
     end
 
-    # Python's `==`: the same method of the same object. Immutable scalars are
-    # compared by value, containers by identity.
-    def same_method?(other : BoundMethod) : Bool
+    # The one bound-method identity implementation, shared by Python's `==`
+    # (values_equal in value_helpers.cr) and the `sameas` test (tests.cr) so
+    # the two ladders cannot drift apart. Under `==` (`identity: false`),
+    # methods match when the name and owner type match and the owners
+    # compare like Python's bound-method selves: containers by identity,
+    # immutable scalars and bytes by value. Under `is` (`identity: true`),
+    # only the method object itself matches: every attribute read builds a
+    # new BoundMethod, so two separate reads never match.
+    def same_method?(other : BoundMethod, identity : Bool = false) : Bool
+      return same?(other) if identity
       return false unless @name == other.name && @owner_type == other.owner_type
       mine = @owner.raw
       theirs = other.owner.raw
