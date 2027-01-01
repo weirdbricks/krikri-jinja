@@ -49,6 +49,7 @@ describe "template syntax errors" do
       "{{ a | 1 }}"                                            => {1, "expected token 'name', got 'integer'"},
       "{{ a is }}"                                             => {1, "expected token 'name', got 'end of print statement'"},
       "{{ f(a b) }}"                                           => {1, "expected token ',', got 'b'"},
+      "{{ 1 is eq(1, x=2, 3) }}"                               => {1, "invalid syntax for function call expression"},
       "{{ $ }}"                                                => {1, "unexpected char '$' at 3"},
       "ab\n{{ é $ }}"                                          => {2, "unexpected char '$' at 8"},
       "{{ 1__0 }}"                                             => {1, "expected token 'end of print statement', got '__0'"},

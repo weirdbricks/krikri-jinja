@@ -2110,8 +2110,7 @@ module KrikriJinja
          expr.name != "defined" && expr.name != "undefined"
         raise KrikriJinja.undefined_error(raw.as(Undefined), expr.line)
       end
-      args = expr.args.map { |a| eval(a) }
-      kwargs = eval_kwargs(expr.kwargs)
+      args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
       ArgValidation.validate_test(expr.name, args, kwargs)
       if @engine.undefined_propagation
         value = call_undefined_hook("test", expr.name, value, args, kwargs)

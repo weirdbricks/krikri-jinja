@@ -694,6 +694,21 @@
   }
  },
  {
+  "name": "test paren args",
+  "template": "{{ 9 is divisibleby(3) }} {{ 4 is divisibleby(2) }}",
+  "data": {}
+ },
+ {
+  "name": "test star args",
+  "template": "{{ 9 is divisibleby(*[3]) }} {{ 10 is divisibleby(*[2]) }}",
+  "data": {}
+ },
+ {
+  "name": "test arg after kwarg",
+  "template": "{{ 1 is eq(1, x=2, 3) }}",
+  "data": {}
+ },
+ {
   "name": "if elif else",
   "template": "{% if x == 1 %}one{% elif x == 2 %}two{% else %}many{% endif %}",
   "data": {

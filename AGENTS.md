@@ -9,11 +9,11 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (668 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (679 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
-./compare/run.sh      # differential test vs real Jinja2 (2,995 cases); exits nonzero on unmarked divergence
+./compare/run.sh      # differential test vs real Jinja2 (2,998 cases); exits nonzero on unmarked divergence
 ```
 
 - **Every Crystal build of this repo must pass `-Duse_pcre2`**: the justfile's `regex_policy` variable, the `.githooks/pre-commit` type check, `compare/run.sh`, and `compare/fuzz_run.sh` all do. `src/krikri_jinja/bigmath.cr` uses a `/\A0+(?=\d)/` lookahead that the default Mica regex engine (Crystal 1.22.3 fork) rejects at compile time. The engine policy is **PCRE2 only, never Mica** — do not rewrite the pattern to satisfy Mica and do not drop the flag; if a build fails on a regex, the missing flag is the bug.

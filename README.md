@@ -285,11 +285,11 @@ the outputs byte for byte:
 
 ```bash
 ./compare/run.sh
-# total: 2,995 cases; a green run ends with "divergent: 0" and exits 0
+# total: 2,998 cases; a green run ends with "divergent: 0" and exits 0
 # (the 11 marked trade-off cases print under "known divergences")
 ```
 
-- `compare/gen_cases.py` generates `cases.json` (2,995 cases: literals,
+- `compare/gen_cases.py` generates `cases.json` (2,998 cases: literals,
   arbitrary-precision arithmetic, filters, tests, statements, string and
   integer methods, whitespace control, raw blocks, inheritance/includes/
   imports, autoescape, recursive loops, and fuzz-class regressions)
@@ -333,14 +333,15 @@ escaping, CPython `%`-format argument rules, lazy `slice` iteration,
 deferred `slice(0)` errors and negative-count `slice` (krikri #32),
 arbitrary-precision integer semantics, empty `Markup` falsiness, safe
 out-of-range negative indexing, bare test-argument and chained-`is`
-parsing, and the constant-folding precedence trap for negative-literal-base
-`**` expressions.
+parsing, positional-after-keyword rejection in `is test(...)` arguments and
+`*`/`**` unpacking there (krikri #67), and the constant-folding precedence
+trap for negative-literal-base `**` expressions.
 
 ## Development
 
 ```bash
-crystal spec -Duse_pcre2  # run the unit/integration suite (677 specs)
-./compare/run.sh    # differential test against real Jinja2 (2,995 cases)
+crystal spec -Duse_pcre2  # run the unit/integration suite (679 specs)
+./compare/run.sh    # differential test against real Jinja2 (2,998 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
