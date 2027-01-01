@@ -103,9 +103,9 @@ describe "bound methods" do
   end
 
   it "compares like Python" do
-    assert_equal("True False True False", KrikriJinja.render(
+    assert_equal("True False True False False", KrikriJinja.render(
       "{% set l = [] %}{{ 'a'.upper == 'a'.upper }} {{ [].append == [].append }} {{ l.append == l.append }} " \
-      "{{ 'a'.upper is sameas 'a'.upper }}"))
+      "{{ 'a'.upper is sameas 'a'.upper }} {{ l.append is sameas l.append }}"))
     assert_includes(error_of("{{ ['b'.upper, 'a'.upper]|sort }}"),
       "'<' not supported between instances of 'builtin_function_or_method' and 'builtin_function_or_method'")
   end
