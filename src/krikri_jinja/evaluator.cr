@@ -169,28 +169,29 @@ module KrikriJinja
     # however and wherever the macro is later called.
     getter engine : Engine?
 
-    @catch_kwargs : Bool?
-    @catch_varargs : Bool?
-    @accesses_caller : Bool?
-    @arguments : AnyValue?
+    @catch_kwargs : Bool
+    @catch_varargs : Bool
+    @accesses_caller : Bool
+    @arguments : AnyValue
 
     def initialize(@name, @params, @body, @closure, @engine : Engine? = nil)
+      @catch_kwargs = catches?("kwargs")
+      @catch_varargs = catches?("varargs")
+      @accesses_caller = NameUsage.reads?("caller", @body)
+      @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
     end
 
     # Jinja2's `macro.catch_kwargs`, `catch_varargs` and `caller`.
     def catch_kwargs? : Bool
-      cached = @catch_kwargs
-      cached.nil? ? (@catch_kwargs = catches?("kwargs")) : cached
+      @catch_kwargs
     end
 
     def catch_varargs? : Bool
-      cached = @catch_varargs
-      cached.nil? ? (@catch_varargs = catches?("varargs")) : cached
+      @catch_varargs
     end
 
     def accesses_caller? : Bool
-      cached = @accesses_caller
-      cached.nil? ? (@accesses_caller = NameUsage.reads?("caller", @body)) : cached
+      @accesses_caller
     end
 
     private def catches?(name : String) : Bool
@@ -205,7 +206,7 @@ module KrikriJinja
     def attribute(name : String) : AnyValue?
       case name
       when "name"          then AnyValue.new(macro_name)
-      when "arguments"     then @arguments ||= AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
+      when "arguments"     then @arguments
       when "catch_kwargs"  then AnyValue.new(catch_kwargs?)
       when "catch_varargs" then AnyValue.new(catch_varargs?)
       when "caller"        then AnyValue.new(accesses_caller?)
