@@ -193,22 +193,14 @@ module KrikriJinja
     # lookups inside a container comparison do not identity-short-circuit.
     def undefined_named(name : String, hint : String? = nil) : AnyValue
       KrikriJinja.note_miss
-      undefined = @undefined
-      value = undefined.strict? ? StrictUndefined.new(name, undefined.chainable) : Undefined.new(name, undefined.chainable)
-      value.hint = hint if hint
-      AnyValue.new(value)
+      AnyValue.new(Undefined.build(@undefined, name: name, hint: hint))
     end
 
     # An undefined for an attribute or key *name* that *obj* lacks, with
     # Jinja's own message ("'dict object' has no attribute 'x'").
     def missing_attribute(obj : AnyValue, name : String) : AnyValue
       label = KrikriJinja.type_label(obj)
-      hint = if obj.raw.nil?
-               "'None' has no attribute '#{name}'"
-             else
-               "'#{label} object' has no attribute '#{name}'"
-             end
-      result = undefined_named(name, hint)
+      result = undefined_named(name, KrikriJinja.attribute_miss_hint(obj, name))
       if undefined = result.raw.as?(Undefined)
         undefined.object_type = label
         undefined.attribute = name
@@ -224,14 +216,8 @@ module KrikriJinja
       label = KrikriJinja.type_label(obj)
       prefix = obj.raw.nil? ? "None" : "#{label} object"
       base = @undefined
-      value = if strict_always || base.strict?
-                StrictUndefined.new(nil, base.chainable)
-              else
-                Undefined.new(nil, base.chainable)
-              end
-      value.hint = "#{prefix} has no element #{key_text}"
-      value.object_type = label
-      value.key = key_text
+      value = Undefined.build(base, strict: strict_always || base.strict?,
+        hint: "#{prefix} has no element #{key_text}", object_type: label, key: key_text)
       AnyValue.new(value)
     end
 

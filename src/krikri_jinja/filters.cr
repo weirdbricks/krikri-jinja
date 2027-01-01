@@ -130,28 +130,13 @@ module KrikriJinja
   # names, while a non-strict engine still renders "" and `| default` still
   # catches it (verified empirically vs Jinja2 3.1.6 + ansible-core 2.21.6).
   private def self.empty_sequence_undefined(c : Context, hint : String) : AnyValue
-    base = c.undefined
-    value = base.strict? ? StrictUndefined.new(nil, base.chainable) : Undefined.new(nil, base.chainable)
-    value.hint = hint
-    AnyValue.new(value)
+    AnyValue.new(Undefined.build(c.undefined, hint: hint))
   end
 
   private def self.missing_item_attr(item : AnyValue, name : String, base : Undefined) : AnyValue
-    label = KrikriJinja.type_label(item)
-    hint = if item.raw.nil?
-             "'None' has no attribute '#{name}'"
-           else
-             "'#{label} object' has no attribute '#{name}'"
-           end
-    value = if base.strict?
-              StrictUndefined.new(nil, base.chainable)
-            else
-              Undefined.new(nil, base.chainable)
-            end
-    value.hint = hint
-    value.object_type = label
-    value.attribute = name
-    AnyValue.new(value)
+    AnyValue.new(Undefined.build(base,
+      hint: KrikriJinja.attribute_miss_hint(item, name),
+      object_type: KrikriJinja.type_label(item), attribute: name))
   end
 
   register_filter("first") do |v, _a, _k, c|
