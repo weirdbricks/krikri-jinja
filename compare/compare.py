@@ -13,35 +13,14 @@ materializes filter generators at the filter-call boundary for ansible-core
 parity while plain Jinja2 stays lazy. They are reported but never fail the
 run; a marked case that starts matching again is simply counted as identical
 (the marker can then be dropped). See krikri #32.
+
+The load rules, the compatibility rules and the address-skipping regex live
+in compare/common.py, shared with fuzz_compare.py and render.py (krikri #79).
 """
-import json
 import os
 import sys
 
-
-def load(path):
-    results = {}
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            r = json.loads(line)
-            results[r["name"]] = r
-    return results
-
-
-def load_expected(cases_path):
-    expected = {}
-    if not os.path.exists(cases_path):
-        return expected
-    with open(cases_path) as f:
-        for case in json.load(f):
-            note = case.get("expected_divergence")
-            if note:
-                expected[case["name"]] = note
-    return expected
-
+from common import load, load_expected, pair_kind
 
 py = load(sys.argv[1] if len(sys.argv) > 1 else "/tmp/krikri-jinja-py.jsonl")
 cr = load(sys.argv[2] if len(sys.argv) > 2 else "/tmp/krikri-jinja-cr.jsonl")
@@ -55,15 +34,15 @@ ok = 0
 for name in sorted(set(py) | set(cr)):
     p = py.get(name, {"output": None, "error": "MISSING"})
     c = cr.get(name, {"output": None, "error": "MISSING"})
-    if p["error"] and c["error"]:
+    kind = pair_kind(p, c)
+    if kind == "both-error":
         both_error += 1
         continue
-    if p["error"] or c["error"] or p["output"] != c["output"]:
-        entry = (name, "error-mismatch" if (p["error"] or c["error"]) else "output",
-                 p["error"], c["error"], p["output"], c["output"])
-        (known if name in expected else mismatches).append(entry)
+    if kind == "identical":
+        ok += 1
         continue
-    ok += 1
+    entry = (name, kind, p.get("error"), c.get("error"), p.get("output"), c.get("output"))
+    (known if name in expected else mismatches).append(entry)
 
 print(f"total: {len(set(py) | set(cr))}  identical: {ok}  both-error: {both_error}  "
       f"known: {len(known)}  divergent: {len(mismatches)}")

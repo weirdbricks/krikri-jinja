@@ -5,23 +5,13 @@ Python renders lazy generators/reverse-iterators as
 '<... object at 0xADDR>' which no engine can byte-match, so cases whose
 python output contains an address are counted as skipped, and any
 remaining 0x... addresses are normalized before comparing.
+
+The load rules, the compatibility rules and the address regex live in
+compare/common.py, shared with compare.py and render.py (krikri #79).
 """
-import json
-import re
 import sys
 
-ADDR = re.compile(r"at 0x[0-9a-f]+")
-
-
-def load(path):
-    out = {}
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                r = json.loads(line)
-                out[r["name"]] = r
-    return out
+from common import ADDR, load, pair_kind
 
 
 def main():
@@ -36,22 +26,15 @@ def main():
         if ADDR.search(p.get("output") or ""):
             skipped += 1
             continue
-        pe, ce = p.get("error"), c.get("error")
-        if pe and ce:
+        kind = pair_kind(p, c, normalize=lambda s: ADDR.sub("at ADDR", s or ""))
+        if kind == "both-error":
             both_err += 1
             continue
-        if pe or ce:
-            divergences.append((name, "error-mismatch",
-                                pe, ce,
-                                p.get("output"), c.get("output")))
-            continue
-        po = ADDR.sub("at ADDR", p.get("output") or "")
-        co = ADDR.sub("at ADDR", c.get("output") or "")
-        if po == co:
+        if kind == "identical":
             ok += 1
-        else:
-            divergences.append((name, "output", None, None,
-                                p.get("output"), c.get("output")))
+            continue
+        divergences.append((name, kind, p.get("error"), c.get("error"),
+                            p.get("output"), c.get("output")))
     compared = ok + len(divergences)
     rate = 100.0 * len(divergences) / compared if compared else 0.0
     for name, kind, pe, ce, po, co in divergences[:12]:
