@@ -69,11 +69,9 @@ module KrikriJinja
       sub_items = KrikriJinja.to_iterable(first)
       sub = LoopCallable.new(sub_items,
         @body, ctx, @engine, @targets, @depth + 1, @sink, ctx.undefined)
-      saved_loop = ctx.save_loop_binding
       sub_value = AnyValue.new(sub)
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
-      ctx.push_scope
-      begin
+      KrikriJinja.with_loop_scope(ctx, false, manage_visibility: false) do
         KrikriJinja.with_call_depth(ctx) do
           sub.items.each_with_index do |item, i|
             sub.index = i
@@ -82,9 +80,6 @@ module KrikriJinja
             sub_evaluator.render_nodes(@body)
           end
         end
-      ensure
-        ctx.pop_scope
-        ctx.restore_loop_binding(saved_loop)
       end
       AnyValue.new(Markup.new(""))
     end
@@ -95,6 +90,37 @@ module KrikriJinja
     getter value : String
 
     def initialize(@value)
+    end
+  end
+
+  # Shared scope bookkeeping for the `loop` variable: push the body scope
+  # and restore the outer `loop` binding on exit. *scope_local* marks the
+  # pushed scope local to this loop and sets `loop_is_local` to match.
+  # *manage_visibility* additionally applies the own-loop visibility rule:
+  # a template's OWN for loop owns `loop` for its body, even when an
+  # enclosing include hid the includer's loop var (real jinja2: an included
+  # template never sees the includer's `loop`, but its own loops always
+  # have one - martin-micimo.haproxy's haproxy.cfg.j2 includes hit
+  # "'loop' is undefined" otherwise). `loop(children)` sub-iterations
+  # inherit their call site's visibility instead.
+  def self.with_loop_scope(ctx : Context, scope_local : Bool, manage_visibility : Bool = true, &)
+    saved_loop = ctx.save_loop_binding
+    old_lil = ctx.loop_is_local
+    old_hide_loop = ctx.hide_loop_var
+    if manage_visibility
+      ctx.loop_is_local = scope_local
+      ctx.hide_loop_var = false
+    end
+    ctx.push_scope(scope_local)
+    begin
+      yield
+    ensure
+      ctx.pop_scope
+      if manage_visibility
+        ctx.loop_is_local = old_lil
+        ctx.hide_loop_var = old_hide_loop
+      end
+      ctx.restore_loop_binding(saved_loop)
     end
   end
 
@@ -113,10 +139,22 @@ module KrikriJinja
     @accesses_caller : Bool
     @arguments : AnyValue
 
-    def initialize(@name, @params, @body, @closure, @engine : Engine? = nil)
-      @catch_kwargs = catches?("kwargs")
-      @catch_varargs = catches?("varargs")
-      @accesses_caller = NameUsage.reads?("caller", @body)
+    # A {% macro %}'s catch_kwargs/catch_varargs/caller flags are computed
+    # once at parse time (MacroNode), so re-rendering the definition (a loop
+    # body, a frame rebind, an import) does not rescan its body.
+    def initialize(node : Nodes::MacroNode, @closure : Context, @engine : Engine? = nil)
+      @name = node.name
+      @params = node.params
+      @body = node.body
+      @catch_kwargs = node.catch_kwargs
+      @catch_varargs = node.catch_varargs
+      @accesses_caller = node.accesses_caller
+      @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
+    end
+
+    # An anonymous call-block body has no MacroNode; CallerCallable scans
+    # its body once per construction and passes the flags in.
+    protected def initialize(@name : String, @params : Array(Tuple(String, ExprNode?)), @body : Array(Nodes::Node), @closure : Context, @engine : Engine?, @catch_kwargs : Bool, @catch_varargs : Bool, @accesses_caller : Bool)
       @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
     end
 
@@ -131,10 +169,6 @@ module KrikriJinja
 
     def accesses_caller? : Bool
       @accesses_caller
-    end
-
-    private def catches?(name : String) : Bool
-      !param?(name) && NameUsage.reads?(name, @body)
     end
 
     private def param?(name : String) : Bool
@@ -251,7 +285,10 @@ module KrikriJinja
     def initialize(body : Array(Nodes::Node), ctx : Context,
                    params : Array(Tuple(String, ExprNode?)) = [] of Tuple(String, ExprNode?),
                    engine : Engine? = nil)
-      super("None", params, body, ctx, engine)
+      super("None", params, body, ctx, engine,
+        !params.any? { |(pname, _)| pname == "kwargs" } && NameUsage.reads?("kwargs", body),
+        !params.any? { |(pname, _)| pname == "varargs" } && NameUsage.reads?("varargs", body),
+        NameUsage.reads?("caller", body))
       @scope_depth = ctx.scopes.size
     end
 
@@ -296,12 +333,7 @@ module KrikriJinja
     end
     if range = value.raw.as?(RangeValue)
       kids = target.children.not_nil!
-      len = range.length
-      if len > kids.size.to_i64
-        raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
-      elsif len < kids.size.to_i64
-        raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{len})", 0)
-      end
+      check_unpack_sizes(kids, range.length)
       kids.each_with_index do |t, i|
         assign_one(ctx, t, AnyValue.new(range.at(i.to_i64).not_nil!))
       end
@@ -309,12 +341,16 @@ module KrikriJinja
     end
     unpacked = KrikriJinja.to_iterable(value, unpack: true)
     kids = target.children.not_nil!
-    if unpacked.size > kids.size
-      raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
-    elsif unpacked.size < kids.size
-      raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{unpacked.size})", 0)
-    end
+    check_unpack_sizes(kids, unpacked.size.to_i64)
     kids.each_with_index { |t, i| assign_one(ctx, t, unpacked[i]) }
+  end
+
+  def self.check_unpack_sizes(kids : Array(TargetSpec), len : Int64)
+    if len > kids.size.to_i64
+      raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
+    elsif len < kids.size.to_i64
+      raise TemplateError.new("not enough values to unpack (expected #{kids.size}, got #{len})", 0)
+    end
   end
 
   class Engine
@@ -932,21 +968,11 @@ module KrikriJinja
       when Nodes::IfNode
         node.branches.each do |(cond, body)|
           if truthy?(eval(cond))
-            @macro_frames.push({} of String => AnyValue)
-            begin
-              render_nodes(body)
-            ensure
-              @macro_frames.pop
-            end
+            in_macro_frame { render_nodes(body) }
             return
           end
         end
-        @macro_frames.push({} of String => AnyValue)
-        begin
-          render_nodes(node.orelse || [] of Nodes::Node)
-        ensure
-          @macro_frames.pop
-        end
+        in_macro_frame { render_nodes(node.orelse || [] of Nodes::Node) }
       when Nodes::ForNode
         render_for(node)
       when Nodes::SetNode
@@ -957,9 +983,9 @@ module KrikriJinja
         render_block_chain(chain, 0)
       when Nodes::MacroNode
         if @macro_frames.empty?
-          @ctx[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
+          @ctx[node.name] = AnyValue.new(MacroCallable.new(node, @ctx, @engine))
         else
-          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
+          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node, @ctx, @engine))
         end
       when Nodes::CallNode
         render_call(node)
@@ -1079,68 +1105,45 @@ module KrikriJinja
 
       if node.recursive
         parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopCallable))
-        saved_loop = @ctx.save_loop_binding
         loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
         loop_value = AnyValue.new(loop_obj)
-        old_lil = @ctx.loop_is_local
-        @ctx.loop_is_local = false
-        # This template's OWN for loop owns `loop` for its body, even when
-        # an enclosing include hid the includer's loop var (real jinja2:
-        # an included template never sees the includer's `loop`, but its
-        # own loops always have one - martin-micimo.haproxy's
-        # haproxy.cfg.j2 includes hit "'loop' is undefined" otherwise).
-        old_hide_loop = @ctx.hide_loop_var
-        @ctx.hide_loop_var = false
-        @ctx.push_scope(false)
-        begin
+        KrikriJinja.with_loop_scope(@ctx, false) do
           items.each_with_index do |item, i|
             loop_obj.index = i
             assign_targets(node.targets, item)
             @ctx["loop"] = loop_value
             render_nodes(node.body)
           end
-        ensure
-          @ctx.pop_scope
-          @ctx.loop_is_local = old_lil
-          @ctx.hide_loop_var = old_hide_loop
-          @ctx.restore_loop_binding(saved_loop)
         end
         return
       end
 
-      saved_loop = @ctx.save_loop_binding
       loop_obj = LoopObject.new(items, 0, depth: 1, undefined: @ctx.undefined)
       loop_value = AnyValue.new(loop_obj)
-      old_lil = @ctx.loop_is_local
-      @ctx.loop_is_local = true
-      # Same own-loop visibility rule as the recursive path above: the
+      # Same own-loop visibility rule as the recursive path: the
       # include-time hide_loop_var must not mask THIS loop's own `loop`
       # inside its body.
-      old_hide_loop = @ctx.hide_loop_var
-      @ctx.hide_loop_var = false
-      @ctx.push_scope(true)
-      begin
+      KrikriJinja.with_loop_scope(@ctx, true) do
         items.each_with_index do |item, i|
           assign_targets(node.targets, item)
           @ctx["loop"] = loop_value
-          @macro_frames.push({} of String => AnyValue)
-          begin
-            render_nodes(node.body)
-          ensure
-            @macro_frames.pop
-          end
+          in_macro_frame { render_nodes(node.body) }
           loop_obj.index = i + 1
         end
-      ensure
-        @ctx.pop_scope
-        @ctx.loop_is_local = old_lil
-        @ctx.hide_loop_var = old_hide_loop
-        @ctx.restore_loop_binding(saved_loop)
       end
     end
 
     private def assign_targets(targets : Array(TargetSpec), value : AnyValue)
       KrikriJinja.assign_targets(@ctx, targets, value)
+    end
+
+    private def in_macro_frame(&)
+      @macro_frames.push({} of String => AnyValue)
+      begin
+        yield
+      ensure
+        @macro_frames.pop
+      end
     end
 
     private def render_set(node : Nodes::SetNode)
@@ -1402,7 +1405,7 @@ module KrikriJinja
       body.each do |n|
         case n
         when Nodes::MacroNode
-          ctx[n.name] = AnyValue.new(MacroCallable.new(n.name, n.params, n.body, ctx, @engine))
+          ctx[n.name] = AnyValue.new(MacroCallable.new(n, ctx, @engine))
         when Nodes::SetNode
           if spec = n.target_spec
             KrikriJinja.assign_one(ctx, spec, Evaluator.new(ctx, @engine).eval(n.expr))
@@ -1452,15 +1455,11 @@ module KrikriJinja
         case expr.op
         when "not" then AnyValue.new(!truthy?(eval(expr.operand)))
         when "-"
-          raw = eval(expr.operand).raw
           # Real Jinja2 raises the undefined value's own message for unary
           # +/- too (same Undefined hooks as the binary operators).
-          raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
-          AnyValue.new(negate(raw, expr.line))
+          AnyValue.new(negate(unary_operand(expr), expr.line))
         when "+"
-          raw = eval(expr.operand).raw
-          raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
-          case raw
+          case raw = unary_operand(expr)
           when Bool                        then AnyValue.new(raw ? 1i64 : 0i64)
           when Int64, Float64, BigIntValue then AnyValue.new(raw)
           else
@@ -1516,6 +1515,15 @@ module KrikriJinja
     # error kind so hosts can route it like a failed variable lookup.
     private def undefined_operand_error(value : Undefined, line : Int32) : TemplateError
       KrikriJinja.undefined_error(value, line)
+    end
+
+    # The operand of a unary +/- expression: real Jinja2 raises the
+    # undefined value's own message here too (same Undefined hooks as the
+    # binary operators).
+    private def unary_operand(expr : Nodes::UnaryOpNode) : AnyV
+      raw = eval(expr.operand).raw
+      raise undefined_operand_error(raw, expr.line) if raw.is_a?(Undefined)
+      raw
     end
 
     # Python's TypeError for an unsupported binary operator.
@@ -1610,7 +1618,17 @@ module KrikriJinja
       end
     end
 
-    private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
+    private def numeric_fallback(a : AnyV, b : AnyV, x : Int64?, y : Int64?, &)
+      if (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
+        yield (x ? x.to_f64 : a.as(Float64)), (y ? y.to_f64 : b.as(Float64))
+      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
+        yield s1.to_f64, (b.as?(Float64) || y.not_nil!.to_f64)
+      elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
+        yield (a.as?(Float64) || x.not_nil!.to_f64), s2.to_f64
+      end
+    end
+
+    private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       case {a, b}
       when {Float64, Float64}         then a + b
       when {Int64, Float64}           then a.to_f64 + b
@@ -1636,12 +1654,8 @@ module KrikriJinja
           else
             x + y
           end
-        elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
-          (x ? x.to_f64 : a.as(Float64)) + (y ? y.to_f64 : b.as(Float64))
-        elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
-          s1.to_f64 + (b.as?(Float64) || y.not_nil!.to_f64)
-        elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
-          s2.to_f64 + (a.as?(Float64) || x.not_nil!.to_f64)
+        elsif (v = numeric_fallback(a, b, x, y) { |l, r| l + r })
+          v
         else
           if a.is_a?(String) || a.is_a?(Markup)
             raise concat_error(a, b, "str", line)
@@ -1670,17 +1684,30 @@ module KrikriJinja
           ny = y >= 0 ? -y : (y == Int64::MIN ? 9223372036854775808i128 : -y)
           KrikriJinja.norm_decimal(KrikriJinja.big_add(x.to_s, ny.to_s))
         end
-      elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
-        (x ? x.to_f64 : a.as(Float64)) - (y ? y.to_f64 : b.as(Float64))
       elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
         neg_s = s2.starts_with?('-') ? s2[1..] : "-#{s2}"
         KrikriJinja.norm_decimal(KrikriJinja.big_add(s1, neg_s))
-      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
-        s1.to_f64 - (b.as?(Float64) || y.not_nil!.to_f64)
-      elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
-        (a.as?(Float64) || x.not_nil!.to_f64) - s2.to_f64
+      elsif (v = numeric_fallback(a, b, x, y) { |l, r| l - r })
+        v
       else
         raise operand_error(a, b, "-", line)
+      end
+    end
+
+    private def repeat_count(v : AnyV) : Int64?
+      case v
+      when Int64 then v
+      when Bool  then v ? 1i64 : 0i64
+      end
+    end
+
+    private def repeat_base(base : AnyV, count : Int64) : AnyV?
+      case base
+      when String     then repeat_string(base, count)
+      when Markup     then Markup.new(repeat_string(base.value, count))
+      when Array      then repeat_array(base, count)
+      when TupleValue then repeat_tuple(base, count)
+      when BytesValue then BytesValue.new(repeat_bytes(base.bytes, count))
       end
     end
 
@@ -1720,7 +1747,7 @@ module KrikriJinja
       result
     end
 
-    private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
+    private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       # big-int decimal strings are numbers, not strings: check before the
       # sequence-repeat cases so 9223372036854775808 * 2 multiplies
       if (sa = a.as?(BigIntValue))
@@ -1742,43 +1769,10 @@ module KrikriJinja
           return fa * sb.to_f64
         end
       end
-      case {a, b}
-      when {String, Int64}
-        repeat_string(a, b)
-      when {String, Bool}
-        repeat_string(a, b ? 1i64 : 0i64)
-      when {Int64, String}
-        repeat_string(b, a)
-      when {Bool, String}
-        repeat_string(b, a ? 1i64 : 0i64)
-      when {Markup, Int64} then Markup.new(repeat_string(a.value, b))
-      when {Markup, Bool}  then Markup.new(repeat_string(a.value, b ? 1i64 : 0i64))
-      when {Int64, Markup} then Markup.new(repeat_string(b.value, a))
-      when {Bool, Markup}  then Markup.new(repeat_string(b.value, a ? 1i64 : 0i64))
-      when {Array, Int64}
-        repeat_array(a, b)
-      when {Array, Bool}
-        repeat_array(a, b ? 1i64 : 0i64)
-      when {Int64, Array}
-        repeat_array(b, a)
-      when {Bool, Array}
-        repeat_array(b, a ? 1i64 : 0i64)
-      when {TupleValue, Int64}
-        repeat_tuple(a, b)
-      when {TupleValue, Bool}
-        repeat_tuple(a, b ? 1i64 : 0i64)
-      when {Int64, TupleValue}
-        repeat_tuple(b, a)
-      when {Bool, TupleValue}
-        repeat_tuple(b, a ? 1i64 : 0i64)
-      when {BytesValue, Int64}
-        BytesValue.new(repeat_bytes(a.bytes, b))
-      when {BytesValue, Bool}
-        BytesValue.new(repeat_bytes(a.bytes, b ? 1i64 : 0i64))
-      when {Int64, BytesValue}
-        BytesValue.new(repeat_bytes(b.bytes, a))
-      when {Bool, BytesValue}
-        BytesValue.new(repeat_bytes(b.bytes, a ? 1i64 : 0i64))
+      if (rc = repeat_count(a)) && (rep = repeat_base(b, rc))
+        rep
+      elsif (rc = repeat_count(b)) && (rep = repeat_base(a, rc))
+        rep
       else
         x = KrikriJinja.as_int(a)
         y = KrikriJinja.as_int(b)
@@ -2161,15 +2155,15 @@ module KrikriJinja
                when Markup
                  index_subscript(obj, key, raw.value.size.to_i64, strict_always: false) { |pos| AnyValue.new(Markup.new(raw.value[pos].to_s)) }
                when RangeValue
-                 k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 k = int_key(key)
+                 return non_index_subscript(obj, key) unless k
                  if val = raw.at(k)
                    AnyValue.new(val)
                  else
                    return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
-                 unless (key.raw.as?(Int64) || KrikriJinja.as_int(key.raw)).is_a?(Int64)
+                 unless int_key(key)
                    if name = key.raw.as?(String)
                      if found = raw.field(name)
                        return found
@@ -2179,16 +2173,15 @@ module KrikriJinja
                  end
                  index_subscript(obj, key, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
                when Nil
-                 if (nil_k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw))
+                 if (nil_k = int_key(key))
                    return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
-                 elsif key.raw.is_a?(String) || key.raw.is_a?(Markup)
-                   return @ctx.missing_attribute(obj, key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String))
+                 elsif (name = string_key(key))
+                   return @ctx.missing_attribute(obj, name)
                  else
                    return @ctx.missing_element(obj, stringify(key))
                  end
                else
-                 if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-                   name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+                 if (name = string_key(key))
                    return get_attr(obj, name) || @ctx.missing_attribute(obj, name)
                  end
                  return @ctx.missing_element(obj, stringify(key))
@@ -2203,14 +2196,26 @@ module KrikriJinja
     # context's missing-element undefined. *strict_always* is the
     # engine's `strict_subscripts` flag for that miss.
     private def index_subscript(obj : AnyValue, key : AnyValue, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
-      k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
-      return non_index_subscript(obj, key) unless k.is_a?(Int64)
+      k = int_key(key)
+      return non_index_subscript(obj, key) unless k
       idx = k
       if idx < -size || idx >= size
         return @ctx.missing_element(obj, idx.to_s, strict_always: strict_always)
       end
       pos = (idx < 0 ? size + idx : idx)
       (0 <= pos < size) ? fetch.call(pos.to_i32) : nil
+    end
+
+    private def int_key(key : AnyValue) : Int64?
+      key.raw.as?(Int64) || KrikriJinja.as_int(key.raw)
+    end
+
+    private def string_key(key : AnyValue) : String?
+      raw = key.raw
+      case raw
+      when Markup then raw.value
+      when String then raw
+      end
     end
 
     # Jinja2's `value['name']`: with no such item, the Python method or
@@ -2220,8 +2225,7 @@ module KrikriJinja
     end
 
     private def non_index_subscript(obj : AnyValue, key : AnyValue) : AnyValue
-      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+      if (name = string_key(key))
         return method_subscript(obj, key) || @ctx.missing_attribute(obj, name)
       end
       @ctx.missing_element(obj, stringify(key))
@@ -2230,8 +2234,7 @@ module KrikriJinja
     # The miss for a dict subscript that found no entry: a string key keeps
     # Jinja's missing-attribute wording, any other key is an element miss.
     private def dict_subscript_miss(obj : AnyValue, raw : Hash(String, AnyValue), key : AnyValue) : AnyValue
-      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+      if (name = string_key(key))
         return @ctx.missing_attribute(obj, name)
       end
       @ctx.missing_element(obj, stringify(key))
@@ -2264,33 +2267,32 @@ module KrikriJinja
       end
 
       case raw = obj.raw
-      when String, Markup, Array, TupleValue, RangeValue, BytesValue
-        step = slice_int_arg(raw_step, expr.line) || 1i64
-        raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
-        start_i = slice_int_arg(raw_start, expr.line)
-        stop_i = slice_int_arg(raw_stop, expr.line)
-        case raw
-        when String
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
-        when Markup
-          idxs = slice_indices(raw.value.size, start_i, stop_i, step)
-          AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
-        when Array
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i] })
-        when TupleValue
-          idxs = slice_indices(raw.items.size, start_i, stop_i, step)
-          AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
-        when BytesValue
-          bytes = raw.bytes
-          idxs = slice_indices(bytes.size, start_i, stop_i, step)
-          result = Bytes.new(idxs.size, 0_u8)
-          idxs.each_with_index { |i, j| result[j] = bytes[i] }
-          AnyValue.new(BytesValue.new(result))
-        else
-          AnyValue.new(raw.as(RangeValue).slice(start_i, stop_i, step))
-        end
+      when String
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.size, start_i, stop_i, step)
+        AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
+      when Markup
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.value.size, start_i, stop_i, step)
+        AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
+      when Array
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.size, start_i, stop_i, step)
+        AnyValue.new(idxs.map { |i| raw[i] })
+      when TupleValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.items.size, start_i, stop_i, step)
+        AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+      when BytesValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        bytes = raw.bytes
+        idxs = slice_indices(bytes.size, start_i, stop_i, step)
+        result = Bytes.new(idxs.size, 0_u8)
+        idxs.each_with_index { |i, j| result[j] = bytes[i] }
+        AnyValue.new(BytesValue.new(result))
+      when RangeValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        AnyValue.new(raw.slice(start_i, stop_i, step))
       else
         label = KrikriJinja.type_label(obj)
         if @ctx.undefined.strict?
@@ -2299,6 +2301,12 @@ module KrikriJinja
         end
         @ctx.undefined_any
       end
+    end
+
+    private def slice_bounds(raw_step : AnyV, raw_start : AnyV, raw_stop : AnyV, line : Int32) : Tuple(Int64, Int64?, Int64?)
+      step = slice_int_arg(raw_step, line) || 1i64
+      raise TemplateError.new("slice step cannot be zero", line) if step == 0
+      {step, slice_int_arg(raw_start, line), slice_int_arg(raw_stop, line)}
     end
 
     private def slice_int_arg(raw : AnyV, line : Int32) : Int64?

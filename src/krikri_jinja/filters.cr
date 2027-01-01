@@ -2064,29 +2064,17 @@ module KrikriJinja
   # or tuple), skipping the container itself.
   def self.nested_propagated_undefined(value : AnyValue) : AnyValue?
     case raw = value.raw
-    when Array
-      raw.each do |item|
-        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-          return found
-        end
-      end
-    when Hash
-      raw.each_value do |item|
-        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-          return found
-        end
-      end
-    when TupleValue
-      raw.items.each do |item|
-        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-          return found
-        end
-      end
-    when GeneratorValue
-      raw.items.each do |item|
-        if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
-          return found
-        end
+    when Array          then first_propagated_undefined(raw.each)
+    when Hash           then first_propagated_undefined(raw.each_value)
+    when TupleValue     then first_propagated_undefined(raw.items.each)
+    when GeneratorValue then first_propagated_undefined(raw.items.each)
+    end
+  end
+
+  private def self.first_propagated_undefined(items : Iterator(AnyValue)) : AnyValue?
+    items.each do |item|
+      if (found = direct_propagated_undefined(item) || nested_propagated_undefined(item))
+        return found
       end
     end
     nil

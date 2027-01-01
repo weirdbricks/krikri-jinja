@@ -505,9 +505,19 @@ module KrikriJinja
       property name : String
       property params : Array(Tuple(String, ExprNode?)) # name + default
       property body : Array(Node)
+      getter catch_kwargs : Bool
+      getter catch_varargs : Bool
+      getter accesses_caller : Bool
 
       def initialize(@name, @params, @body, line : Int32)
         super(line)
+        @catch_kwargs = catches?("kwargs")
+        @catch_varargs = catches?("varargs")
+        @accesses_caller = NameUsage.reads?("caller", @body)
+      end
+
+      private def catches?(name : String) : Bool
+        !@params.any? { |(pname, _)| pname == name } && NameUsage.reads?(name, @body)
       end
     end
 
