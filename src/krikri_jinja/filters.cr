@@ -603,14 +603,18 @@ module KrikriJinja
                end
              elsif tname = kwargs["test"]?.try(&.raw.as?(String))
                t = c.test(tname)
-               raise TemplateError.new("No test named '#{tname}'.", 0) unless t
-               extra = args
-               soft_iterable(v).select { |item| t.call(item, extra, kwargs, c) }
+               raise KrikriJinja.unknown_name_runtime_error("test", tname) unless t
+               # map's own control kwargs are not the inner test's; strip them so
+               # the test binds against its real arguments (mirrors the filter
+               # branch) and ArgValidation is the single source for its errors.
+               inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
+               ArgValidation.validate_test(tname, args, inner_kwargs)
+               soft_iterable(v).select { |item| t.call(item, args, inner_kwargs, c) }
              else
                fname = args[0]?.try(&.raw.as?(String))
                raise TemplateError.new("map requires a filter argument", 0) unless fname
                f = c.filter(fname)
-               raise TemplateError.new("No filter named '#{fname}'.", 0) unless f
+               raise KrikriJinja.unknown_name_runtime_error("filter", fname) unless f
                inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
                positional_args = args.size > 1 ? args[1..] : [] of AnyValue
                # bind the inner filter's arguments with the same CPython-style
@@ -1595,8 +1599,9 @@ module KrikriJinja
       return soft_iterable(v).select { |item| truthy?(item) == keep }
     end
     test = ctx.test(fname)
-    raise TemplateError.new("No test named '#{fname}'.", 0) unless test
+    raise KrikriJinja.unknown_name_runtime_error("test", fname) unless test
     rest = args.size > 1 ? args[1..] : [] of AnyValue
+    ArgValidation.validate_test(fname, rest, kwargs)
     soft_iterable(v).select do |item|
       result = test.call(item, rest, kwargs, ctx)
       keep ? result : !result
@@ -1609,11 +1614,15 @@ module KrikriJinja
     items = soft_iterable(v)
     if fname
       test = ctx.test(fname)
-      raise TemplateError.new("No test named '#{fname}'.", 0) unless test
+      raise KrikriJinja.unknown_name_runtime_error("test", fname) unless test
       rest = args.size > 2 ? args[2..] : [] of AnyValue
+      # fname may arrive via kwargs["test"]; that control kwarg is not the
+      # test's, so strip it before the test binds against its real arguments.
+      inner_kwargs = kwargs.reject("test")
+      ArgValidation.validate_test(fname, rest, inner_kwargs)
       items.select do |item|
         val = item_attr(item, attr) || missing_item_attr(item, attr, ctx.undefined)
-        result = test.call(val, rest, kwargs, ctx)
+        result = test.call(val, rest, inner_kwargs, ctx)
         keep ? result : !result
       end
     else

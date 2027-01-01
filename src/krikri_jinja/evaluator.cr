@@ -524,16 +524,22 @@ module KrikriJinja
       ctx
     end
 
-    private def wrap_expression_errors(&)
+    # One error-wrap policy for every host-facing entry point: a TemplateError
+    # is re-raised untouched; any other exception (a lexer/parser crash, a
+    # host-callback error, ...) is boxed into a TemplateError so it never
+    # escapes a render/evaluate call as a raw Crystal exception. *operation*
+    # names the stage for hosts that route on it; *fallback* is the message
+    # used when the exception carries none.
+    private def wrap_errors(operation : String, fallback : String, &)
       yield
     rescue error : TemplateError
       raise error
     rescue error
-      raise TemplateError.new(error.message || "expression evaluation failed", 0, kind: ErrorKind::Runtime, operation: "evaluate")
+      raise TemplateError.new(error.message || fallback, 0, kind: ErrorKind::Runtime, operation: operation)
     end
 
     private def evaluate_expression_value(source : String, variables) : AnyValue
-      wrap_expression_errors do
+      wrap_errors("evaluate", "expression evaluation failed") do
         ctx = build_context
         variables.each { |key, value| ctx[key] = KrikriJinja.wrap_value(value) }
         expression = parsed_expression(source)
@@ -556,7 +562,7 @@ module KrikriJinja
     def evaluate_parsed(expression : Nodes::ExprNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                         resolver : VariableResolver? = nil,
                         undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
-      wrap_expression_errors do
+      wrap_errors("evaluate", "expression evaluation failed") do
         ctx = build_context(undefined, host_context, resolver)
         variables.each { |key, value| ctx[key] = value }
         result = Evaluator.new(ctx, self).eval(expression)
@@ -616,7 +622,9 @@ module KrikriJinja
 
     # `render_parsed_result` for a source string.
     def render_result(source : String, variables : Hash(String, AnyValue) = {} of String => AnyValue) : RenderResult
-      render_parsed_result(parsed_template(source), variables)
+      wrap_errors("render", "template render failed") do
+        render_parsed_result(parsed_template(source), variables)
+      end
     end
 
     # `render_parsed_value` for a source string: see the native-typing note
@@ -632,9 +640,11 @@ module KrikriJinja
     end
 
     private def render_source_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
-      ctx = build_context
-      variables.each { |key, value| ctx[key] = value }
-      Evaluator.new(ctx, self).render_template_value(parsed_template(source))
+      wrap_errors("render", "template render failed") do
+        ctx = build_context
+        variables.each { |key, value| ctx[key] = value }
+        Evaluator.new(ctx, self).render_template_value(parsed_template(source))
+      end
     end
 
     # Loads a template by name from the loader and renders it.
@@ -649,10 +659,12 @@ module KrikriJinja
     end
 
     private def render_variables(source : String, variables)
-      ctx = build_context
-      variables.each { |k, v| ctx[k] = KrikriJinja.wrap_value(v) }
-      node = parsed_template(source)
-      Evaluator.new(ctx, self).render_template(node)
+      wrap_errors("render", "template render failed") do
+        ctx = build_context
+        variables.each { |k, v| ctx[k] = KrikriJinja.wrap_value(v) }
+        node = parsed_template(source)
+        Evaluator.new(ctx, self).render_template(node)
+      end
     end
 
     def load(name : String) : Nodes::TemplateNode
@@ -1499,8 +1511,8 @@ module KrikriJinja
     # the undefined value's own message (its missing-name text or the
     # attribute/key-miss hint it chains), with the engine's Undefined
     # error kind so hosts can route it like a failed variable lookup.
-    private def undefined_operand_error(value : AnyV, line : Int32) : TemplateError
-      KrikriJinja.undefined_error(value.as(Undefined), line)
+    private def undefined_operand_error(value : Undefined, line : Int32) : TemplateError
+      KrikriJinja.undefined_error(value, line)
     end
 
     # Python's TypeError for an unsupported binary operator.

@@ -152,6 +152,36 @@ describe "built-in filter and test argument validation" do
     assert_equal("do_trim() takes from 1 to 2 positional arguments but 3 were given", trim.raw_message)
   end
 
+  # krikri #84: map/select/reject/selectattr/rejectattr resolve the inner test
+  # by name at runtime, so they now bind the test's arguments with ArgValidation
+  # exactly like a direct `is` call (verified against Jinja2 3.1.6); the
+  # CPython-style messages replace the hand-rolled soft raises that lived in the
+  # divisibleby/sameas/in test bodies.
+  it "binds select/map/selectattr inner test arguments with the same rules as a direct call" do
+    select_missing = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [4, 6] | select('divisibleby') | list }}")
+    end
+    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", select_missing.raw_message)
+
+    map_missing = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [4, 6] | map(test='divisibleby') | list }}")
+    end
+    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", map_missing.raw_message)
+
+    attr_missing = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [{'a': 1}] | selectattr('a', 'divisibleby') | list }}")
+    end
+    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", attr_missing.raw_message)
+
+    reject_missing = assert_raises(KrikriJinja::TemplateError) do
+      KrikriJinja.render("{{ [1] | reject('in') | list }}")
+    end
+    assert_equal("test_in() missing 1 required positional argument: 'seq'", reject_missing.raw_message)
+
+    assert_equal("1,3", KrikriJinja.render("{{ [1, 2, 3, 4] | select('odd') | join(',') }}"))
+    assert_equal("4,6", KrikriJinja.render("{{ [4, 6] | select('divisibleby', 2) | join(',') }}"))
+  end
+
   it "keeps map's kwargs-forwarding forms working, including nested map" do
     assert_equal("  a  |  b  ", KrikriJinja.render("{{ ['a', 'b'] | map('center', 5) | join('|') }}"))
     assert_equal("1-2|3-4", KrikriJinja.render("{{ [1, 2, 3, 4] | batch(2) | map('join', '-') | join('|') }}"))

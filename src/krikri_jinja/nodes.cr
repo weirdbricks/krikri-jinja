@@ -334,7 +334,7 @@ module KrikriJinja
 
     def initialize(@value : String)
       unless @value.matches?(BIGINT_DECIMAL_REGEX)
-        raise ArgumentError.new("invalid big integer: #{@value}")
+        raise TemplateError.new("invalid big integer: #{@value}", 0, kind: ErrorKind::Type)
       end
     end
 

@@ -159,6 +159,15 @@ module KrikriJinja
     syntax_error("No #{kind} named '#{name}'.", line)
   end
 
+  # The `map`/`select`/`reject`/`selectattr`/`rejectattr` family resolves a
+  # filter/test name passed as a *runtime* string argument, so real Jinja2
+  # raises a TemplateRuntimeError there (not a compile error) with the plain
+  # "No X named 'Y'." wording - no "found." suffix. Single source for that
+  # runtime wording so the filter bodies do not each hardcode it.
+  def self.unknown_name_runtime_error(kind : String, name : String, line : Int32 = 0) : TemplateError
+    TemplateError.new("No #{kind} named '#{name}'.", line)
+  end
+
   # Raised when template rendering nests past the clean abort limit: a
   # recursive include/import cycle, mutually recursive macros, or deeply
   # nested blocks. Real Jinja2's Python recursion guard surfaces as a
