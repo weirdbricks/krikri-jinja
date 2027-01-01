@@ -9,6 +9,10 @@ module KrikriJinja
     BUILTIN_TESTS[name] = block
   end
 
+  private def self.register_tests(names : Array(String), &block : TestFn)
+    names.each { |name| register_test(name, &block) }
+  end
+
   register_test("defined") { |v, _a, _k, _c| !v.raw.is_a?(Undefined) }
   register_test("undefined") { |v, _a, _k, _c| v.raw.is_a?(Undefined) }
   register_test("none") { |v, _a, _k, _c| v.raw.nil? }
@@ -35,21 +39,12 @@ module KrikriJinja
   end
   register_test("true") { |v, _a, _k, _c| v.raw == true }
   register_test("false") { |v, _a, _k, _c| v.raw == false }
-  register_test("eq") { |v, args, _k, _c| values_equal(v, args[0]) }
-  register_test("equalto") { |v, args, _k, _c| values_equal(v, args[0]) }
-  register_test("==") { |v, args, _k, _c| values_equal(v, args[0]) }
-  register_test("ne") { |v, args, _k, _c| !values_equal(v, args[0]) }
-  register_test("!=") { |v, args, _k, _c| !values_equal(v, args[0]) }
-  register_test("lt") { |v, args, _k, _c| compare_values(v, args[0]) < 0 }
-  register_test("lessthan") { |v, args, _k, _c| compare_values(v, args[0]) < 0 }
-  register_test("<") { |v, args, _k, _c| compare_values(v, args[0]) < 0 }
-  register_test("le") { |v, args, _k, _c| compare_values(v, args[0]) <= 0 }
-  register_test("<=") { |v, args, _k, _c| compare_values(v, args[0]) <= 0 }
-  register_test("gt") { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
-  register_test("greaterthan") { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
-  register_test(">") { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
-  register_test("ge") { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
-  register_test(">=") { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
+  register_tests(["eq", "equalto", "=="]) { |v, args, _k, _c| values_equal(v, args[0]) }
+  register_tests(["ne", "!="]) { |v, args, _k, _c| !values_equal(v, args[0]) }
+  register_tests(["lt", "lessthan", "<"]) { |v, args, _k, _c| compare_values(v, args[0]) < 0 }
+  register_tests(["le", "<="]) { |v, args, _k, _c| compare_values(v, args[0]) <= 0 }
+  register_tests(["gt", "greaterthan", ">"]) { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
+  register_tests(["ge", ">="]) { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
   register_test("in") do |v, args, kwargs, _c|
     seq = args[0]? || kwargs["seq"]?
     raise TemplateError.new("test_in() missing 1 required positional argument: 'seq'", 0, kind: ErrorKind::Type) unless seq

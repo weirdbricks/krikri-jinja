@@ -485,33 +485,32 @@ module KrikriJinja
       register_global(name, AnyValue.new(SimpleCallable.new(name, &block)))
     end
 
+    private def json_arguments(args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Tuple(Array(JSON::Any), Hash(String, JSON::Any))
+      {
+        args.map { |arg| KrikriJinja.to_json_any(arg) },
+        kwargs.transform_values { |arg| KrikriJinja.to_json_any(arg) },
+      }
+    end
+
     def register_json_filter(name : String, &block : JsonFilterFn) : self
       register_filter(name) do |value, args, kwargs, _ctx|
-        result = block.call(
-          KrikriJinja.to_json_any(value),
-          args.map { |arg| KrikriJinja.to_json_any(arg) },
-          kwargs.transform_values { |arg| KrikriJinja.to_json_any(arg) }
-        )
+        json_args, json_kwargs = json_arguments(args, kwargs)
+        result = block.call(KrikriJinja.to_json_any(value), json_args, json_kwargs)
         KrikriJinja.from_json_any(result)
       end
     end
 
     def register_json_test(name : String, &block : JsonTestFn) : self
       register_test(name) do |value, args, kwargs, _ctx|
-        block.call(
-          KrikriJinja.to_json_any(value),
-          args.map { |arg| KrikriJinja.to_json_any(arg) },
-          kwargs.transform_values { |arg| KrikriJinja.to_json_any(arg) }
-        )
+        json_args, json_kwargs = json_arguments(args, kwargs)
+        block.call(KrikriJinja.to_json_any(value), json_args, json_kwargs)
       end
     end
 
     def register_json_function(name : String, &block : JsonFunctionFn) : self
       register_function(name) do |args, kwargs, _ctx|
-        result = block.call(
-          args.map { |arg| KrikriJinja.to_json_any(arg) },
-          kwargs.transform_values { |arg| KrikriJinja.to_json_any(arg) }
-        )
+        json_args, json_kwargs = json_arguments(args, kwargs)
+        result = block.call(json_args, json_kwargs)
         KrikriJinja.from_json_any(result)
       end
     end
@@ -559,18 +558,28 @@ module KrikriJinja
       ctx
     end
 
-    private def evaluate_expression_value(source : String, variables) : AnyValue
-      ctx = build_context
-      variables.each { |key, value| ctx[key] = KrikriJinja.wrap_value(value) }
-      expression = parsed_expression(source)
-      Evaluator.new(ctx, self).eval(expression)
+    private def wrap_expression_errors(&)
+      yield
     rescue error : TemplateError
       raise error
     rescue error
       raise TemplateError.new(error.message || "expression evaluation failed", 0, kind: ErrorKind::Runtime, operation: "evaluate")
     end
 
+    private def evaluate_expression_value(source : String, variables) : AnyValue
+      wrap_expression_errors do
+        ctx = build_context
+        variables.each { |key, value| ctx[key] = KrikriJinja.wrap_value(value) }
+        expression = parsed_expression(source)
+        Evaluator.new(ctx, self).eval(expression)
+      end
+    end
+
     def render_string(source : String, variables : Hash(String, AnyV) = {} of String => AnyV) : String
+      render_variables(source, variables)
+    end
+
+    def render_string(source : String, variables : Hash(String, AnyValue)) : String
       render_variables(source, variables)
     end
 
@@ -581,26 +590,24 @@ module KrikriJinja
     def evaluate_parsed(expression : Nodes::ExprNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                         resolver : VariableResolver? = nil,
                         undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
-      ctx = build_context(undefined, host_context, resolver)
-      variables.each { |key, value| ctx[key] = value }
-      result = Evaluator.new(ctx, self).eval(expression)
-      # A STRICT undefined reaching the top of an expression evaluation is
-      # a real task failure (ansible-core's StrictUndefined raises on
-      # render, and so does plain Jinja2 for the subscript-created
-      # out-of-range undefined) - not a lenient "undefined" result. The
-      # lenient undefined convention is unaffected: krikri's default
-      # lenient environment only ever sees strict undefineds created for
-      # specific hard failures (an out-of-range list/tuple subscript),
-      # and a consuming `| default(...)` catches the value before it can
-      # become the top-level result.
-      if (raw = result.raw).is_a?(Undefined) && raw.strict?
-        raise KrikriJinja.undefined_error(raw.as(Undefined), expression.line)
+      wrap_expression_errors do
+        ctx = build_context(undefined, host_context, resolver)
+        variables.each { |key, value| ctx[key] = value }
+        result = Evaluator.new(ctx, self).eval(expression)
+        # A STRICT undefined reaching the top of an expression evaluation is
+        # a real task failure (ansible-core's StrictUndefined raises on
+        # render, and so does plain Jinja2 for the subscript-created
+        # out-of-range undefined) - not a lenient "undefined" result. The
+        # lenient undefined convention is unaffected: krikri's default
+        # lenient environment only ever sees strict undefineds created for
+        # specific hard failures (an out-of-range list/tuple subscript),
+        # and a consuming `| default(...)` catches the value before it can
+        # become the top-level result.
+        if (raw = result.raw).is_a?(Undefined) && raw.strict?
+          raise KrikriJinja.undefined_error(raw.as(Undefined), expression.line)
+        end
+        result
       end
-      result
-    rescue error : TemplateError
-      raise error
-    rescue error
-      raise TemplateError.new(error.message || "expression evaluation failed", 0, kind: ErrorKind::Runtime, operation: "evaluate")
     end
 
     # Renders an already-parsed template. `resolver` supplies any variable
@@ -662,10 +669,6 @@ module KrikriJinja
       ctx = build_context
       variables.each { |key, value| ctx[key] = value }
       Evaluator.new(ctx, self).render_template_value(parsed_template(source))
-    end
-
-    def render_string(source : String, variables : Hash(String, AnyValue)) : String
-      render_variables(source, variables)
     end
 
     # Loads a template by name from the loader and renders it.
@@ -1746,19 +1749,20 @@ module KrikriJinja
       n <= 0 ? "" : s * n
     end
 
-    private def repeat_array(items : Array(AnyValue), n : Int64) : Array(AnyValue)
-      return [] of AnyValue if items.empty?
+    private def repeat_checked(items : Array(AnyValue), n : Int64) : Array(AnyValue)
       raise TemplateError.new("memory error", 0) if n > 0 && n > (50_000_000 // Math.max(1, items.size))
       out_arr = [] of AnyValue
       (n > 0 ? n : 0).times { out_arr.concat(items) }
       out_arr
     end
 
+    private def repeat_array(items : Array(AnyValue), n : Int64) : Array(AnyValue)
+      return [] of AnyValue if items.empty?
+      repeat_checked(items, n)
+    end
+
     private def repeat_tuple(items : TupleValue, n : Int64) : TupleValue
-      raise TemplateError.new("memory error", 0) if n > 0 && n > (50_000_000 // Math.max(1, items.items.size))
-      out_items = [] of AnyValue
-      (n > 0 ? n : 0).times { out_items.concat(items.items) }
-      TupleValue.new(out_items)
+      TupleValue.new(repeat_checked(items.items, n))
     end
 
     private def concat_bytes(a : Bytes, b : Bytes) : Bytes
@@ -2014,14 +2018,16 @@ module KrikriJinja
       (name.count('.') >= 2 ? name.rpartition('.')[2] : name).downcase
     end
 
-    private def filter_accepts_undefined_value?(name : String) : Bool
-      names = @engine.undefined_value_filters
+    private def filter_name_in?(names : Set(String), name : String) : Bool
       names.includes?(name.downcase) || names.includes?(short_filter_name(name))
     end
 
+    private def filter_accepts_undefined_value?(name : String) : Bool
+      filter_name_in?(@engine.undefined_value_filters, name)
+    end
+
     private def filter_accepts_undefined_argument?(name : String) : Bool
-      names = @engine.undefined_argument_filters
-      names.includes?(name.downcase) || names.includes?(short_filter_name(name))
+      filter_name_in?(@engine.undefined_argument_filters, name)
     end
 
     private def direct_propagated_undefined(value : AnyValue) : AnyValue?
@@ -2083,6 +2089,21 @@ module KrikriJinja
       hook ? hook.call(kind, name, value, args, kwargs) : value
     end
 
+    private def first_undefined_argument(args : Array(AnyValue), kwargs : Hash(String, AnyValue),
+                                         &finder : AnyValue -> AnyValue?) : AnyValue?
+      args.each do |arg|
+        if found = finder.call(arg)
+          return found
+        end
+      end
+      kwargs.each_value do |arg|
+        if found = finder.call(arg)
+          return found
+        end
+      end
+      nil
+    end
+
     private def direct_filter_propagation(name : String, value : AnyValue,
                                           args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
       unless filter_accepts_undefined_value?(name)
@@ -2091,16 +2112,7 @@ module KrikriJinja
         end
       end
       unless filter_accepts_undefined_argument?(name)
-        args.each do |arg|
-          if found = direct_propagated_undefined(arg)
-            return found
-          end
-        end
-        kwargs.each_value do |arg|
-          if found = direct_propagated_undefined(arg)
-            return found
-          end
-        end
+        return first_undefined_argument(args, kwargs) { |arg| direct_propagated_undefined(arg) }
       end
       nil
     end
@@ -2113,16 +2125,7 @@ module KrikriJinja
         end
       end
       unless filter_accepts_undefined_argument?(name)
-        args.each do |arg|
-          if found = nested_propagated_undefined(arg)
-            return found
-          end
-        end
-        kwargs.each_value do |arg|
-          if found = nested_propagated_undefined(arg)
-            return found
-          end
-        end
+        return first_undefined_argument(args, kwargs) { |arg| nested_propagated_undefined(arg) }
       end
       nil
     end
@@ -2170,14 +2173,6 @@ module KrikriJinja
 
     private def eval_test(expr : Nodes::TestNode) : Bool
       value = eval(expr.target)
-      # ansible-core 2.19 raises on EVERY test applied to an undefined
-      # value except the two undefined-introspection tests themselves
-      # (live-verified matrix vs 2.19.11: `is none`, `is string`,
-      # `is sequence`, `is match('x')`, ... all fail the task with the
-      # undefined error; only `is defined`/`is undefined` answer
-      # leniently). The lenient undefined keeps the old no-raise
-      # behavior - only a STRICT undefined reaching a consuming test
-      # raises.
       t = @ctx.test(expr.name) ||
           raise KrikriJinja.unknown_name_error("test", expr.name, expr.line, expr.soft?)
       # ansible-core 2.19 raises on EVERY test applied to an undefined
