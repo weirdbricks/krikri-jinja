@@ -287,7 +287,7 @@ module KrikriJinja
                                       strict : Bool = false, loader : Loader? = nil,
                                       host_context : HostContext? = nil) : ExpressionResult
     value = default_expression_engine(strict, loader, host_context)
-      .evaluate_expression(source, variables.transform_values { |item| from_json_any(item) })
+      .evaluate_expression(source, boxed_variables(variables))
     if value.raw.is_a?(Undefined)
       ExpressionResult.new(nil, true)
     else
@@ -299,8 +299,23 @@ module KrikriJinja
                                      strict : Bool = false, loader : Loader? = nil,
                                      host_context : HostContext? = nil) : AnyValue
     default_expression_engine(strict, loader, host_context).evaluate_expression(
-      source, variables.transform_values { |item| from_json_any(item) }
+      source, boxed_variables(variables)
     )
+  end
+
+  # Box JSON wire values into template values - the conversion the
+  # module-level expression APIs share before handing variables to the
+  # engine.
+  private def self.boxed_variables(variables : Hash(String, JSON::Any)) : Hash(String, AnyValue)
+    variables.transform_values { |item| from_json_any(item) }
+  end
+
+  # The engine a module-level render runs on: the shared default engine,
+  # or one derived from it (so registrations stay visible either way) when
+  # the caller brings a loader, with host_context stamped on when given.
+  private def self.render_engine(loader : Loader?, host_context : HostContext?) : Engine
+    engine = loader ? derive_engine(loader) : default_engine
+    host_context ? engine.with_host_context(host_context) : engine
   end
 
   # Renders `source` with the default engine, or with an engine derived from
@@ -308,19 +323,11 @@ module KrikriJinja
   # the default engine stays visible in both paths.
   def self.render(source : String, variables : Hash(String, V) = {} of String => String,
                   loader : Loader? = nil, host_context : HostContext? = nil) : String forall V
-    engine = loader ? derive_engine(loader) : default_engine
-    if host_context
-      engine = engine.with_host_context(host_context)
-    end
-    engine.render_string(source, context(variables))
+    render_engine(loader, host_context).render_string(source, context(variables))
   end
 
   def self.render(source : String, variables : Hash(String, AnyValue),
                   loader : Loader? = nil, host_context : HostContext? = nil) : String
-    engine = loader ? derive_engine(loader) : default_engine
-    if host_context
-      engine = engine.with_host_context(host_context)
-    end
-    engine.render_string(source, variables)
+    render_engine(loader, host_context).render_string(source, variables)
   end
 end

@@ -1217,6 +1217,11 @@
   "data": {}
  },
  {
+  "name": "undefined dict key repr",
+  "template": "{{ {missing: 1} }}",
+  "data": {}
+ },
+ {
   "name": "slice zero step",
   "template": "{{ 'abc'[::0] }}",
   "data": {}

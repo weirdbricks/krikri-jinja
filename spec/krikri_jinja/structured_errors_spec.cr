@@ -139,6 +139,12 @@ describe "structured runtime errors" do
       assert_equal(message, err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Type, err.kind, template)
     end
+    # The bytes-member conversion error routes through the shared
+    # index_error helper, so it publishes operand_types like every other
+    # Type error (#7's published fields).
+    bytes_member = error_of("{{ 99999999999999999999999 in 'abc'.encode() }}")
+    assert_equal("'int' object cannot be interpreted as an integer", bytes_member.raw_message)
+    assert_equal(["int"], bytes_member.operand_types)
     assert_equal("'<' not supported between instances of 'str' and 'int'", error_of("{{ [1, 'a'] | sort }}").raw_message)
     assert_equal("'<' not supported between instances of 'str' and 'int'", error_of("{{ [1, 'a'] | min }}").raw_message)
     assert_equal("'>' not supported between instances of 'str' and 'int'", error_of("{{ [1, 'a'] | max }}").raw_message)

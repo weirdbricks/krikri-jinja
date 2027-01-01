@@ -285,11 +285,11 @@ the outputs byte for byte:
 
 ```bash
 ./compare/run.sh
-# total: 3,034 cases; a green run ends with "divergent: 0" and exits 0
+# total: 3,035 cases; a green run ends with "divergent: 0" and exits 0
 # (the 11 marked trade-off cases print under "known divergences")
 ```
 
-- `compare/gen_cases.py` generates `cases.json` (3,034 cases: literals,
+- `compare/gen_cases.py` generates `cases.json` (3,035 cases: literals,
   arbitrary-precision arithmetic, filters, tests, statements, string and
   integer methods, whitespace control, raw blocks, inheritance/includes/
   imports, autoescape, recursive loops, and fuzz-class regressions)
@@ -344,7 +344,7 @@ trap for negative-literal-base `**` expressions.
 
 ```bash
 crystal spec -Duse_pcre2  # run the unit/integration suite (679 specs)
-./compare/run.sh    # differential test against real Jinja2 (3,034 cases)
+./compare/run.sh    # differential test against real Jinja2 (3,035 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
