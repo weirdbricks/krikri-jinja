@@ -120,12 +120,17 @@ module KrikriJinja
   # #3855): the host's ingress escapes user-content characters, so dict
   # keys and values carry wire-escaped marker tokens - a template literal
   # like '\x00' must decode to the same escaped form to match them. Hosts
-  # set this once at initialization; the default (nil) is identity, keeping
+  # set this once at initialization, but nothing enforces that, so the
+  # reference is Mutex-guarded (krikri #36) and safe to replace even while
+  # renders run under -Dpreview_mt; the default (nil) is identity, keeping
   # standalone engine behavior unchanged.
   @@literal_escape : Proc(String, String)?
+  @@literal_escape_mutex = Mutex.new
 
   def self.literal_escape=(hook : Proc(String, String)?)
-    @@literal_escape = hook
+    @@literal_escape_mutex.synchronize do
+      @@literal_escape = hook
+    end
   end
 
   # Decodes a template string literal: Python escapes first, then the
@@ -133,7 +138,7 @@ module KrikriJinja
   # decoding host-provided text must keep using decode_string_escapes.
   def self.decode_literal(text : String, *, strict : Bool = true, line : Int32 = 0) : String
     decoded = decode_string_escapes(text, strict: strict, line: line)
-    hook = @@literal_escape
+    hook = @@literal_escape_mutex.synchronize { @@literal_escape }
     hook ? hook.call(decoded) : decoded
   end
 
