@@ -798,21 +798,6 @@ module KrikriJinja
     indent_arg = args[0]? || kwargs["indent"]?
     AnyValue.new(Markup.new(to_json_value(v, indent_arg)))
   end
-  register_filter("format") do |v, args, kwargs, _c|
-    # Jinja2's do_format: mixing the two forms is its own FilterArgumentError,
-    # otherwise the operand is `kwargs or args` - keyword arguments form the
-    # MAPPING operand, positional arguments a tuple.
-    if !args.empty? && !kwargs.empty?
-      raise TemplateError.new("can't handle positional and keyword arguments at the same time", 0)
-    end
-    markup = v.raw.is_a?(Markup)
-    formatted = if kwargs.empty?
-                  KrikriJinja.py_format(stringify(v), args, true, markup)
-                else
-                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false, markup)
-                end
-    markup ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
-  end
   register_filter("xmlattr") do |v, args, kwargs, c|
     raw = v.raw
     raise TemplateError.new("xmlattr expects a mapping", 0, kind: ErrorKind::Type) unless raw.is_a?(Hash)
