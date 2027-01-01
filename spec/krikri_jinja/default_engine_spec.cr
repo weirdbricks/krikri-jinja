@@ -30,6 +30,24 @@ describe "KrikriJinja default engine" do
     end
   end
 
+  it "keeps default-engine registrations visible when a loader is passed" do
+    DEFAULT_ENGINE_MUTEX.synchronize do
+      KrikriJinja.reset_default_engine
+      KrikriJinja.register_default_json_filter("exclaim") do |value, _args, _kwargs|
+        JSON::Any.new("#{value.as_s}!")
+      end
+      loader = KrikriJinja::DictLoader.new({"partial.html" => "{{ 'hello' | exclaim }}"} of String => String)
+
+      rendered = KrikriJinja.render("{% include 'partial.html' %}", {} of String => String, loader)
+      assert_equal("hello!", rendered)
+
+      evaluated = KrikriJinja.evaluate_expression("'hello' | exclaim", loader: loader)
+      assert_equal(JSON::Any.new("hello!"), evaluated)
+    ensure
+      KrikriJinja.reset_default_engine
+    end
+  end
+
   it "exposes registered feature names for compile-time checks" do
     DEFAULT_ENGINE_MUTEX.synchronize do
       KrikriJinja.reset_default_engine

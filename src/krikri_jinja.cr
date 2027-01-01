@@ -580,9 +580,12 @@ module KrikriJinja
     default_engine.known_test?(name)
   end
 
+  # Like `derive_engine`, but picks StrictUndefined per `strict` and is used
+  # by the module-level expression APIs. A loader-based call still derives
+  # from the default engine, so registrations stay visible either way.
   private def self.default_expression_engine(strict : Bool, loader : Loader?, host_context : HostContext?) : Engine
     engine = if loader
-               Engine.new(loader, undefined: strict ? StrictUndefined.new : Undefined.new)
+               derive_engine(loader, undefined: strict ? StrictUndefined.new : Undefined.new)
              else
                default_engine.with_undefined(strict ? StrictUndefined.new : Undefined.new)
              end
@@ -621,9 +624,12 @@ module KrikriJinja
     )
   end
 
+  # Renders `source` with the default engine, or with an engine derived from
+  # it (via `derive_engine`) when `loader` is given, so anything registered on
+  # the default engine stays visible in both paths.
   def self.render(source : String, variables : Hash(String, V) = {} of String => String,
                   loader : Loader? = nil, host_context : HostContext? = nil) : String forall V
-    engine = loader ? Engine.new(loader) : default_engine
+    engine = loader ? derive_engine(loader) : default_engine
     if host_context
       engine = engine.with_host_context(host_context)
     end
@@ -632,7 +638,7 @@ module KrikriJinja
 
   def self.render(source : String, variables : Hash(String, AnyValue),
                   loader : Loader? = nil, host_context : HostContext? = nil) : String
-    engine = loader ? Engine.new(loader) : default_engine
+    engine = loader ? derive_engine(loader) : default_engine
     if host_context
       engine = engine.with_host_context(host_context)
     end
