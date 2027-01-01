@@ -48,15 +48,15 @@ bench:
     @echo "== bench_value_helpers"
     crystal run --error-on-warnings {{regex_policy}} bench/bench_value_helpers.cr
 
-# Differential test vs real Jinja2 (2,976 cases); exits nonzero on divergence.
+# Differential test vs real Jinja2 (2,977 cases); exits nonzero on unmarked divergence.
 compare:
     ./compare/run.sh
 
 # ameba lints the whole repo; `just lint` builds the binary first because
 # `shards install` only fetches ameba's source stub (its own shard.yml has no
-# postinstall), so lib/ameba/bin/ameba does not exist after installing.
-# The build passes the regex policy because ameba's own source uses a
-# lookahead that the default Mica engine rejects.
+# postinstall), so lib/ameba/bin/ameba does not exist after installing. The
+# build carries the same -Duse_pcre2 policy: ameba 1.7.0's own formatter uses
+# a lookahead regex the default Mica engine rejects.
 lint:
     crystal build {{regex_policy}} lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
     lib/ameba/bin/ameba

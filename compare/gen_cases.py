@@ -8,11 +8,31 @@ import json
 
 cases = []
 
+# krikri #32: recorded engine-vs-oracle trade-offs. Cases marked with one of
+# these notes still run and diff, but compare.py reports them without failing -
+# the baseline for a green run lives here, not in a skip list.
+
+# The engine materializes lazy filter generators at the filter-call boundary
+# for ansible-core 2.19 parity (spec/krikri_jinja/generator_materialization_spec.cr),
+# while plain Jinja2 3.1.6 keeps unique/batch/map/selectattr/rejectattr lazy:
+# `| length` / `| last` on their results raise TypeError in Jinja2 but succeed
+# here. A deliberate trade-off, not a regression.
+ANSIBLE_LAZY_FILTERS = ("ansible-parity: engine materializes filter generators at "
+                        "the call boundary; Jinja2 stays lazy and errors")
+
+# The engine's Markup.replace/partition argument escaping was verified against
+# markupsafe 2.1.5 (spec/krikri_jinja/markup_str_subclass_spec.cr); markupsafe
+# 3.x stopped escaping those arguments, so these two cases only match a
+# 2.1.5-era oracle (they match again under a 2.1.5 environment - the marker is
+# permissive in both directions).
+MARKUP_ORACLE_DRIFT = ("oracle drift: engine Markup arg-escaping matches "
+                       "markupsafe 2.1.5; markupsafe 3.x changed it")
+
 
 _seen_names = set()
 
 
-def add(name, template, data=None, templates=None, **env):
+def add(name, template, data=None, templates=None, expected_divergence=None, **env):
     # duplicate names silently collapse in compare.py, hiding cases
     if name in _seen_names:
         i = 2
@@ -23,6 +43,8 @@ def add(name, template, data=None, templates=None, **env):
     case = {"name": name, "template": template, "data": data or {}}
     if templates:
         case["templates"] = templates
+    if expected_divergence:
+        case["expected_divergence"] = expected_divergence
     if env:
         case["env"] = env
     cases.append(case)
@@ -334,7 +356,8 @@ add("slice equal", "{% for col in [1,2,3,4] | slice(2) %}[{{ col | join(',') }}]
 add("slice single", "{% for col in [1] | slice(3, '-') %}[{{ col | join(',') }}]{% endfor %}")
 add("groupby missing attr", "{% for g in items | groupby('zz') %}{{ g.grouper }};{% endfor %}",
     {"items": [{"v": 1}]})
-add("selectattr missing", "{{ users | selectattr('zz') | length }}", {"users": [{"n": "a"}]})
+add("selectattr missing", "{{ users | selectattr('zz') | length }}", {"users": [{"n": "a"}]},
+    expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("map default", "{{ users | map(attribute='age', default=0) | join(',') }}",
     {"users": [{"age": 3}, {"name": "x"}]})
 add("first filter undefined", "{{ missing | first | default('d') }}")
@@ -739,7 +762,8 @@ add("select with args 2", "{{ [1,2,3,4] | select('divisibleby', 2) | join(',') }
 add("reject with args 2", "{{ [1,2,3,4] | reject('divisibleby', 2) | join(',') }}")
 add("selectattr eq test", "{{ users | selectattr('n', 'eq', 'a') | map(attribute='n') | join(',') }}",
     {"users": [{"n": "a"}, {"n": "b"}]})
-add("rejectattr missing", "{{ users | rejectattr('zz') | length }}", {"users": [{"n": "a"}]})
+add("rejectattr missing", "{{ users | rejectattr('zz') | length }}", {"users": [{"n": "a"}]},
+    expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("groupby default arg", "{% for g in items | groupby('k', default='none') %}{{ g.grouper }};{% endfor %}",
     {"items": [{"v": 1}, {"k": "a", "v": 2}]})
 add("tojson indent zero", "{{ [1] | tojson(indent=0) }}")
@@ -1100,7 +1124,8 @@ add("map filter with args", "{{ ['ab', 'c'] | map('center', 3, '-') | join('|') 
 add("map test with args", "{{ [1, 2, 3, 4] | map('even') | join(',') }}")
 add("selectattr with test args", "{{ users | selectattr('age', 'gt', 2) | map(attribute='n') | join(',') }}",
     {"users": [{"n": "a", "age": 3}, {"n": "b", "age": 1}]})
-add("reject test on undefined attr", "{{ users | rejectattr('zz', 'defined') | length }}", {"users": [{"n": "a"}]})
+add("reject test on undefined attr", "{{ users | rejectattr('zz', 'defined') | length }}", {"users": [{"n": "a"}]},
+    expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("groupby numeric keys", "{% for g in items | groupby('k') %}{{ g.grouper }};{% endfor %}",
     {"items": [{"k": 2, "v": 1}, {"k": 10, "v": 2}]})
 add("groupby none values", "{% for g in items | groupby('k') %}{{ g.grouper }};{% endfor %}",
@@ -1678,7 +1703,8 @@ add("min max single", "{{ [5] | min }} {{ [5] | max }}")
 add("batch equal size", "{% for r in [1,2] | batch(2) %}[{{ r | join(',') }}]{% endfor %}")
 add("slice more than items", "{% for c in [1] | slice(5) %}[{{ c | join(',') }}]{% endfor %}")
 add("map attribute on tuple", "{{ [(1, 'a')] | map(attribute='0') | join(',') }}")
-add("selectattr false attr", "{{ users | selectattr('ok') | length }}", {"users": [{"ok" : False}]})
+add("selectattr false attr", "{{ users | selectattr('ok') | length }}", {"users": [{"ok" : False}]},
+    expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("groupby empty", "{% for g in [] | groupby('k') %}x{% endfor %}|")
 add("join markup sep", "{{ ['a'] | join('<b>') }}", autoescape=False)
 add("tojson deep indent", "{{ {'a': {'b': {'c': 1}}} | tojson(indent=4) }}")
@@ -1767,7 +1793,8 @@ add("int base kwarg", "{{ '10' | int(base=2) }}")
 add("round method kwarg", "{{ 2.5 | round(method='ceil') }} {{ 2.5 | round(method='floor') }}")
 add("filesizeformat binary kwarg", "{{ 1024 | filesizeformat(binary=true) }}")
 add("dictsort by kwarg", "{{ {'a': 2, 'b': 1} | dictsort(by='value') | map('first') | join(',') }}")
-add("unique attr kwarg", "{{ users | unique(attribute='g') | length }}", {"users": [{"g": 1}, {"g": 1}]})
+add("unique attr kwarg", "{{ users | unique(attribute='g') | length }}", {"users": [{"g": 1}, {"g": 1}]},
+    expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("sum start kwarg", "{{ [1] | sum(start='x') }}")
 add("join d kwarg", "{{ [1,2] | join(d='-') }}")
 add("default boolean kwarg", "{{ false | default('d', boolean=true) }}")
@@ -1868,7 +1895,7 @@ add("multiline expression in var", "{{\n 1 +\n 2\n}}")
 
 # --- filter kwarg coverage round 2 ------------------------------------------
 add("map default pos kwarg mix", "{{ users | map(attribute='a', 'x') | join(',') }}", {"users": [{"a": 1}]})
-add("batch zero", "{{ [1] | batch(0) | length }}")
+add("batch zero", "{{ [1] | batch(0) | length }}", expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("slice one", "{% for c in [1,2] | slice(1) %}[{{ c | join(',') }}]{% endfor %}")
 add("truncate zero end", "{{ 'abcd' | truncate(2, true, '', 0) }}")
 add("wordwrap width exact", "{{ 'ab cd' | wordwrap(5) }}|")
@@ -2125,7 +2152,7 @@ add("groupby attr then join list", "{% for g in items | groupby('k') %}{{ g.list
     {"items": [{"k": 1, "v": "a"}, {"k": 1, "v": "b"}]})
 add("select on string", "{{ 'abc' | select('in', 'ac') | join(',') }}")
 add("min of generator", "{{ [2,1,3] | map('float') | min }}")
-add("unique of tuples", "{{ [(1,), (1,), (2,)] | unique | length }}")
+add("unique of tuples", "{{ [(1,), (1,), (2,)] | unique | length }}", expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("truncate after upper", "{{ 'abcdefgh' | upper | truncate(5, true, '...', 0) }}")
 add("indent after join", "{{ ['a', 'b'] | join('\n') | indent(2) }}|")
 add("tojson of markup list", "{{ ['<x>'] | tojson }}", autoescape=False)
@@ -2337,7 +2364,7 @@ add("sort dict returns keys", "{{ {'b': 1, 'a': 2} | sort | join(',') }}")
 add("unique on string", "{{ 'aba' | unique | join(',') }}")
 add("reverse on tuple", "{{ (1, 2) | reverse | join(',') }}")
 add("first on generator", "{{ [1,2] | map('string') | first }}")
-add("last on generator", "{{ [1,2] | map('string') | last }}")
+add("last on generator", "{{ [1,2] | map('string') | last }}", expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("min on string chars", "{{ 'cba' | min }} {{ 'cba' | max }}")
 add("sum on tuple", "{{ (1, 2.5) | sum }}")
 add("length on range", "{{ range(5) | length }}")
@@ -2409,7 +2436,7 @@ add("groupby case keys", "{% for g in items | groupby('k') %}{{ g.grouper }};{% 
     {"items": [{"k": "A"}, {"k": "a"}]})
 add("sort numeric attr stable", "{{ users | sort(attribute='v') | map(attribute='n') | join(',') }}",
     {"users": [{"n": "a", "v": 1}, {"n": "b", "v": 1}, {"n": "c", "v": 0}]})
-add("unique attr numeric", "{{ [(1,), (1,)] | unique(attribute='0') | length }}")
+add("unique attr numeric", "{{ [(1,), (1,)] | unique(attribute='0') | length }}", expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("batch uneven with fill", "{% for r in [1,2,3,4,5] | batch(2, 0) %}[{{ r | join(',') }}]{% endfor %}")
 add("slice uneven fill", "{% for c in [1,2,3,4,5] | slice(2, '-') %}[{{ c | join(',') }}]{% endfor %}")
 add("sum start string", "{{ ['a'] | sum(start='x') }}")
@@ -2651,6 +2678,7 @@ add("tuple repeat", "{{ 0 * () }} {{ true * (1, 2) }}")
 add("huge neg index", "{{ 'aBc'[-4611686018427387904] }} {[1, 2][-4611686018427387904]}")
 # slice is lazy python-side: only compare consumed forms
 add("slice lazy not", "{{ not ([1, 2] | slice(0)) }}")
+add("slice negative count", "{{ [1,2,3] | slice(-1) | list }}")
 # test argument binds as a primary; chained tests error
 add("bare test arg primary", "{{ 2 is eq 1 + 1 }} {{ 6 is divisibleby 3 * 1 }}")
 add("chained is error", "{{ 1 is even is odd }}")
@@ -3480,14 +3508,14 @@ for _t in [
 # --- Markup behaves as a str subclass (#17)
 add("markup split", "{{ ('a'|safe).split('a') }}|{{ ('a<b>c'|safe).split('<') }}")
 add("markup split escaped", "{{ ('a'|safe).split('a') is escaped }}|{{ ('a'|safe).split('a')[0] is escaped }}")
-add("markup splitlines partition", "{{ ('a\nb'|safe).splitlines() }}|{{ ('a<b>c'|safe).partition('<') }}|{{ ('a<b>c'|safe).partition('b') }}|{{ ('a<b>c'|safe).rpartition('b') }}")
+add("markup splitlines partition", "{{ ('a\nb'|safe).splitlines() }}|{{ ('a<b>c'|safe).partition('<') }}|{{ ('a<b>c'|safe).partition('b') }}|{{ ('a<b>c'|safe).rpartition('b') }}", expected_divergence=MARKUP_ORACLE_DRIFT)
 add("markup index slice", "{{ ('<ab>'|safe)[0] }}|{{ ('<ab>'|safe)[-1] }}|{{ ('<ab>'|safe)[1:3] }}|{{ ('<ab>'|safe)[::-1] }}|{{ ('<ab>'|safe)[0] is escaped }}|{{ ('<ab>'|safe)[1:3] is escaped }}")
 add("markup index out of range", "{{ ('<ab>'|safe)[9] }}|{{ ('<ab>'|safe)[9] is escaped }}")
 add("markup add operands", "{{ ('<a>'|safe) + '<b>' }}|{{ '<a>' + ('<b>'|safe) }}|{{ ('<a>'|safe) + ('<b>'|safe) }}|{{ (('<a>'|safe) + 'b') is escaped }}")
 add("markup concat tilde", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ '<b>') is escaped }}")
 add("markup concat tilde autoescape", "{{ '<a>'|safe ~ '<b>' }}|{{ ('<a>'|safe ~ ('<b>'|safe)) is escaped }}", autoescape=True)
 add("markup multiply", "{{ ('<a>'|safe) * 2 }}|{{ 2 * ('<a>'|safe) }}|{{ (('<a>'|safe) * 0) is escaped }}|{{ (('<a>'|safe) * 2) is escaped }}|{{ (true * ('<a>'|safe)) is escaped }}")
-add("markup methods", "{{ ('a<b>'|safe).upper() }}|{{ ('a<b>'|safe).replace('a','<b>') }}|{{ ('x<a>x'|safe).strip('x') }}|{{ ('<a>'|safe).replace('<','X') }}|{{ ('<a>'|safe).zfill(5) }}")
+add("markup methods", "{{ ('a<b>'|safe).upper() }}|{{ ('a<b>'|safe).replace('a','<b>') }}|{{ ('x<a>x'|safe).strip('x') }}|{{ ('<a>'|safe).replace('<','X') }}|{{ ('<a>'|safe).zfill(5) }}", expected_divergence=MARKUP_ORACLE_DRIFT)
 add("markup method escaped flags", "{{ ('<a>'|safe).upper() is escaped }}|{{ ('<a>'|safe).upper() is escaped and ('<a>'|safe) is string }}|{{ ('a'|safe).upper() is escaped }}")
 add("markup join escaped", "{{ ('<x>'|safe).join(['<a>', '<b>'|safe]) }}|{{ ('<x>'|safe).join([1, none, true]) }}|{{ ('<x>'|safe).join(['<a>']) is escaped }}")
 add("markup percent method", "{{ ('<x>%s'|safe) % '<y>' }}|{{ ('<x>%s'|safe) % ('<y>'|safe) }}|{{ ('<x>%10s'|safe) % '<y>' }}|{{ ('<x>%.2s'|safe) % '<y>' }}|{{ ('<x>%r'|safe) % '<y>' }}")

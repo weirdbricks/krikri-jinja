@@ -2086,8 +2086,17 @@ module KrikriJinja
       # slice, whose generators real also consumes (live-verified vs 2.19.11).
       # Materialize the engine's lazy GeneratorValue results at this boundary;
       # jinja-core builtin GLOBAL functions stay unwrapped (see eval_call).
+      # A GeneratorValue carrying a deferred error (slice(0), items on a
+      # non-mapping, ...) stays lazy across the boundary instead: Jinja2
+      # answers `{{ not (x | slice(0)) }}` with False because the generator is
+      # merely truthy, and any real consumption - stringify, `+`, iteration, a
+      # consuming filter - still materializes and raises (krikri #32).
       raw = result.raw
-      raw.is_a?(GeneratorValue) ? AnyValue.new(raw.materialize) : result
+      if raw.is_a?(GeneratorValue) && raw.fail.nil?
+        AnyValue.new(raw.materialize)
+      else
+        result
+      end
     end
 
     private def eval_test(expr : Nodes::TestNode) : Bool

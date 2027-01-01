@@ -285,10 +285,11 @@ the outputs byte for byte:
 
 ```bash
 ./compare/run.sh
-# total: 2,976 cases; a green run ends with "divergent: 0" and exits 0
+# total: 2,977 cases; a green run ends with "divergent: 0" and exits 0
+# (the 11 marked trade-off cases print under "known divergences")
 ```
 
-- `compare/gen_cases.py` generates `cases.json` (2,976 cases: literals,
+- `compare/gen_cases.py` generates `cases.json` (2,977 cases: literals,
   arbitrary-precision arithmetic, filters, tests, statements, string and
   integer methods, whitespace control, raw blocks, inheritance/includes/
   imports, autoescape, recursive loops, and fuzz-class regressions)
@@ -297,11 +298,29 @@ the outputs byte for byte:
 - `compare/render.cr` renders with krikri-jinja
 - `compare/compare.py` diffs; both-error counts as compatible (the two
   engines use different exception vocabularies), one-ok-one-error or any
-  output difference is a divergence
+  output difference is a divergence; cases carrying an `expected_divergence`
+  note are reported as known, not divergent
 - `compare/fuzz_run.sh` runs generated multi-round sweeps and reports each
   completed seed. Render timeouts are reported as failed rounds while the
   sweep continues; Python outputs containing generator memory addresses are
   skipped, and any remaining addresses are normalized before comparison.
+
+Cases can carry an `expected_divergence` note in `gen_cases.py`; `compare.py`
+still renders and diffs them and reports them under "known divergences", but
+does not fail the run on them - that is the recorded baseline (krikri #32). A
+marked case that starts matching again is simply counted as identical, so the
+marker can be dropped. Two kinds are marked today:
+
+- **ansible-parity laziness** (9 cases): the engine materializes lazy filter
+  generators at the filter-call boundary for ansible-core 2.19 parity (see
+  `spec/krikri_jinja/generator_materialization_spec.cr`), so `unique`/`batch`/
+  `map`/`selectattr`/`rejectattr` results feed `| length` and `| last`
+  directly; plain Jinja2 3.1.6 keeps them lazy and raises `TypeError` there.
+- **markup oracle drift** (2 cases): the engine's `Markup` method-argument
+  escaping was verified against markupsafe 2.1.5 (see
+  `spec/krikri_jinja/markup_str_subclass_spec.cr`); markupsafe 3.x stopped
+  escaping the `replace`/`partition` arguments, so these two cases only match
+  a 2.1.5-era oracle.
 
 This harness found and fixed: undefined rendering as "" (not "None"),
 filters binding tighter than unary minus, `map('filtername')` dispatch,
@@ -311,6 +330,7 @@ filters binding tighter than unary minus, `map('filtername')` dispatch,
 longest column, `sum(start=)`, `indent(2, true)`, scientific-notation
 literals, `{% raw %}` scanning past embedded `{%`, CPython string-repr
 escaping, CPython `%`-format argument rules, lazy `slice` iteration,
+deferred `slice(0)` errors and negative-count `slice` (krikri #32),
 arbitrary-precision integer semantics, empty `Markup` falsiness, safe
 out-of-range negative indexing, bare test-argument and chained-`is`
 parsing, and the constant-folding precedence trap for negative-literal-base
@@ -320,7 +340,7 @@ parsing, and the constant-folding precedence trap for negative-literal-base
 
 ```bash
 crystal spec -Duse_pcre2  # run the unit/integration suite (646 specs)
-./compare/run.sh    # differential test against real Jinja2 (2,976 cases)
+./compare/run.sh    # differential test against real Jinja2 (2,977 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
