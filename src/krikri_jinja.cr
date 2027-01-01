@@ -104,6 +104,11 @@ module KrikriJinja
     percent_encode(s).gsub("%20", "+")
   end
 
+  # Python's str.center: the odd padding character goes left only when width is odd.
+  def self.center_left(pad : Int, width : Int) : Int
+    pad // 2 + ((pad & width) & 1)
+  end
+
   def self.filesizeformat(bytes : AnyV, base : Int64, prefixes : Array(String), binary : Bool) : String
     # Match Python's filesizeformat: keep the original numeric value for the
     # singular/plural check (`bytes == 1`) and the unit loop; never truncate

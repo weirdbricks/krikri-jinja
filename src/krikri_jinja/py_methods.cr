@@ -547,7 +547,7 @@ module KrikriJinja
       left = case name
              when "ljust" then 0
              when "rjust" then pad
-             else              pad // 2 + (pad & width & 1)
+             else              KrikriJinja.center_left(pad, width)
              end
       str_result(fill.to_s * left + s + fill.to_s * (pad - left), markup)
     end

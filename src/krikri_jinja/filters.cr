@@ -919,8 +919,7 @@ module KrikriJinja
     result = if pad <= 0
                s
              else
-               # python str.center: left = pad // 2 + (pad & width & 1)
-               left = pad // 2 + ((pad & width) & 1)
+               left = center_left(pad, width)
                (" " * left) + s + (" " * (pad - left))
              end
     markup_wrap(v.raw.is_a?(Markup), result)
