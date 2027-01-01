@@ -113,22 +113,13 @@ module KrikriJinja
     end
   end
 
-  # python tests use the raw value modulo, so floats keep their fraction
-  @[Link("m")]
-  lib PyLibM
-    fun fmod(x : Float64, y : Float64) : Float64
-  end
-
   private def self.num_mod(v : AnyValue, other : AnyValue) : Float64 | Int64
     raise KrikriJinja.undefined_error(v.raw.as(Undefined)) if v.raw.is_a?(Undefined)
     raise KrikriJinja.undefined_error(other.raw.as(Undefined)) if other.raw.is_a?(Undefined)
     if (xs = decimal_arg(v)) && (ys = decimal_arg(other))
-      raise TemplateError.new("integer modulo by zero", 0) if ys == "0" || ys == "-0"
-      _, r = KrikriJinja.big_divmod(xs, ys)
-      if (ri = r.to_i64?)
-        return ri
-      end
-      return r == "0" ? 0i64 : 1i64
+      mod = KrikriJinja.py_mod_int_str(xs, ys)
+      return mod if mod.is_a?(Int64)
+      return mod.as(BigIntValue).zero? ? 0i64 : 1i64
     end
     x = v.raw.as?(Int64) || v.raw.as?(Float64) || (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil)
     y = other.raw.as?(Int64) || other.raw.as?(Float64) || (other.raw.is_a?(Bool) ? (other.raw.as(Bool) ? 1i64 : 0i64) : nil)
@@ -143,21 +134,14 @@ module KrikriJinja
         kind: ErrorKind::Type, operand_types: [lt, rt])
     end
     if x.is_a?(Int64) && y.is_a?(Int64)
-      r = x % y
-      r = r + y.abs if r != 0 && (r < 0) != (y < 0)
-      r
+      KrikriJinja.py_mod_int(x, y)
     else
-      xf = x.to_f64
-      yf = y.to_f64
-      raise TemplateError.new("float modulo by zero", 0) if yf == 0.0
-      r = PyLibM.fmod(xf, yf)
-      r = r + yf.abs if r != 0 && (r < 0) != (yf < 0)
-      r
+      KrikriJinja.py_mod_float(x.to_f64, y.to_f64)
     end
   end
 
   private def self.decimal_arg(v : AnyValue) : String?
-    v.raw.as?(Int64).try(&.to_s) || v.raw.as?(BigIntValue).try(&.value) ||
+    KrikriJinja.big_decimal_string(v.raw) ||
       (s = v.raw.as?(String); s if s && KrikriJinja.big_int_string?(s))
   end
 

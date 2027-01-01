@@ -725,11 +725,6 @@ module KrikriJinja
     end
   end
 
-  @[Link("m")]
-  lib PyLibM
-    fun fmod(x : Float64, y : Float64) : Float64
-  end
-
   class Evaluator
     @ctx : Context
     @engine : Engine
@@ -1650,11 +1645,6 @@ module KrikriJinja
       end
     end
 
-    # Decimal string for int-valued operands: Int64s and BigIntValues.
-    private def big_dec_str(v : AnyV) : String?
-      v.as?(Int64).try(&.to_s) || v.as?(BigIntValue).try(&.value)
-    end
-
     private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
       case {a, b}
       when {Float64, Float64}         then a + b
@@ -1683,11 +1673,11 @@ module KrikriJinja
           end
         elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
           (x ? x.to_f64 : a.as(Float64)) + (y ? y.to_f64 : b.as(Float64))
-        elsif (s1 = big_dec_str(a)) && (s2 = big_dec_str(b))
+        elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
           KrikriJinja.norm_decimal(KrikriJinja.big_add(s1, s2))
-        elsif (s1 = big_dec_str(a)) && (b.is_a?(Float64) || y)
+        elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
           s1.to_f64 + (b.as?(Float64) || y.not_nil!.to_f64)
-        elsif (s2 = big_dec_str(b)) && (a.is_a?(Float64) || x)
+        elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
           s2.to_f64 + (a.as?(Float64) || x.not_nil!.to_f64)
         else
           if a.is_a?(String) || a.is_a?(Markup)
@@ -1719,12 +1709,12 @@ module KrikriJinja
         end
       elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
         (x ? x.to_f64 : a.as(Float64)) - (y ? y.to_f64 : b.as(Float64))
-      elsif (s1 = big_dec_str(a)) && (s2 = big_dec_str(b))
+      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
         neg_s = s2.starts_with?('-') ? s2[1..] : "-#{s2}"
         KrikriJinja.norm_decimal(KrikriJinja.big_add(s1, neg_s))
-      elsif (s1 = big_dec_str(a)) && (b.is_a?(Float64) || y)
+      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
         s1.to_f64 - (b.as?(Float64) || y.not_nil!.to_f64)
-      elsif (s2 = big_dec_str(b)) && (a.is_a?(Float64) || x)
+      elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
         (a.as?(Float64) || x.not_nil!.to_f64) - s2.to_f64
       else
         raise operand_error(a, b, "-", line)
@@ -1884,7 +1874,7 @@ module KrikriJinja
       if (x = as_int(a)) && (y = as_int(b))
         raise TemplateError.new("integer division or modulo by zero", 0) if y == 0
         x // y
-      elsif (s1 = big_dec_str(a)) && (s2 = big_dec_str(b))
+      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
         raise TemplateError.new("integer division or modulo by zero", 0) if s2 == "0" || s2 == "-0"
         q, _ = KrikriJinja.big_divmod(s1, s2)
         KrikriJinja.norm_decimal(q)
@@ -1903,24 +1893,15 @@ module KrikriJinja
 
     private def modulo(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       if (x = as_int(a)) && (y = as_int(b))
-        raise TemplateError.new("integer modulo by zero", 0) if y == 0
-        r = x % y
-        r = r + y.abs if r != 0 && (r < 0) != (y < 0)
-        r
-      elsif (s1 = big_dec_str(a)) && (s2 = big_dec_str(b))
-        raise TemplateError.new("integer modulo by zero", 0) if s2 == "0" || s2 == "-0"
-        _, r = KrikriJinja.big_divmod(s1, s2)
-        KrikriJinja.norm_decimal(r)
-      else
-        x = numish(a)
-        y = numish(b)
-        raise operand_error(a, b, "%", line) unless x && y
-        raise TemplateError.new("float modulo by zero", 0) if y == 0.0
-        r = PyLibM.fmod(x, y)
-        r = r + y if r != 0 && (r < 0) != (y < 0)
-        r = 0.0 if r == 0
-        r
+        return KrikriJinja.py_mod_int(x, y)
       end
+      if (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
+        return KrikriJinja.py_mod_int_str(s1, s2)
+      end
+      x = numish(a)
+      y = numish(b)
+      raise operand_error(a, b, "%", line) unless x && y
+      KrikriJinja.py_mod_float(x, y)
     end
 
     private def power(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
@@ -1937,7 +1918,7 @@ module KrikriJinja
           return x.to_f64 ** y
         end
       end
-      if (s1 = big_dec_str(a)) && (yb = as_int(b)) && yb >= 0
+      if (s1 = KrikriJinja.big_decimal_string(a)) && (yb = as_int(b)) && yb >= 0
         raise TemplateError.new("integer power result too large", 0) if yb > 1 && s1.lstrip('-').size * yb > 40_000
         return KrikriJinja.norm_decimal(KrikriJinja.big_pow_str(s1, yb))
       end
