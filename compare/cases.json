@@ -9756,6 +9756,32 @@
   }
  },
  {
+  "name": "raw line count after multiline block",
+  "template": "a\n{% raw %}\n\n\n{% endraw %}\n{% if %}",
+  "data": {}
+ },
+ {
+  "name": "raw line count after multiline block trimmed",
+  "template": "a\n{% raw %}\n\n\n{% endraw %}\n{% if %}",
+  "data": {},
+  "env": {
+   "trim_blocks": true
+  }
+ },
+ {
+  "name": "raw lstrip same line",
+  "template": "foo   {% raw %}x{% endraw %}",
+  "data": {},
+  "env": {
+   "lstrip_blocks": true
+  }
+ },
+ {
+  "name": "raw strip markers same line",
+  "template": "a  {%- raw -%}   X   {%- endraw -%}   b",
+  "data": {}
+ },
+ {
   "name": "marker on with",
   "template": "a\n  {%- with x = 1 %}{{ x }}{%- endwith %}",
   "data": {}

@@ -2165,6 +2165,14 @@ add("urlencode of none", "{{ none | urlencode }}")
 add("marker between nested ifs", "{% if true %}\n {%- if true %}a{% endif %}\n{% endif %}")
 add("lstrip after var line", "{{ 1 }}\n   {% if true %}x{% endif %}", lstrip_blocks=True)
 add("trim blocks raw", "a\n{% raw %}\nb\n{% endraw %}\nc", trim_blocks=True)
+# krikri #86: the raw branch must count the raw body's newlines exactly once
+# (the two failing-tag cases below are both-error compatible; the error line
+# itself is pinned in spec/krikri_jinja/syntax_error_spec.cr) and must apply
+# lstrip_blocks only at line start, like every other block tag.
+add("raw line count after multiline block", "a\n{% raw %}\n\n\n{% endraw %}\n{% if %}")
+add("raw line count after multiline block trimmed", "a\n{% raw %}\n\n\n{% endraw %}\n{% if %}", trim_blocks=True)
+add("raw lstrip same line", "foo   {% raw %}x{% endraw %}", lstrip_blocks=True)
+add("raw strip markers same line", "a  {%- raw -%}   X   {%- endraw -%}   b")
 add("marker on with", "a\n  {%- with x = 1 %}{{ x }}{%- endwith %}")
 
 # --- loops: round 6 -------------------------------------------------------------------

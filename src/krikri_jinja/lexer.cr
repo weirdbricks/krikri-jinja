@@ -480,40 +480,24 @@ module KrikriJinja
             open_text_start = close_idx + delim_end.size + (right_strip ? 1 : 0)
             end_text_start = end_inner + opts.block_end.size + (end_right_strip ? 1 : 0)
             raw_text = src[open_text_start...end_idx]
-            if right_strip
-              raw_text = raw_text.sub(/\A\s+/, "")
-            end
-            if left_strip && prev_text_end == next_delim
-              if text_count_before > 0 && out_tokens[text_count_before - 1].type == TokenType::Text
-                stripped_prev = out_tokens[text_count_before - 1].value.sub(/\s+\Z/, "")
-                out_tokens[text_count_before - 1] = Token.new(TokenType::Text, stripped_prev, out_tokens[text_count_before - 1].line)
-              end
-            elsif opts.lstrip_blocks && !plus_left
-              if text_count_before > 0 && out_tokens[text_count_before - 1].type == TokenType::Text
-                stripped_prev = out_tokens[text_count_before - 1].value.sub(/[ \t]+\Z/, "")
-                out_tokens[text_count_before - 1] = Token.new(TokenType::Text, stripped_prev, out_tokens[text_count_before - 1].line)
-                out_tokens.delete_at(text_count_before - 1) if stripped_prev.empty?
-              end
-            end
+            # Raw-specific rules: `{% raw -%}` strips leading raw whitespace
+            # and `{%- endraw %}` strips trailing raw whitespace.
+            raw_text = raw_text.sub(/\A\s+/, "") if right_strip
             raw_text = raw_text.sub(/\s+\Z/, "") if end_left_strip
+            # The shared tail runs before the raw text token exists: its
+            # `{%-` strip searches the last text token, which would
+            # otherwise be the raw body itself.
+            tail = tag_tail(out_tokens, src, next_delim, end_text_start, line, text_count_before,
+              trim_ok: !end_right_strip, lstrip_ok: !plus_left,
+              left_strip: left_strip, prev_text_end: prev_text_end, strip_after: end_right_strip)
+            line = tail[:line]
+            after = tail[:after]
             if raw_text.empty?
               prev_text_end = nil
             else
               out_tokens << Token.new(TokenType::Text, raw_text, line)
               prev_text_end = end_idx
             end
-            line += raw_text.count('\n')
-            after = end_text_start
-            if end_right_strip
-              if ws_match = src[after..].match(/\A\s+/)
-                after += ws_match[0].size
-              end
-            end
-            if opts.trim_blocks && src[after]? == '\n' && !end_right_strip
-              after += 1
-              line += 1
-            end
-            line += src[next_delim...after].count('\n')
             pos = after
             next
           end
@@ -525,54 +509,12 @@ module KrikriJinja
         end
 
         after = right_strip ? close_idx + 1 + delim_end.size : close_idx + delim_end.size
-        line += src[next_delim...after].count('\n')
-
-        # trim_blocks: a block tag eats the newline that immediately follows
-        # it (var and comment tags do not; comments included per jinja).
-        if opts.trim_blocks && (opening == opts.block_start || opening == opts.comment_start) && !plus_right
-          if src[after]? == '\n'
-            after += 1
-            line += 1
-          elsif src[after, 2]? == "\r\n"
-            after += 2
-            line += 1
-          end
-        end
-
-        # lstrip_blocks: strip spaces/tabs from the end of the text token
-        # that precedes a block tag, but only up to the line start.
-        if opts.lstrip_blocks && (opening == opts.block_start || opening == opts.comment_start) && !plus_left
-          idx = text_count_before > 0 ? text_count_before - 1 : nil
-          if idx && out_tokens[idx].type == TokenType::Text
-            tok = out_tokens[idx]
-            nl = tok.value.rindex('\n')
-            tail = nl ? tok.value[(nl + 1)..] : tok.value
-            if !tail.empty? && tail.matches?(/^[ \t]+$/)
-              stripped_text = nl ? tok.value[0..nl] : ""
-              out_tokens[idx] = Token.new(TokenType::Text, stripped_text, tok.line)
-              out_tokens.delete_at(idx) if stripped_text.empty?
-            end
-          end
-        end
-
-        # whitespace control markers. The `{%-` strip only applies when the
-        # preceding text token still abuts this tag (see prev_text_end).
-        if left_strip && prev_text_end == next_delim
-          idx = out_tokens.rindex { |t| t.type == TokenType::Text }
-          if idx
-            stripped = out_tokens[idx].value.sub(/\s+\Z/, "")
-            out_tokens[idx] = Token.new(TokenType::Text, stripped, out_tokens[idx].line)
-            out_tokens.delete_at(idx) if stripped.empty?
-          end
-        end
-        if right_strip
-          rest = src[after..]
-          if ws_match = rest.match(/\A\s+/)
-            ws = ws_match[0]
-            after += ws.size
-            line += ws.count('\n')
-          end
-        end
+        block_like = opening == opts.block_start || opening == opts.comment_start
+        tail = tag_tail(out_tokens, src, next_delim, after, line, text_count_before,
+          trim_ok: block_like && !plus_right, lstrip_ok: block_like && !plus_left,
+          left_strip: left_strip, prev_text_end: prev_text_end, strip_after: right_strip)
+        line = tail[:line]
+        after = tail[:after]
 
         # A tag (or consumed whitespace after one) breaks the adjacency of
         # whatever text token preceded it.
@@ -583,6 +525,69 @@ module KrikriJinja
 
       # Jinja2 reports an end-of-template error on the last token's line.
       out_tokens << Token.new(TokenType::Eof, "", out_tokens.last?.try(&.line) || 1)
+    end
+
+    # The whitespace rules that follow a tag, in one place (krikri #86): the
+    # span line count, trim_blocks, lstrip_blocks, the `{%-` strip and the
+    # `-%}` trailing strip. The raw branch reuses this with its endraw's
+    # markers: its span runs to the end of `{% endraw %}`, trim_blocks applies
+    # to the whole block (an endraw `-%}` standing in for a `+%}` KEEP marker),
+    # and endraw's own `-%}` is the trailing strip. The caller sets
+    # prev_text_end afterwards; the tail always breaks the adjacency.
+    private def tag_tail(out_tokens : Array(Token), src : String, next_delim : Int32,
+                         after : Int32, line : Int32, text_count_before : Int32,
+                         trim_ok : Bool, lstrip_ok : Bool, left_strip : Bool,
+                         prev_text_end : Int32?, strip_after : Bool) : NamedTuple(line: Int32, after: Int32)
+      line += src[next_delim...after].count('\n')
+
+      # trim_blocks: a block tag eats the newline that immediately follows
+      # it (var and comment tags do not; comments included per jinja).
+      if @options.trim_blocks && trim_ok
+        if src[after]? == '\n'
+          after += 1
+          line += 1
+        elsif src[after, 2]? == "\r\n"
+          after += 2
+          line += 1
+        end
+      end
+
+      # lstrip_blocks: strip spaces/tabs from the end of the text token
+      # that precedes a block tag, but only up to the line start.
+      if @options.lstrip_blocks && lstrip_ok && text_count_before > 0
+        idx = text_count_before - 1
+        if out_tokens[idx].type == TokenType::Text
+          tok = out_tokens[idx]
+          nl = tok.value.rindex('\n')
+          ws_tail = nl ? tok.value[(nl + 1)..] : tok.value
+          if !ws_tail.empty? && ws_tail.matches?(/^[ \t]+$/)
+            stripped_text = nl ? tok.value[0..nl] : ""
+            out_tokens[idx] = Token.new(TokenType::Text, stripped_text, tok.line)
+            out_tokens.delete_at(idx) if stripped_text.empty?
+          end
+        end
+      end
+
+      # whitespace control markers. The `{%-` strip only applies when the
+      # preceding text token still abuts this tag (see prev_text_end).
+      if left_strip && prev_text_end == next_delim
+        idx = out_tokens.rindex { |t| t.type == TokenType::Text }
+        if idx
+          stripped = out_tokens[idx].value.sub(/\s+\Z/, "")
+          out_tokens[idx] = Token.new(TokenType::Text, stripped, out_tokens[idx].line)
+          out_tokens.delete_at(idx) if stripped.empty?
+        end
+      end
+      if strip_after
+        rest = src[after..]
+        if ws_match = rest.match(/\A\s+/)
+          ws = ws_match[0]
+          after += ws.size
+          line += ws.count('\n')
+        end
+      end
+
+      {line: line, after: after}
     end
 
     private def strip_text_before(out_tokens : Array(Token)) : Nil
