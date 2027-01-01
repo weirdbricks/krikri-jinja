@@ -290,7 +290,7 @@ module KrikriJinja
     private def self.predicate(s : String, name : String) : Bool
       case name
       when "isascii"     then s.ascii_only?
-      when "isprintable" then s.each_char.all? { |c| c == ' ' || !c.to_s.matches?(/[\p{C}\p{Z}]/) }
+      when "isprintable" then !s.matches?(/(?!\x20)[\p{C}\p{Z}]/)
       when "isidentifier"
         s.matches?(/\A[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}]*\z/)
       when "islower" then KrikriJinja.py_is_lower?(s)
@@ -298,14 +298,20 @@ module KrikriJinja
       when "istitle" then title_cased?(s)
       else
         return false if s.empty?
-        s.each_char.all? do |c|
-          case name
-          when "isalpha"   then c.letter?
-          when "isdecimal" then c.to_s.matches?(/\p{Nd}/)
-          when "isdigit"   then digit?(c)
-          when "isnumeric" then numeric?(c)
-          when "isspace"   then space?(c)
-          else                  c.letter? || digit?(c) || numeric?(c)
+        # One whole-string pass instead of a one-char string plus a regex
+        # per character (krikri #100); the digit-property codepoints mirror
+        # digit?'s explicit list.
+        case name
+        when "isdecimal" then !s.matches?(/[^\p{Nd}]/)
+        when "isdigit"   then !s.matches?(/[^\p{Nd}\x{B2}\x{B3}\x{B9}\x{2070}\x{2074}-\x{2079}\x{2080}-\x{2089}\x{2460}-\x{2468}\x{2776}-\x{277E}]/)
+        else
+          s.each_char.all? do |c|
+            case name
+            when "isalpha"   then c.letter?
+            when "isnumeric" then numeric?(c)
+            when "isspace"   then space?(c)
+            else                  c.letter? || digit?(c) || numeric?(c)
+            end
           end
         end
       end
@@ -1033,9 +1039,21 @@ module KrikriJinja
       when "as_integer_ratio"
         val(TupleValue.new([value, val(1_i64)]))
       else
-        digits = BigInt.new(KrikriJinja.stringify(value)).abs.to_s(2)
-        digits = "" if digits == "0"
-        val((name == "bit_count" ? digits.count('1') : digits.size).to_i64)
+        if n = value.raw.as?(Int64)
+          mag = n < 0 ? (~n).to_u64 + 1_u64 : n.to_u64
+          count = if name == "bit_count"
+                    mag.popcount.to_i64
+                  elsif mag == 0_u64
+                    0_i64
+                  else
+                    (64 - mag.leading_zeros_count).to_i64
+                  end
+          val(count)
+        else
+          digits = BigInt.new(KrikriJinja.stringify(value)).abs.to_s(2)
+          digits = "" if digits == "0"
+          val((name == "bit_count" ? digits.count('1') : digits.size).to_i64)
+        end
       end
     end
 
