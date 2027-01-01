@@ -108,9 +108,25 @@ module KrikriJinja
 
   # Boolean filter options follow Python truthiness, like Jinja2's built-ins:
   # `unique(case_sensitive=1)`, `indent(2, first=1)` and
-  # `filesizeformat(binary="x")` all take the truthy branch.
-  private def self.bool_option(value : AnyValue?) : Bool
-    value ? truthy?(value) : false
+  # `filesizeformat(binary="x")` all take the truthy branch. Options whose
+  # Jinja default is enabled (xmlattr's autospace, wordwrap's flags) pass
+  # `default: true`.
+  private def self.bool_option(value : AnyValue?, default : Bool = false) : Bool
+    value ? truthy?(value) : default
+  end
+
+  # `indent` and `tojson` both turn a width argument into the string they
+  # indent with (issue #63): int/BigInt widths become that many spaces
+  # (non-positive collapses to ""), True becomes one space. `invalid`
+  # builds the type error each filter raises for a width it can't use.
+  private def self.indent_unit(value : AnyValue, &invalid : AnyValue -> TemplateError) : String
+    case raw = value.raw
+    when Int64          then raw <= 0 ? "" : " " * raw.to_i32
+    when Bool           then raw ? " " : ""
+    when BigIntValue    then (raw.negative? || raw.zero?) ? "" : " " * 64
+    when String, Markup then stringify(value)
+    else                     raise invalid.call(value)
+    end
   end
 
   # The `attribute=` argument of the filters that read one attribute of each
@@ -277,22 +293,15 @@ module KrikriJinja
     end
   end
 
-  private def self.stable_sort(items : Array(AnyValue), reverse : Bool = false, &cmp : (AnyValue, AnyValue -> Int32)) : Array(AnyValue)
+  # The one stable sort shared by every filter that orders values (issue
+  # #63): tagging each element with its original index breaks ties, so equal
+  # keys keep their input order the way Python's sorted() does.
+  private def self.stable_sort(items : Array(T), reverse : Bool = false, &cmp : (T, T -> Int32)) : Array(T) forall T
     decorated = items.map_with_index { |item, i| {item, i} }
-    i = 1
-    while i < decorated.size
-      j = i
-      while j > 0
-        c = if reverse
-              cmp.call(decorated[j - 1][0], decorated[j][0])
-            else
-              cmp.call(decorated[j][0], decorated[j - 1][0])
-            end
-        break unless c < 0
-        decorated[j - 1], decorated[j] = decorated[j], decorated[j - 1]
-        j -= 1
-      end
-      i += 1
+    decorated.sort! do |a, b|
+      comparison = cmp.call(a[0], b[0])
+      comparison = -comparison if reverse
+      comparison == 0 ? a[1] <=> b[1] : comparison
     end
     decorated.map(&.[0])
   end
@@ -314,13 +323,9 @@ module KrikriJinja
     # with their operands the way Python reports them.
     ordered = reverse ? keys.reverse : keys
     ordered.each_cons_pair { |left, right| compare_values(right, left) }
-    decorated = items.map_with_index { |item, index| {item, keys[index], index} }
-    decorated.sort! do |a, b|
-      comparison = compare_values(a[1], b[1])
-      comparison = -comparison if reverse
-      comparison == 0 ? a[2] <=> b[2] : comparison
-    end
-    AnyValue.new(decorated.map(&.[0]))
+    paired = items.zip(keys)
+    sorted = stable_sort(paired, reverse: reverse) { |a, b| compare_values(a[1], b[1]) }
+    AnyValue.new(sorted.map(&.[0]))
   end
 
   register_filter("sum") do |v, args, kwargs, c|
@@ -430,6 +435,23 @@ module KrikriJinja
     end
     AnyValue.new(replace_limited(s, old, new, count))
   end
+
+  # len() shared by truncate's two length checks - the `end` operand and the
+  # value itself (issue #63).
+  private def self.truncate_len(value : AnyValue) : Int64
+    case raw = value.raw
+    when String     then raw.size.to_i64
+    when Markup     then raw.value.size.to_i64
+    when Array      then raw.size.to_i64
+    when Hash       then raw.size.to_i64
+    when TupleValue then raw.items.size.to_i64
+    when RangeValue then raw.length
+    else
+      label = KrikriJinja.type_label(value)
+      raise TemplateError.new("object of type '#{label}' has no len()", 0, kind: ErrorKind::Type)
+    end
+  end
+
   register_filter("truncate") do |v, args, kwargs, _c|
     length_raw = if a0 = args[0]?
                    a0.raw
@@ -446,14 +468,7 @@ module KrikriJinja
                 nil
               end
     end_str = end_raw.as?(String) || "..."
-    end_len = case r = end_raw
-              when nil        then 3i64
-              when String     then r.size.to_i64
-              when Array      then r.size.to_i64
-              when Hash       then r.size.to_i64
-              when TupleValue then r.items.size.to_i64
-              else                 raise TemplateError.new("object of type '#{KrikriJinja.type_label(AnyValue.new(r))}' has no len()", 0, kind: ErrorKind::Type)
-              end
+    end_len = end_raw.nil? ? 3i64 : truncate_len(AnyValue.new(end_raw))
     leeway = (args[3]?.try(&.raw.as?(Int64)) || kwargs["leeway"]?.try(&.raw.as?(Int64)) || 5i64)
     case length_raw
     when Int64
@@ -474,17 +489,7 @@ module KrikriJinja
            when Markup then r.value
            else             nil
            end
-    vlen = if body
-             body.size.to_i64
-           else
-             case r = v.raw
-             when Array      then r.size.to_i64
-             when Hash       then r.size.to_i64
-             when TupleValue then r.items.size.to_i64
-             when RangeValue then r.length
-             else                 raise TemplateError.new("object of type '#{KrikriJinja.type_label(AnyValue.new(r))}' has no len()", 0, kind: ErrorKind::Type)
-             end
-           end
+    vlen = truncate_len(v)
     s = body || stringify(v)
     killwords = bool_option(args[1]? || kwargs["killwords"]?)
     result = if vlen <= length_raw.as(Int64 | Float64).to_i64 + leeway
@@ -519,24 +524,11 @@ module KrikriJinja
     end
     markup = v.raw.is_a?(Markup)
     width_arg = args[0]? || kwargs["width"]?
-    unit = "    "
-    if w = width_arg
-      case raw = w.raw
-      when Int64
-        next (markup ? v : AnyValue.new(stringify(v))) if raw <= 0
-        unit = " " * raw.to_i32
-      when Bool
-        next (markup ? v : AnyValue.new(stringify(v))) unless raw
-        unit = " "
-      when BigIntValue
-        next (markup ? v : AnyValue.new(stringify(v))) if raw.negative? || raw.zero?
-        unit = " " * 64
-      when String, Markup
-        unit = stringify(w)
-      else
-        raise TemplateError.new("can't multiply sequence by non-int of type '#{KrikriJinja.type_label(w)}'", 0, kind: ErrorKind::Type)
-      end
-    end
+    unit = if w = width_arg
+             indent_unit(w) { |bad| TemplateError.new("can't multiply sequence by non-int of type '#{KrikriJinja.type_label(bad)}'", 0, kind: ErrorKind::Type) }
+           else
+             "    "
+           end
     first = bool_option(args[1]? || kwargs["first"]? || kwargs["indentfirst"]?)
     blank = bool_option(args[2]? || kwargs["blank"]?)
     if unit.empty?
@@ -767,8 +759,7 @@ module KrikriJinja
   register_filter("xmlattr") do |v, args, kwargs, c|
     raw = v.raw
     raise TemplateError.new("xmlattr expects a mapping", 0, kind: ErrorKind::Type) unless raw.is_a?(Hash)
-    autospace_arg = args[0]? || kwargs["autospace"]?
-    autospace = autospace_arg ? truthy?(autospace_arg) : true
+    autospace = bool_option(args[0]? || kwargs["autospace"]?, true)
     pieces = [] of String
     raw.each do |k, x|
       key_val = KrikriJinja.decode_key(k)
@@ -799,11 +790,7 @@ module KrikriJinja
             else
               79i64
             end
-    break_long = if b = args[1]? || kwargs["break_long_words"]?
-                   truthy?(b)
-                 else
-                   true
-                 end
+    break_long = bool_option(args[1]? || kwargs["break_long_words"]?, true)
     wrap_arg = args[2]? || kwargs["wrapstring"]?
     wrapstring = if wr = wrap_arg
                    if wr.raw.nil?
@@ -817,11 +804,7 @@ module KrikriJinja
     # break_on_hyphens is accepted (documented argument); hyphen splitting is
     # not implemented (known gap).
     raise TemplateError.new("invalid width #{width} (must be > 0)", 0, kind: ErrorKind::Runtime) unless width > 0
-    break_on_hyphens = if bh = args[3]? || kwargs["break_on_hyphens"]?
-                         truthy?(bh)
-                       else
-                         true
-                       end
+    break_on_hyphens = bool_option(args[3]? || kwargs["break_on_hyphens"]?, true)
     result = stringify(v).split('\n').map do |line|
       chunks = wordwrap_chunks(line, break_on_hyphens)
       if !chunks.empty? && (bad = width_invalid)
@@ -873,19 +856,14 @@ module KrikriJinja
     by = by_arg ? stringify(by_arg) : "key"
     reverse = bool_option(args[2]? || kwargs["reverse"]?)
     entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
-    decorated = entries.map_with_index { |e, i| {e, i} }
-    decorated.sort! do |a, b|
-      ea = a[0].raw.as(TupleValue)
-      eb = b[0].raw.as(TupleValue)
-      ka = ea.items[by == "value" ? 1 : 0]
-      kb = eb.items[by == "value" ? 1 : 0]
-      ka = sort_key(ka, case_sensitive)
-      kb = sort_key(kb, case_sensitive)
-      cmp = compare_values(ka, kb)
-      cmp = reverse ? -cmp : cmp
-      cmp == 0 ? a[1] <=> b[1] : cmp
+    sorted = stable_sort(entries, reverse: reverse) do |a, b|
+      ea = a.raw.as(TupleValue)
+      eb = b.raw.as(TupleValue)
+      ka = sort_key(ea.items[by == "value" ? 1 : 0], case_sensitive)
+      kb = sort_key(eb.items[by == "value" ? 1 : 0], case_sensitive)
+      compare_values(ka, kb)
     end
-    AnyValue.new(decorated.map(&.[0]))
+    AnyValue.new(sorted)
   end
   register_filter("filesizeformat") do |v, args, kwargs, _c|
     binary = bool_option(kwargs["binary"]? || args[0]?)
@@ -927,8 +905,7 @@ module KrikriJinja
   register_filter("urlize") do |v, args, kwargs, c|
     text = stringify(v)
     trim_arg = args[0]? || kwargs["trim_url_limit"]?
-    nofollow_arg = args[1]? || kwargs["nofollow"]?
-    nofollow = nofollow_arg ? truthy?(nofollow_arg) : false
+    nofollow = bool_option(args[1]? || kwargs["nofollow"]?)
     target_arg = args[2]? || kwargs["target"]?
     target = target_arg.try(&.raw.as?(String))
     rel_arg = args[3]? || kwargs["rel"]?
@@ -1267,12 +1244,9 @@ module KrikriJinja
     when Array
       "[#{raw.map { |x| pprint_value(x) }.join(", ")}]"
     when Hash
-      pairs = raw.to_a.map_with_index { |(k, x), i| {KrikriJinja.decode_key(k), x, i} }
-      pairs.sort! do |a, b|
-        cmp = pprint_key_cmp(a[0], b[0])
-        cmp == 0 ? a[2] <=> b[2] : cmp
-      end
-      "{" + pairs.map { |k, x, _| "#{pprint_value(k)}: #{pprint_value(x)}" }.join(", ") + "}"
+      pairs = raw.to_a.map { |(k, x)| {KrikriJinja.decode_key(k), x} }
+      ordered = stable_sort(pairs) { |a, b| pprint_key_cmp(a[0], b[0]) }
+      "{" + ordered.map { |k, x| "#{pprint_value(k)}: #{pprint_value(x)}" }.join(", ") + "}"
     else
       stringify_repr(value)
     end
@@ -1755,19 +1729,8 @@ module KrikriJinja
   def self.to_json_value(v : AnyValue, indent : AnyValue? = nil) : String
     prefix : String? = nil
     if indent_arg = indent
-      case raw = indent_arg.raw
-      when Nil
-        prefix = nil
-      when Bool
-        prefix = raw ? " " : ""
-      when Int64
-        prefix = raw <= 0 ? "" : " " * raw.to_i32
-      when BigIntValue
-        prefix = raw.negative? || raw.zero? ? "" : " " * 64
-      when String, Markup
-        prefix = stringify(indent_arg)
-      else
-        raise TemplateError.new("indent must be int or str", 0, kind: ErrorKind::Type)
+      unless indent_arg.raw.nil?
+        prefix = indent_unit(indent_arg) { TemplateError.new("indent must be int or str", 0, kind: ErrorKind::Type) }
       end
     end
     String.build do |io|
