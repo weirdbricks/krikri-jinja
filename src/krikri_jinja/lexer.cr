@@ -275,6 +275,27 @@ module KrikriJinja
       nil
     end
 
+    # The one quoted-string scanner: the opening quote sits at char index
+    # `i` of `src`; returns the char index of the closing quote, or nil when
+    # the literal is never closed. A backslash escapes the next character,
+    # so an escaped quote does not end the literal. Char-level throughout -
+    # the byte-level tag scan converts around it rather than re-scanning.
+    def self.scan_quoted_string(src : String, i : Int32) : Int32?
+      quote = src[i]
+      j = i + 1
+      while j < src.size
+        ch = src[j]
+        if ch == '\\' && j + 1 < src.size
+          j += 2
+        elsif ch == quote
+          return j
+        else
+          j += 1
+        end
+      end
+      nil
+    end
+
     # Finds the tag closer starting at `start`, skipping quoted strings and
     # balancing braces when the closer itself starts with "}".
     # Returns the tag's content end, whether it closed with a `-` strip
@@ -315,12 +336,12 @@ module KrikriJinja
       while i < src_size
         c = p[i]
         if c == '\''.ord || c == '"'.ord
-          quote = c
-          i += 1
-          while i < src_size && p[i] != quote
-            i += p[i] == '\\'.ord ? 2 : 1
+          close = scan_quoted_string(src, src.byte_index_to_char_index(i).not_nil!)
+          if close
+            i = src.char_index_to_byte_index(close).not_nil! + 1
+          else
+            i = src_size
           end
-          i += 1
         elsif c == '{'.ord
           depth += 1 if balance
           i += 1
@@ -699,13 +720,7 @@ module KrikriJinja
     end
 
     private def string_closed?(src : String, start : Int32) : Bool
-      quote = src[start]
-      i = start + 1
-      while i < src.size
-        return true if src[i] == quote
-        i += src[i] == '\\' ? 2 : 1
-      end
-      false
+      !Lexer.scan_quoted_string(src, start).nil?
     end
 
     private def read_operator(src, i, toks, line) : Int32
@@ -745,47 +760,23 @@ module KrikriJinja
     # A backslash still pairs with the next character, so an escaped quote
     # does not end the literal, but both characters are kept as written.
     private def read_verbatim_string(src, i, toks, line) : Int32
-      quote = src[i]
-      i += 1
-      buf = String::Builder.new
-      while i < src.size
-        ch = src[i]
-        if ch == '\\' && i + 1 < src.size
-          buf << ch << src[i + 1]
-          i += 2
-        elsif ch == quote
-          i += 1
-          break
-        else
-          buf << ch
-          i += 1
-        end
+      close = Lexer.scan_quoted_string(src, i)
+      if close
+        toks << Token.new(TokenType::String, src[(i + 1)...close], line)
+        close + 1
+      else
+        toks << Token.new(TokenType::String, src[(i + 1)..], line)
+        src.size
       end
-      toks << Token.new(TokenType::String, buf.to_s, line)
-      i
     end
 
     private def read_string(src, i, toks, line) : Int32
-      quote = src[i]
-      i += 1
-      start = i
-      while i < src.size
-        ch = src[i]
-        if ch == '\\' && i + 1 < src.size
-          i += 2
-        elsif ch == quote
-          raw = src[start...i]
-          i += 1
-          toks << Token.new(TokenType::String,
-            KrikriJinja.decode_literal(raw, strict: true, line: line), line)
-          return i
-        else
-          i += 1
-        end
-      end
+      start = i + 1
+      close = Lexer.scan_quoted_string(src, i)
+      raw = close ? src[start...close] : src[start..]
       toks << Token.new(TokenType::String,
-        KrikriJinja.decode_literal(src[start...i], strict: true, line: line), line)
-      i
+        KrikriJinja.decode_literal(raw, strict: true, line: line), line)
+      close ? close + 1 : src.size
     end
 
     private def read_number(src, i, toks, line, after_dot = false) : Int32
