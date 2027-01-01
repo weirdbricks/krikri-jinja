@@ -1,3 +1,5 @@
+require "big"
+
 module KrikriJinja
   # Render-time values: a JSON::Any-style wrapper so arrays/hashes can hold
   # arbitrary values (Crystal cannot express recursive type aliases).
@@ -299,6 +301,13 @@ module KrikriJinja
 
     def self.parse(value : String) : Int64 | BigIntValue
       value.to_i64? || new(value)
+    end
+
+    # Digit text of a 0x/0o/0b literal (prefix stripped) in *radix*: an
+    # Int64 when it fits, otherwise a BigIntValue - the single conversion
+    # point for radix integer literals.
+    def self.parse_radix(digits : String, radix : Int32) : Int64 | BigIntValue
+      digits.to_i64?(radix) || new(BigInt.new(digits, radix).to_s)
     end
 
     def initialize(@value : String)

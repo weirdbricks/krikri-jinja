@@ -63,6 +63,21 @@
   "data": {}
  },
  {
+  "name": "wide radix literals",
+  "template": "{{ 0xdeadbeefdeadbeef }} {{ 0o7777777777777777777777 }} {{ 0b11111111111111111111111111111111111111111111111111111111111111111111 }}",
+  "data": {}
+ },
+ {
+  "name": "radix int64 boundary",
+  "template": "{{ 0x7fffffffffffffff }} {{ 0x8000000000000000 }}",
+  "data": {}
+ },
+ {
+  "name": "radix arithmetic",
+  "template": "{{ 0xdeadbeefdeadbeef + 1 }} {{ -0x10 }} {{ 0x10 ** 2 }}",
+  "data": {}
+ },
+ {
   "name": "negative float",
   "template": "{{ -2.5 }} {{ 1e3 }}",
   "data": {}

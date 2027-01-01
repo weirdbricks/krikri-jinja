@@ -40,6 +40,9 @@ add("dict repr", "{{ {'a': 1, 'b': 'x'} }}")
 add("adjacent strings", "{{ 'ab' 'cd' }}")
 add("string escapes", "{{ 'a\\tb\\n\\'q\\'' }}")
 add("hex oct bin", "{{ 0x1f }} {{ 0o17 }} {{ 0b101 }}")
+add("wide radix literals", "{{ 0xdeadbeefdeadbeef }} {{ 0o7777777777777777777777 }} {{ 0b" + "1" * 68 + " }}")
+add("radix int64 boundary", "{{ 0x7fffffffffffffff }} {{ 0x8000000000000000 }}")
+add("radix arithmetic", "{{ 0xdeadbeefdeadbeef + 1 }} {{ -0x10 }} {{ 0x10 ** 2 }}")
 add("negative float", "{{ -2.5 }} {{ 1e3 }}")
 
 # --- arithmetic ----------------------------------------------------------
