@@ -49,8 +49,8 @@ cases.each do |case_json|
     output = engine.render_string(template, vars)
     puts({"name": name, "output": output, "error": nil}.to_json)
   rescue e : KrikriJinja::TemplateError
-    puts({"name": name, "output": nil, "error": "TemplateError: #{e.message}", "error_kind": e.kind.to_s.downcase, "error_json": e.to_json}.to_json)
+    puts({"name": name, "output": nil, "error": "TemplateError: #{e.message}"}.to_json)
   rescue e : Exception
-    puts({"name": name, "output": nil, "error": "#{e.class}: #{e.message}", "error_kind": "runtime"}.to_json)
+    puts({"name": name, "output": nil, "error": "#{e.class}: #{e.message}"}.to_json)
   end
 end
