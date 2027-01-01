@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Renders compare/cases.json with real Jinja2; prints JSON lines:
-{"name": ..., "output": ..., "error": ...}
+{"name": ..., "output": ..., "error": ...} - "output" is null and "error"
+is "ExceptionName: message" when rendering fails, otherwise "error" is null
+and no other fields are emitted (krikri #80 dropped the extra error_kind).
 """
 import json
 import re
@@ -65,6 +67,4 @@ for case in cases:
         output = ADDR.sub(r"\g<1>0", output)
         print(json.dumps({"name": name, "output": output, "error": None}))
     except Exception as e:  # noqa: BLE001 - we record errors as results
-        error_kind = "undefined" if type(e).__name__ == "UndefinedError" else "runtime"
-        print(json.dumps({"name": name, "output": None, "error": f"{type(e).__name__}: {e}",
-                          "error_kind": error_kind}))
+        print(json.dumps({"name": name, "output": None, "error": f"{type(e).__name__}: {e}"}))

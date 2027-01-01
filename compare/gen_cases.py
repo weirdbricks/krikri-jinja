@@ -33,12 +33,10 @@ _seen_names = set()
 
 
 def add(name, template, data=None, templates=None, expected_divergence=None, **env):
-    # duplicate names silently collapse in compare.py, hiding cases
+    # duplicate names silently collapse in compare.py, hiding cases; fail
+    # loudly instead of the old silent "#2" rename (krikri #103)
     if name in _seen_names:
-        i = 2
-        while f"{name}#{i}" in _seen_names:
-            i += 1
-        name = f"{name}#{i}"
+        raise ValueError(f"duplicate case name: {name}")
     _seen_names.add(name)
     case = {"name": name, "template": template, "data": data or {}}
     if templates:
@@ -48,6 +46,13 @@ def add(name, template, data=None, templates=None, expected_divergence=None, **e
     if env:
         case["env"] = env
     cases.append(case)
+
+
+def add_all(prefix, templates, data=None, **env):
+    # names a list of templates as "<prefix> <index>", replacing the
+    # `for i, template in enumerate([...])` boilerplate (krikri #103)
+    for i, template in enumerate(templates):
+        add(f"{prefix} {i}", template, data, **env)
 
 
 # --- literals and output ------------------------------------------------
@@ -229,7 +234,6 @@ add("extends chain", "{% extends 'child.html' %}", templates={
 add("include", "A {% include 'partial.html' %}", {"x": 7}, templates={"partial.html": "P={{ x }}"})
 add("include missing", "{% include 'nope.html' ignore missing %}ok")
 add("include fallback", "{% include ['missing.html', 'b.html'] %}", templates={"b.html": "B"})
-include_ctx = True
 add("include without context", "{% include 'p.html' without context %}", {"x": 7}, templates={"p.html": "{{ x | default('none') }}"})
 add("import", "{% import 'module.html' as m %}{{ m.double(21) }} {{ m.answer }}", templates={
     "module.html": "{% macro double(v) %}{{ v * 2 }}{% endmacro %}{% set answer = 42 %}"})
@@ -252,7 +256,6 @@ add("float exponent", "{{ 1e20 }} {{ 1e-5 }} {{ 123456789012345678.0 }}")
 add("big int", "{{ 2 ** 62 }}")
 add("int div zero", "{{ 1 // 0 }}")
 add("mod zero", "{{ 1 % 0 }}")
-add("float div zero", "{{ 1 / 0 }}")
 add("bool arith", "{{ true + true }} {{ true * 3 }}")
 add("mixed eq", "{{ 1 == 1.0 }} {{ true == 1 }} {{ 0 == false }} {{ '1' == 1 }}")
 add("none compare error", "{{ 1 < none }}")
@@ -366,8 +369,8 @@ add("selectattr missing", "{{ users | selectattr('zz') | length }}", {"users": [
 add("map default", "{{ users | map(attribute='age', default=0) | join(',') }}",
     {"users": [{"age": 3}, {"name": "x"}]})
 add("first filter undefined", "{{ missing | first | default('d') }}")
-add("dictsort case", "{{ {'B': 1, 'a': 2} | dictsort | map('first') | join(',') }}", {"unused": 0})
-add("dictsort case sensitive", "{{ {'B': 1, 'a': 2} | dictsort(case_sensitive=true) | map(attribute='0') | join(',') }}", {"unused": 0})
+add("dictsort case", "{{ {'B': 1, 'a': 2} | dictsort | map('first') | join(',') }}")
+add("dictsort case sensitive", "{{ {'B': 1, 'a': 2} | dictsort(case_sensitive=true) | map(attribute='0') | join(',') }}")
 
 # --- tests: edge inputs -----------------------------------------------------
 add("divisibleby zero", "{{ 4 is divisibleby 0 }}")
@@ -405,7 +408,6 @@ add("macro set not leak", "{% macro m() %}{% set zz = 1 %}{% endmacro %}{{ m() }
 add("macro default expr", "{% set base = 10 %}{% macro m(v=base) %}{{ v }}{% endmacro %}{{ m() }}", {"base": 10})
 add("call with args macro", "{% macro listit(items) %}{% for i in items %}[{{ caller(i) }}]{% endfor %}{% endmacro %}{% call(v) listit([1,2]) %}{{ v * 2 }}{% endcall %}")
 add("set attr dict", "{% set d = {} %}{% set d.k = 'v' %}{{ d.k }}")
-d1 = {"d": {"counter": 0}}
 add("set item list", "{% set l = [1,2] %}{% set l[0] = 9 %}{{ l | join(',') }}")
 add("with nesting", "{% with a = 1 %}{% with b = 2 %}{{ a + b }}{% endwith %}{% endwith %}")
 add("with shadow", "{% set a = 1 %}{% with a = 2 %}{{ a }}{% endwith %}{{ a }}")
@@ -455,9 +457,9 @@ add("escape non string", "{{ 5 | escape }}|{{ none | escape }}", autoescape=True
 add("expr multiline", "{{\n  1 +\n  2\n}}")
 add("comment inside expr", "{{ 1 + # c\n 2 }}")
 add("double pipe", "{{ 'a' | upper | lower }}")
-add("filter on call", "{{ m() | upper }}", templates={}, data={})
+add("filter on call", "{{ m() | upper }}")
 add("getattr chain call", "{{ users | map(attribute='n') | list | first }}", {"users": [{"n": "x"}]})
-add("ternary in arg", "{{ m(x if true else 'y') }}", data={})
+add("ternary in arg", "{{ m(x if true else 'y') }}")
 add("deep nesting", "{% if true %}{% if true %}{% if true %}deep{% endif %}{% endif %}{% endif %}")
 add("empty template", "")
 add("only comment", "{# nothing #}")
@@ -546,7 +548,6 @@ add("groupby multiple loops", "{% for g in items | groupby('k') %}{% for v in g.
     {"items": [{"k": "a", "v": 1}, {"k": "a", "v": 2}, {"k": "b", "v": 3}]})
 add("groupby sort reversed", "{% for g in items | groupby('k') %}{{ g.grouper }};{% endfor %}",
     {"items": [{"k": "b", "v": 1}, {"k": "a", "v": 2}]})
-add("unique casefold", "{{ ['a','A','b'] | unique | join(',') }}")
 add("min casefold attr", "{{ users | min(attribute='n', case_sensitive=False) }}",
     {"users": [{"n": "B"}, {"n": "a"}]})
 add("sort numeric strings", "{{ ['10', '9', '2'] | sort | join(',') }}")
@@ -832,7 +833,6 @@ add("comparison chain", "{{ 1 < 2 < 3 }} {{ 1 < 2 > 3 }}")
 add("precedence mixed", "{{ 2 + 3 * 4 }} {{ (2 + 3) * 4 }} {{ 2 ** 3 * 4 }}")
 add("float int compare", "{{ 1.0 < 2 }} {{ 2 > 1.5 }}")
 add("negative floor div", "{{ -7 // 2 }} {{ 7 // -2 }} {{ -7.0 // 2 }}")
-add("negative mod float", "{{ -7.5 % 2 }} {{ 7.5 % -2 }}")
 add("pow zero", "{{ 5 ** 0 }} {{ 0 ** 0 }} {{ 0 ** 2 }}")
 add("pow negative base", "{{ (-2) ** 3 }} {{ (-2) ** 2 }}")
 add("unary minus filter", "{{ -4.7 | abs }} {{ -(4.7 | abs) }}")
@@ -871,15 +871,12 @@ add("escape non string 2", "{{ 5 | escape }}", autoescape=False)
 add("nested with shadow", "{% with x = 1 %}{% with x = 2 %}{{ x }}{% endwith %}{{ x }}{% endwith %}")
 add("set in with leaks", "{% with x = 1 %}{% set y = 2 %}{% endwith %}{{ x | default('d') }}{{ y | default('d') }}")
 add("dict key dotted access", "{{ d.'k' }}")
-add("getitem chained", "{{ d['a']['b'] }}", {"d": {"a": {"b": "c"}}})
 add("attr of list result", "{{ [1,2] | first + 1 }}")
-add("concat with int", "{{ 'a' ~ 1 ~ true ~ none }}")
 add("if elif", "{% if false %}a{% elif true %}b{% else %}c{% endif %}")
 add("if elif chain", "{% if false %}a{% elif false %}b{% elif true %}c{% else %}d{% endif %}")
 add("filter block no filter args", "{% filter upper %}ab{% endfilter %}")
 add("filter block chained", "{% filter upper | trim %} ab {% endfilter %}|")
 add("expression in attribute arg", "{{ users | map(attribute='n') | join(',') }}", {"users": [{"n": "x"}, {"n": "y"}]})
-add("boolean keys in json data 2", "{{ m['true'] }} {{ m[true] }}", {"m": {"true": "A"}})
 
 
 # ================= edge-case expansion (round 4) =================
@@ -912,7 +909,6 @@ add("tojson nested indent", "{{ {'a': [1, {'b': 2}]} | tojson(indent=2) }}")
 add("filesizeformat tiny binary", "{{ 512 | filesizeformat(true) }}")
 add("filesizeformat big binary", "{{ 1048576 | filesizeformat(true) }}")
 add("center filter", "{{ 'a' | center(5) }}|{{ 'ab' | center(6) }}|")
-add("indent blank", "{{ 'a\\n\\nb' | indent(2) }}|")
 add("replace regex special", "{{ 'a+b' | replace('+', '-') }}")
 add("trim single char", "{{ 'xx' | trim('x') }}|")
 add("title filter digits", "{{ '2nd abc' | title }}")
@@ -970,7 +966,6 @@ add("undefined not", "{{ not missing }} {{ not missing.attr }}")
 
 # --- statements: round 3 ----------------------------------------------------
 add("for if filter else", "{% for x in [1,2,3] if x > 1 %}{{ x }}{% else %}e{% endfor %}")
-add("set multiple", "{% set a, b = 1, 2 %}{{ a }}{{ b }}")
 add("set attr namespace", "{% set ns = namespace() %}{% set ns.v = 5 %}{{ ns.v }}")
 add("set item dict", "{% set d = {'a': 1} %}{% set d['b'] = 2 %}{{ d | dictsort | join(',') }}")
 add("with scope nested var", "{% with x = 1 %}{% set y = x + 1 %}{{ y }}{% endwith %}{{ y | default('d') }}")
@@ -1015,7 +1010,6 @@ add("include with context", "{% set v = 'cv' %}{% include 'p.html' %}", {"x": "d
     "p.html": "{{ x | default('none') }}"})
 add("include without context r2", "{% include 'p.html' without context %}", {"x": "dv"}, templates={
     "p.html": "{{ x | default('none') }}"})
-add("include ignore missing single", "{% include 'nope.html' ignore missing %}ok")
 add("import set from module", "{% import 'm.html' as m %}{{ m.v }}", templates={
     "m.html": "{% set v = 42 %}"})
 add("from import multiple alias", "{% from 'm.html' import a, b as bb %}{{ a }}{{ bb }}", templates={
@@ -1050,9 +1044,7 @@ add("nested quotes in dict", "{{ {'a': 'x', 'b': \"y\"} }}")
 add("comment in expression", "{{ 1 + # c }}")
 add("trailing comma dict", "{{ {'a': 1,} }}")
 add("trailing comma list", "{{ [1, 2,] }}")
-add("unterminated string error", "{{ 'abc }}")
 add("unterminated tag error", "{{ abc")
-add("unclosed if error", "{% if true %}x")
 add("unexpected endraw", "{% raw %}x")
 add("nested brackets", "{{ [[1], [2]] | length }}")
 add("negative index slice", "{{ 'abc'[-2:] }} {{ [1,2,3][-2:] }}")
@@ -1063,11 +1055,9 @@ add("chained getitem call", "{{ d['a'] }}", {"d": {"a": [1, 2]}})
 # --- autoescape: round 3 -------------------------------------------------------------
 add("autoescape include", "{% include 'p.html' %}", {"v": "<x>"}, autoescape=True, templates={
     "p.html": "{{ v }}"})
-add("autoescape macro param", "{% macro m(v) %}{{ v }}{% endmacro %}{{ m('<x>') }}", autoescape=True)
 add("autoescape join sep", "{{ ['<a>', '<b>'] | join('<') }}", autoescape=True)
 add("autoescape concat markup", "{{ '<a>' | safe ~ 'b' }}", autoescape=True)
 add("escape markup safe", "{{ '<x>' | escape | safe }}", autoescape=False)
-add("autoescape default undefined", "{{ missing | default('<d>') }}", autoescape=True)
 
 # --- globals: round 2 ------------------------------------------------------------------
 add("range negative step", "{% for i in range(5, 0, -2) %}{{ i }}{% endfor %}")
@@ -1098,9 +1088,6 @@ add("int garbage base", "{{ 'zz' | int(base=36) }}")
 add("float nan literal", "{{ none if false else 1 }}")
 add("replace no args", "{{ 'a' | replace }}")
 add("tojson set", "{{ {1, 2} | tojson }}")
-add("min mixed error", "{{ [1, 'a'] | min }}")
-add("max mixed error", "{{ [1, 'a'] | max }}")
-add("sort mixed error", "{{ [1, 'a'] | sort }}")
 add("dictsort on list", "{{ [1] | dictsort }}")
 add("join on int", "{{ 5 | join(',') }}")
 add("batch on int", "{{ 5 | batch(2) | length }}")
@@ -1265,7 +1252,6 @@ add("str find negative", "{{ 'abcabc'.find('b', -3) }} {{ 'abc'.find('b', 5) }}"
 add("str split maxsplit zero", "{{ 'a,b,c'.split(',', 0) | join('|') }}")
 add("str rsplit maxsplit zero", "{{ 'a,b,c'.rsplit(',', 0) | join('|') }}")
 add("str count zero sub", "{{ 'abc'.count('') }}")
-add("str replace empty old", "{{ 'abc'.replace('', '-') }}")
 add("str ljust zero", "{{ 'a'.ljust(0) }}|")
 add("str center small", "{{ 'abc'.center(2) }}")
 add("str zfill zero", "{{ 'a'.zfill(0) }}")
@@ -1426,8 +1412,6 @@ add("caller param shadow", "{% macro m(caller) %}{{ caller }}{% endmacro %}{{ m(
 add("include same twice", "{% include 'p.html' %}{% include 'p.html' %}", templates={"p.html": "x"})
 add("extends empty child block", "{% extends 'base.html' %}{% block b %}{% endblock %}tail", templates={
     "base.html": "S{% block b %}D{% endblock %}E"})
-add("nested blocks three deep", "{% extends 'base.html' %}{% block inner %}X{% endblock %}", templates={
-    "base.html": "{% block outer %}O({% block inner %}D{% endblock %}){% endblock %}"})
 add("block override in nested for", "{% extends 'base.html' %}{% block b %}C{% endblock %}", templates={
     "base.html": "{% for i in [1,2] %}{% block b %}D{% endblock %}{% endfor %}"})
 add("import macro calls macro", "{% import 'm.html' as m %}{{ m.outer() }}", templates={
@@ -1467,7 +1451,6 @@ add("paren precedence", "{{ (2 + 3) % 4 * 2 }}")
 
 # --- undefined / errors ------------------------------------------------------------
 add("undefined filter with args", "{{ missing | replace('a', 'b') | default('d') }}")
-add("undefined getitem default", "{{ missing['k'] | default('d') }}")
 add("undefined in loop else", "{% for x in missing %}{{ x }}{% else %}e{% endfor %}")
 add("undefined attr in test", "{{ missing.x is defined }}")
 add("undefined slice default", "{{ missing[1:2] | default('d') }}")
@@ -1665,12 +1648,9 @@ add("sum mixed int float", "{{ [1, 2.5] | sum }}")
 add("abs big", "{{ -1e308 | abs }}")
 
 # --- errors: shapes ----------------------------------------------------------------------
-add("undefined call error", "{{ missing() }}")
 add("int call error", "{{ (5)() }}")
-add("string call error", "{{ 'a'() }}")
 add("add list int error", "{{ [1] + 1 }}")
 add("compare dict num error", "{{ {'a': 1} < 2 }}")
-add("mod string error", "{{ 'a' % 2 }}")
 add("unpack dict error", "{% for a, b in {'x': 1} %}{{ a }}{% endfor %}")
 
 # --- misc: round 5 -------------------------------------------------------------------------
@@ -1716,7 +1696,7 @@ add("tojson deep indent", "{{ {'a': {'b': {'c': 1}}} | tojson(indent=4) }}")
 add("trim only end chars", "{{ 'xxax' | trim('x') }}")
 add("striptags comment", "{{ 'a<!-- c -->b' | striptags }}")
 add("striptags br", "{{ 'a<br/>b' | striptags }}")
-add("wordcount unicode", "{{ 'h\u00e9llo w' | wordcount }}")
+add("wordcount unicode short word", "{{ 'h\u00e9llo w' | wordcount }}")
 add("filesizeformat float", "{{ 1536.0 | filesizeformat }}")
 add("urlencode dict multi", "{{ {'a': 1, 'b': 2} | urlencode }}")
 add("center negative width", "{{ 'ab' | center(-1) }}")
@@ -1767,7 +1747,6 @@ add("sum big chain", "{{ [9223372036854775807, 9223372036854775807, 1] | sum }}"
 add("deep undefined chain error", "{{ a.b.c.d }}", {"a": {}})
 add("filter on int error", "{{ 5 | upper }}")
 add("test on undefined error", "{{ missing is eq 1 }}", undefined="strict")
-add("slice str step float", "{{ 'abc'[::step] }}", {"step": 1.5})
 add("call int attr", "{{ (5).foo() }}")
 add("joiner in nested loop", "{% for a in [1] %}{% for b in [1,2] %}{% set j = joiner(',') %}{{ j() }}{{ b }}{% endfor %}{% endfor %}")
 
@@ -1832,10 +1811,7 @@ add("eq markup string", "{{ ('x' | safe) == 'x' }}", autoescape=False)
 
 # --- loop edge: round 4 -------------------------------------------------------------
 add("loop over dict items order", "{% for k in {'b': 1, 'a': 2} %}{{ k }}{% endfor %}")
-add("for with recursive flag no use", "{% for i in [1,2] recursive %}{{ i }}{% endfor %}")
 add("loop.length constant", "{% for i in [1,2,3] %}{{ loop.length }}-{% endfor %}")
-add("nested recursive depth", "{% for i in data recursive %}{{ loop.depth }}{{ loop(i.c) if i.c }}{% endfor %}",
-    {"data": [{"c": [{"c": [{"c": []}]}]}]})
 add("loop cycle two same", "{% for i in [1,2,3] %}{{ loop.cycle('x', 'x') }}{% endfor %}")
 add("for unpack deeper error", "{% for (a, b), c in [[(1, 2), 3, 4]] %}{{ a }}{% endfor %}")
 add("loop previtem in filtered", "{% for x in [1,2,3] if x != 2 %}{{ loop.previtem | default('-') }}{% endfor %}")
@@ -1849,8 +1825,6 @@ add("include inside macro", "{% macro m() %}{% include 'p.html' %}{% endmacro %}
     "p.html": "P"})
 add("import with context macro", "{% set g = 'G' %}{% import 'm.html' as m with context %}{{ m.h() }}", templates={
     "m.html": "{% macro h() %}{{ g | default('none') }}{% endmacro %}"})
-add("block in loop child override", "{% extends 'base.html' %}{% block b %}C{% endblock %}", templates={
-    "base.html": "{% for i in [1,2] %}{% block b %}D{% endblock %}{% endfor %}"})
 add("from import same name twice", "{% from 'm.html' import v, v %}{{ v }}", templates={
     "m.html": "{% set v = 'V' %}"})
 add("three includes", "{% include 'a.html' %}{% include 'b.html' %}{% include 'c.html' %}", templates={
@@ -1880,7 +1854,6 @@ add("undefined arithmetic div", "{{ missing / 2 }}")
 add("undefined floor div", "{{ missing // 2 }}")
 add("undefined mod", "{{ missing % 2 }}")
 add("undefined pow", "{{ missing ** 2 }}")
-add("undefined unary minus", "{{ -missing }}")
 add("undefined getitem call", "{{ missing['k'](1) }}")
 add("int undefined compare", "{{ missing == 0 }} {{ missing < 1 }}")
 add("none vs undefined in dict key", "{{ {none: 'a'}[none] }} {{ {missing: 'a'}[missing] }}")
@@ -1903,7 +1876,6 @@ add("map default pos kwarg mix", "{{ users | map(attribute='a', 'x') | join(',')
 add("batch zero", "{{ [1] | batch(0) | length }}", expected_divergence=ANSIBLE_LAZY_FILTERS)
 add("slice one", "{% for c in [1,2] | slice(1) %}[{{ c | join(',') }}]{% endfor %}")
 add("truncate zero end", "{{ 'abcd' | truncate(2, true, '', 0) }}")
-add("wordwrap width exact", "{{ 'ab cd' | wordwrap(5) }}|")
 add("round prec bool", "{{ 1.6 | round(precision=0) }}")
 add("filesizeformat base2 kwarg", "{{ 2048 | filesizeformat(true) }} {{ 2048 | filesizeformat(false) }}")
 add("urlencode for_qs kwarg", "{{ {'a': 'b/c'} | urlencode(for_qs=true) }}")
@@ -1959,10 +1931,7 @@ add("unknown test error", "{{ 1 is nosuchtest }}")
 add("unknown global error", "{{ nosuchglobal() }}")
 add("include missing no ignore", "{% include 'nope.html' %}")
 add("import missing error", "{% import 'nope.html' as m %}")
-add("div by zero error", "{{ 1 / 0 }}")
-add("mod by zero error", "{{ 1 % 0 }}")
 add("float literal div zero", "{{ 1.0 / 0 }}")
-add("float floor div zero", "{{ 1.0 // 0 }}")
 add("float literal mod zero", "{{ 1.0 % 0 }}")
 add("filter subscript syntax error", "{{ foo | default({})['bar'] | default('d') }}")
 add("filter attribute syntax error", "{{ foo | default({}).bar }}")
@@ -1972,7 +1941,6 @@ add("parenthesized filter subscript", "{{ (foo | default({}))['bar'] | default('
 # --- misc: round 7 ------------------------------------------------------------------------------
 add("self reference in set", "{% set x = 1 %}{% set x = x + 1 %}{{ x }}")
 add("dict in dict in list repr", "{{ [{'a': {'b': [1]}}] }}")
-add("markup concat in tuple", "{{ ('<a>' | safe) ~ ('<b>' | safe) }}", autoescape=True)
 add("nested filter args with filters", "{{ 'aXb' | replace('X', 'y' | upper) }}")
 add("deep ternary chain", "{{ 'a' if false else 'b' if false else 'c' }}")
 add("loop var name shadow global", "{% set loop = 'x' %}{{ loop | default('d') }}")
@@ -2347,7 +2315,6 @@ add("super usage without extends error", "{% block b %}{{ super() }}{% endblock 
 
 # --- whitespace: round 13 --------------------------------------------------------------------
 add("marker only tag line", "a\n  {%- set x = 1 %}\nb{{ x }}")
-add("trim after comment tag", "a\n{# c #}\nb", trim_blocks=False)
 add("lstrip var tag no effect", "x\n  {{ 1 }}", lstrip_blocks=True)
 add("markers nested for if", "{% for i in [1] -%}\n {%- if true -%}X{%- endif -%}\n{%- endfor %}")
 
@@ -2366,7 +2333,6 @@ add("markup compare markup", "{{ ('x' | safe) == ('x' | safe) }}", autoescape=Fa
 add("filter chain order preserved", "{{ ' a ' | trim | upper | length }}")
 add("if with parenthesized or", "{% if (true or false) and true %}y{% endif %}")
 add("ternary in default arg", "{{ missing | default('a' if true else 'b') }}")
-add("deep nested dicts access", "{{ a.b.c.d.e }}", {"a": {"b": {"c": {"d": {"e": "deep"}}}}})
 add("tojson with unicode key", "{{ {'k\u00e9': 1} | tojson }}")
 
 
@@ -2387,18 +2353,12 @@ add("slice on string", "{% for c in 'abcd' | slice(3) %}[{{ c | join }}]{% endfo
 add("select on tuple", "{{ (1,2,3) | select('even') | join(',') }}")
 
 # --- undefined: exhaustive ops ------------------------------------------------------
-add("undefined add rev", "{{ 1 + missing }}")
-add("undefined mul rev", "{{ 2 * missing }}")
-add("undefined pow rev", "{{ 2 ** missing }}")
-add("undefined lt rev", "{{ missing < 1 }}")
 add("undefined ge rev", "{{ missing >= 1 }}")
 add("undefined in operator", "{{ missing in [1] }} {{ 1 in missing }}")
 
 # --- loop: round 8 --------------------------------------------------------------------
 add("loop over empty string", "{% for c in '' %}x{% else %}e{% endfor %}")
 add("loop over empty tuple", "{% for x in () %}x{% else %}e{% endfor %}")
-add("loop index0 in recursion", "{% for i in data recursive %}{{ loop.index0 }}{{ loop(i.c | default([])) }}{% endfor %}",
-    {"data": [{"c": [{"c": []}]}]})
 add("recursive with include", "{% for i in [1] recursive %}{% include 'p.html' %}{% endfor %}", templates={
     "p.html": "P{{ loop is defined }}"})
 add("for unpack tuple values", "{% for a, b in [(1, 2)] %}{{ a }}{{ b }}{% endfor %}")
@@ -2409,16 +2369,12 @@ add("macro positional fill skip", "{% macro m(a, b=2, c=3) %}{{ a }}{{ b }}{{ c 
 add("caller nested macro call", "{% macro outer() %}{{ caller() }}{% endmacro %}{% macro inner() %}{{ caller() }}{% endmacro %}{% call inner() %}X{% endcall %}{% call outer() %}Y{% endcall %}")
 
 # --- inheritance: round 13 -------------------------------------------------------------------
-add("extends then include loop var", "{% extends 'base.html' %}{% block b %}{% for i in [1] %}{% include 'p.html' %}{% endfor %}{% endblock %}", templates={
-    "base.html": "{% block b %}{% endblock %}",
-    "p.html": "P{{ i }}"})
 add("block override with nested blocks", "{% extends 'base.html' %}{% block outer %}O{% block inner %}I{% endblock %}{% endblock %}", templates={
     "base.html": "{% block outer %}[{% block inner %}D{% endblock %}]{% endblock %}"})
 
 # --- whitespace: round 14 -----------------------------------------------------------------------
 add("marker after tag name", "{% if true %}x{% endif -%}\ny")
 add("var marker with newline before", "a\n{{- 'b' }}")
-add("comment marker no strip", "a {#- c -#} b")
 add("raw marker right only", "{% raw %}x{% endraw -%}\ny")
 
 # --- numbers: round 14 -----------------------------------------------------------------------------
@@ -2461,7 +2417,6 @@ add("undefined concat rev", "{{ missing ~ 1 }}")
 add("undefined contains", "{{ 'a' in missing }}")
 add("undefined in tuple r2", "{{ missing in (1,) }}")
 add("undefined tojson nested r2", "{{ [missing] | tojson }}")
-add("undefined first", "{{ missing | first | default('d') }}")
 add("undefined reverse", "{{ missing | reverse | first | default('d') }}")
 
 # --- loops: round 9 --------------------------------------------------------------------
@@ -2561,7 +2516,6 @@ add("import same module twice", "{% import 'm.html' as m %}{% import 'm.html' as
     "m.html": "{% set v = 'V' %}"})
 
 # --- whitespace: round 16 ----------------------------------------------------------------------
-add("lstrip tab indent", "x\n\t{% if true %}y{% endif %}", lstrip_blocks=True)
 add("marker var end right", "{{ 'x' -}}\n y")
 add("trim nested blocks mixed", "{% if true %}\n{% set x = 1 %}\n{{ x }}\n{% endif %}", trim_blocks=True)
 
@@ -2577,7 +2531,6 @@ add("big add then compare", "{{ 9223372036854775807 + 1 > 9223372036854775807 }}
 add("autoescape nested set filter", "{% set x %}<b>{% endset %}{{ x | upper | trim }}", autoescape=True)
 add("namespace across include", "{% set ns = namespace(v=1) %}{% include 'p.html' %}{{ ns.v }}", templates={
     "p.html": "{% set ns.v = 2 %}"})
-add("dict value markup autoescape", "{{ {'k': '<v>'} }}", autoescape=True)
 add("filter chain with test", "{{ [1,2,3] | select('odd') | list | first is eq 1 }}")
 add("concat with markup tuple", "{{ ('<x>' | safe) ~ (1,) }}", autoescape=False)
 add("escape in urlize text", "{{ 'see <b> http://x.com' | urlize }}")
@@ -2687,7 +2640,7 @@ add("bigint float cmp", "{{ 0.0 > 9223372036854775808 }} {{ 9223372036854775808 
 add("bigint pow", "{{ 9223372036854775808 ** 2 }}")
 add("bigint tests", "{{ 9223372036854775809 is odd }} {{ 9223372036854775808 is even }}")
 add("int pow overflow error", "{{ 2.5 ** 4611686018427387904 }}")
-add("tuple repeat", "{{ 0 * () }} {{ true * (1, 2) }}")
+add("tuple repeat zero and bool", "{{ 0 * () }} {{ true * (1, 2) }}")
 add("huge neg index", "{{ 'aBc'[-4611686018427387904] }} {[1, 2][-4611686018427387904]}")
 # slice is lazy python-side: only compare consumed forms
 add("slice lazy not", "{{ not ([1, 2] | slice(0)) }}")
@@ -2774,25 +2727,17 @@ add("leading zero integer errors", "{{ 01 }}")
 add("zero forms", "{{ 0 }} {{ 00 }} {{ 0_0 }} {{ 0_00 }}")
 add("leading zero float ok", "{{ 01.5 }} {{ 0.5 }} {{ 00.5 }}")
 add("leading zero exponent ok", "{{ 01e2 }}")
-add("underscore integer", "{{ 1_000 }}")
-add("hex octal binary ints", "{{ 0x1f }} {{ 0o17 }} {{ 0b101 }}")
 add("float not after dot", "{{ 1.5 }} {{ a.0 }}", {"a": [1]})
 
 # --- undefined operands in arithmetic: real Jinja2 fails the operation
 # with the undefined value's own message (ChainableUndefined included);
 # `~` concat and string %-formatting go through str() and survive --------
-add("undefined add right", "{{ 'a' + missing }}")
 add("undefined add left", "{{ missing + 'a' }}")
 add("undefined attr-miss add", "{{ 'a' + d.b }}", {"d": {"x": 1}})
 add("undefined subscript-miss add", "{{ 'a' + d['k'] }}", {"d": {"x": 1}})
 add("undefined chained attr add", "{{ 'a' + d.missing.deep }}", {"d": {"x": 1}})
 add("undefined subtract", "{{ missing - 1 }}")
 add("undefined multiply", "{{ missing * 2 }}")
-add("undefined divide", "{{ missing / 2 }}")
-add("undefined floor divide", "{{ missing // 2 }}")
-add("undefined power", "{{ missing ** 2 }}")
-add("undefined modulo left", "{{ missing % 2 }}")
-add("undefined unary minus", "{{ -missing }}")
 add("undefined unary plus", "{{ +missing }}")
 add("undefined concat survives", "{{ 'a' ~ missing }} {{ missing ~ 'a' }}")
 add("undefined string percent survives", "{{ 'x%s' % missing }}")
@@ -2882,7 +2827,6 @@ add("trans notrimmed overrides policy", "{% trans notrimmed %}\n  a\n  b\n{% end
 add("trans trimmed explicit under policy", "{% trans trimmed %}\n  a\n  b\n{% endtrans %}", i18n=True, i18n_trimmed=True)
 add("trans trimmed policy plural", "{% trans n=c %}\n  one\n{% pluralize %}\n  many\n{% endtrans %}", {"c": 2}, i18n=True, i18n_trimmed=True)
 add("trans trimmed policy trim markers", "x\n  {%- trans %} a \n b {% endtrans -%}\n  y", i18n=True, i18n_trimmed=True)
-add("trans trimmed policy substituted newlines", "{% trans trimmed %}a {{ w }} b{% endtrans %}", {"w": "x\ny"}, i18n=True)
 add("trans trimmed policy keep_trailing_newline", "{% trans %}\n  a\n{% endtrans %}\n", i18n=True, i18n_trimmed=True, keep_trailing_newline=True)
 # only the first whitespace modifier is read; a second one is a bare binding,
 # which also makes it the block's first variable
@@ -2973,8 +2917,7 @@ add("dotted attribute", "{{ u|map(attribute='a.b')|list }} {{ u|map(attribute='l
 add("dotted attribute select", "{{ u|selectattr('a.b')|list|length }} {{ u|rejectattr('a.b', 'eq', 1)|list|length }} {{ u|groupby('a.b')|length }} {{ (u|max(attribute='a.b')).n }}", {"u": [{"n": 1, "a": {"b": 1}}, {"n": 2, "a": {"b": 0}}]})
 add("dotted attribute missing", "{{ u|map(attribute='a.x.y', default='D')|list }} {{ u|map(attribute='z.b', default='D')|list }}", {"u": [{"a": {"b": 1}}]})
 # --- syntax errors (both sides must refuse) and their valid neighbours ----
-for i, template in enumerate(['{{ 1 + }}', '{% if true %}x', '{{ }}', '{{ 1 2 }}', '{{ a b }}', '{{ x', '{% if x', '{% x', '{# abc', '{{', '{%', 'a\n{# c\n', 'a\n{% raw %}\nabc\n', "{{ 'abc }}", '{{ (1 }}', '{{ [1 }}', '{{ {1: 2 }}', '{{ 1) }}', '{{ (1] }}', '{% for x in y %}a', '{% for x in y %}a{% endif %}', '{% if a %}{% for x in y %}{% endif %}', '{% endif %}', '{% if a %}{% else %}{% else %}{% endif %}', '{% set x %}', '{% set 1 = 2 %}', '{% set x 1 %}', '{% set x, = 1 %}', '{% for x of y %}{% endfor %}', '{% for loop in x %}{% endfor %}', '{% macro m(a b) %}{% endmacro %}', '{% macro m(a=1, b) %}{% endmacro %}', '{% call m %}{% endcall %}', "{% import 'x' %}", "{% from 'x' import _a %}", "{% include 'x' ignore %}", '{% block a-b %}{% endblock %}', '{% block a %}{% endblock %}{% block a %}{% endblock %}', '{% block a %}{% endblock b %}', '{% with a=1 b=2 %}{% endwith %}', '{{ a. }}', '{{ a | 1 }}', '{{ a is }}', '{{ f(a b) }}', '{{ $ }}', 'ab\n{{ é $ }}', '{{ 1__0 }}', '{{ 0x }}', '{{ x %}', '{% foo %}{{ $ }}', '{{ 1 +\n}}', 'line1\n{% for x in y %}\n\nbody\n', '{% if a %}\n\n\n', '{% trans %}a', '{% trans %}a{% if %}{% endtrans %}', "{{ a|upper['x'] }}", "{% if a|upper['x'] %}{% endif %}"]):
-    add(f"syntax error {i}", template)
+add_all("syntax error", ['{{ 1 + }}', '{% if true %}x', '{{ }}', '{{ 1 2 }}', '{{ a b }}', '{{ x', '{% if x', '{% x', '{# abc', '{{', '{%', 'a\n{# c\n', 'a\n{% raw %}\nabc\n', "{{ 'abc }}", '{{ (1 }}', '{{ [1 }}', '{{ {1: 2 }}', '{{ 1) }}', '{{ (1] }}', '{% for x in y %}a', '{% for x in y %}a{% endif %}', '{% if a %}{% for x in y %}{% endif %}', '{% endif %}', '{% if a %}{% else %}{% else %}{% endif %}', '{% set x %}', '{% set 1 = 2 %}', '{% set x 1 %}', '{% set x, = 1 %}', '{% for x of y %}{% endfor %}', '{% for loop in x %}{% endfor %}', '{% macro m(a b) %}{% endmacro %}', '{% macro m(a=1, b) %}{% endmacro %}', '{% call m %}{% endcall %}', "{% import 'x' %}", "{% from 'x' import _a %}", "{% include 'x' ignore %}", '{% block a-b %}{% endblock %}', '{% block a %}{% endblock %}{% block a %}{% endblock %}', '{% block a %}{% endblock b %}', '{% with a=1 b=2 %}{% endwith %}', '{{ a. }}', '{{ a | 1 }}', '{{ a is }}', '{{ f(a b) }}', '{{ $ }}', 'ab\n{{ é $ }}', '{{ 1__0 }}', '{{ 0x }}', '{{ x %}', '{% foo %}{{ $ }}', '{{ 1 +\n}}', 'line1\n{% for x in y %}\n\nbody\n', '{% if a %}\n\n\n', '{% trans %}a', '{% trans %}a{% if %}{% endtrans %}', "{{ a|upper['x'] }}", "{% if a|upper['x'] %}{% endif %}"])
 add("endblock name", "{% block a %}x{% endblock a %}")
 add("zero literals", "{{ 00 }} {{ 0_0 }} {{ 1_000 }}")
 add("unknown filter in untaken branch", "{% if false %}{{ x | nofilter }}{% endif %}ok")
@@ -2983,7 +2926,7 @@ add("unknown test in untaken branch", "{% if false %}{% if x is notest %}{% endi
 add("extra closing brace", "{{ 1 }}}")
 # --- finalize reaches macro and call bodies (issue 11) ----------------------
 _fin = {"finalize": "mark_none"}
-for i, template in enumerate([
+add_all("finalize in macro", [
     "{% macro m() %}<{{ none }}>{% endmacro %}{{ m() }}",
     "{% macro m(a=none) %}{{ a }}{% endmacro %}{{ m() }}|{{ m(none) }}|{{ m(a=none) }}",
     "{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}({{ none }}){% endcall %}",
@@ -2997,8 +2940,7 @@ for i, template in enumerate([
     "{% macro m() %}{{ varargs[0] }}{{ kwargs.k }}{% endmacro %}{{ m(none, k=none) }}",
     "{% macro m() %}{{ none }}{% endmacro %}{% for x in [1, 2] %}{{ m() }}{% endfor %}",
     "{% macro m() %}{{ none }}{% endmacro %}{% set x = m() %}{{ x | length }}",
-]):
-    add(f"finalize in macro {i}", template, **_fin)
+], **_fin)
 _lib = {"lib.j2": "{% macro m(a=none) %}{{ a }}{{ none }}{% include 'inc.j2' %}{% endmacro %}", "inc.j2": "[{{ none }}]"}
 add("finalize imported macro", "{% import 'lib.j2' as l %}{{ l.m() }}", templates=_lib, **_fin)
 add("finalize from-imported macro", "{% from 'lib.j2' import m %}{{ m() }}", templates=_lib, **_fin)
@@ -3007,7 +2949,7 @@ add("finalize macro in block", "{% extends 'base.j2' %}{% block b %}{% macro m()
 add("trim_blocks include in macro", "{% macro m() %}{% include 'i.j2' %}{% endmacro %}{{ m() }}", templates={"i.j2": "{% if true %}\nx\n{% endif %}\n"}, trim_blocks=True)
 # --- groupby results are named tuples (issue 12) ----------------------------
 _g = {"items": [{"k": "b", "v": 2}, {"k": "a", "v": 1}, {"k": "b", "v": 3}]}
-for i, template in enumerate([
+add_all("groupby tuple", [
     "{{ items|groupby('k') }}",
     "{{ (items|groupby('k'))[0] }}",
     "{{ items|groupby('k')|list|string }}",
@@ -3025,15 +2967,47 @@ for i, template in enumerate([
     "{{ dict(items|groupby('k')).keys()|list }}",
     "{% set l = [1, 2] %}{{ l.grouper is defined }} {{ l.list is defined }}",
     "{{ (1, 2).grouper is defined }}",
-]):
-    add(f"groupby tuple {i}", template, _g)
+], _g)
 
 # --- bare tuples, escapes, empty subscripts, trailing openers -------------
-for i, template in enumerate(['{{ a, b }}', '{{ a, }}', "{{ 1, 'x', [1] }}", '{{ item.opts,noexec }}', '{{ a, b if a else c }}', '{{ a if a else b, c }}', '{{ a|upper, b }}', '{{ (a), b }}', '{{ a, (b, c) }}', '{{ not a, b }}', '{{ a or b, c and d }}', '{{ a is defined, b }}', '{{ a, b|upper }}', '{{ a, b, }}', '{{ -1, -2 }}', '{% if a, b %}y{% else %}n{% endif %}', '{% if 0, %}y{% else %}n{% endif %}', '{% if x %}{% elif a, b %}e{% endif %}', '{% set x = 1, 2 %}{{ x }}', '{% set x = 1, %}{{ x }}', '{% set x = a if a else b, c %}{{ x }}', '{% for i in 1, 2 %}{{ i }}{% endfor %}', '{% for i in a, b if i %}{{ i }};{% endfor %}', '{% for i in 1, %}{{ i }}{% endfor %}', '{% set (a, b) = c %}{{ a }}{{ b }}', '{% set (a, b) = 1, 2 %}{{ a }}{{ b }}', '{% set a, b = c %}{{ a }}{{ b }}', '{% set (a,) = [5] %}{{ a }}', '{% set (a) = 5 %}{{ a }}', '{% set ((a, b), d) = (c, 3) %}{{ a }}{{ b }}{{ d }}', '{% set a, (b, d) = 1, c %}{{ a }}{{ b }}{{ d }}', '{% set (a, b), d = c, 3 %}{{ a }}{{ b }}{{ d }}', '{% for (a, b) in [c] %}{{ a }}{{ b }}{% endfor %}', '{% for a, b in [c] %}{{ a }}{{ b }}{% endfor %}', '{% for (a, b), d in [(c, 3)] %}{{ a }}{{ d }}{% endfor %}', '{% for (a) in [1] %}{{ a }}{% endfor %}', '{% set () = [] %}ok', '{% set x = 1 %}{% set ns = namespace() %}{% set ns.a = 1, 2 %}{{ ns.a }}', '{% set x | upper %}a{% endset %}{{ x }}', '{% with a = 1, b = 2 %}{{ a, b }}{% endwith %}', '{% do a, b %}ok', '{{ d[a, b] }}', '{{ [a, b] }}', "{{ {a: b, 'c': d} }}", '{{ (a, b) }}', '{{ range(1, 3)|list }}', "{% filter replace('a', 'b') %}a{% endfilter %}", '{% macro m(x, y) %}{{ x, y }}{% endmacro %}{{ m(1, 2) }}', "{{ 'x' | nope if false else 1 }}", "{{ 1 if true else 'x'|nope }}", "{{ ('x'|nope) if false }}ok", '{{ [x|nope] if false else 1 }}', '{{ f(x|nope) if false else 1 }}', '{{ (x|nope if false else 2)|upper }}', '{% set v = x|nope if false else 1 %}{{ v }}', '{% if false %}{{ x|nope }}{% endif %}ok', '{% with a = x|nope if false else 1 %}{{ a }}{% endwith %}', '{{ x|d(y|nope) if false else 1 }}', '{{ x|nope if false else 1, 2 }}', "{{ '\\U0001F600' }}", "{{ '\\u00e9\\x41' }}", "{{ '\\\n' }}", "{{ '\\777' }}", '{{ a[] }}', '{{ a[] is defined }}', '{% if false %}{{ a[] }}{% endif %}ok', '{{ a[]|default(1) }}', "{{ 'abc'[] }}", '{{ [1][] }}', '{{ {}[] }}', '{#', 'a{#', 'a\n{#', '{#\n', '{#-', '{% macro m(caller) %}x{% endmacro %}{{ m() }}', '{% macro m(a, caller) %}x{% endmacro %}ok', '{% macro m(caller=none) %}{{ caller() if caller }}{% endmacro %}ok', '{% macro m(caller) %}{% set caller = 1 %}{% endmacro %}ok', '{% macro m(caller) %}{% for caller in [] %}{% endfor %}{% endmacro %}ok', '{% macro m() %}{{ caller() }}{% endmacro %}ok', '{% raw %}', '{% raw %}{% endraw %}{% raw %}', '{% raw -%}', '{{ a,, b }}', '{% if a if b %}y{% endif %}', '{% set a, = [5] %}{{ a }}', '{% for a, in [[1]] %}{{ a }}{% endfor %}', '{% include a, b %}', '{% extends a, b %}', '{% import a, b as x %}', '{% from a, b import x %}', '{{ (x|nope if false else 2)|nope }}', '{% for i in [x|nope] if false else [1] %}{{ i }}{% endfor %}', '{% for i in [1] if i|nope %}{% endfor %}', '{{ 1 and x|nope }}', "{{ '\\u@' }}", "{{ '\\u12' }}", "{{ '\\x' }}", "{{ '\\x1' }}", "{{ '\\xzz' }}", "{{ '\\U0001' }}", "{{ '\\N' }}", "{{ '\\N{' }}", "{{ '\\N{}' }}", "a\nb\n{{ '\\u@' }}", "{{ 'a\n\\u@' }}", "{% set x = '\\x' %}", "{{ '\\U00110000' }}", "{{ '\\uZZZZ' }}", "{{ 'ab' 'c\\x' }}", '{# ', '{#- ', '{# a', '{#}', '{#{#', '{% macro m(caller) %}{{ caller }}{% endmacro %}', '{% macro m(caller) %}{% if 0 %}{{ caller() }}{% endif %}{% endmacro %}', '{% macro m(caller) %}{% macro n() %}{{ caller }}{% endmacro %}{% endmacro %}ok', '{% raw %}abc', '{%- raw -%} x', 'a\n\n{% raw %}\nb', '{% raw %}{% endraw', '{% raw', '{% raw %', '{%+ raw %}x', '{% raw %}x{% endraw x %}']):
-    add(f"parser parity {i}", template,
-        {"a": 1, "b": "q", "c": [7, 8], "d": 4, "noexec": "n", "item": {"opts": "o"}})
+add_all("parser parity", ['{{ a, b }}', '{{ a, }}', "{{ 1, 'x', [1] }}", '{{ item.opts,noexec }}', '{{ a, b if a else c }}', '{{ a if a else b, c }}', '{{ a|upper, b }}', '{{ (a), b }}', '{{ a, (b, c) }}', '{{ not a, b }}', '{{ a or b, c and d }}', '{{ a is defined, b }}', '{{ a, b|upper }}', '{{ a, b, }}', '{{ -1, -2 }}', '{% if a, b %}y{% else %}n{% endif %}', '{% if 0, %}y{% else %}n{% endif %}', '{% if x %}{% elif a, b %}e{% endif %}', '{% set x = 1, 2 %}{{ x }}', '{% set x = 1, %}{{ x }}', '{% set x = a if a else b, c %}{{ x }}', '{% for i in 1, 2 %}{{ i }}{% endfor %}', '{% for i in a, b if i %}{{ i }};{% endfor %}', '{% for i in 1, %}{{ i }}{% endfor %}', '{% set (a, b) = c %}{{ a }}{{ b }}', '{% set (a, b) = 1, 2 %}{{ a }}{{ b }}', '{% set a, b = c %}{{ a }}{{ b }}', '{% set (a,) = [5] %}{{ a }}', '{% set (a) = 5 %}{{ a }}', '{% set ((a, b), d) = (c, 3) %}{{ a }}{{ b }}{{ d }}', '{% set a, (b, d) = 1, c %}{{ a }}{{ b }}{{ d }}', '{% set (a, b), d = c, 3 %}{{ a }}{{ b }}{{ d }}', '{% for (a, b) in [c] %}{{ a }}{{ b }}{% endfor %}', '{% for a, b in [c] %}{{ a }}{{ b }}{% endfor %}', '{% for (a, b), d in [(c, 3)] %}{{ a }}{{ d }}{% endfor %}', '{% for (a) in [1] %}{{ a }}{% endfor %}', '{% set () = [] %}ok', '{% set x = 1 %}{% set ns = namespace() %}{% set ns.a = 1, 2 %}{{ ns.a }}', '{% set x | upper %}a{% endset %}{{ x }}', '{% with a = 1, b = 2 %}{{ a, b }}{% endwith %}', '{% do a, b %}ok', '{{ d[a, b] }}', '{{ [a, b] }}', "{{ {a: b, 'c': d} }}", '{{ (a, b) }}', '{{ range(1, 3)|list }}', "{% filter replace('a', 'b') %}a{% endfilter %}", '{% macro m(x, y) %}{{ x, y }}{% endmacro %}{{ m(1, 2) }}', "{{ 'x' | nope if false else 1 }}", "{{ 1 if true else 'x'|nope }}", "{{ ('x'|nope) if false }}ok", '{{ [x|nope] if false else 1 }}', '{{ f(x|nope) if false else 1 }}', '{{ (x|nope if false else 2)|upper }}', '{% set v = x|nope if false else 1 %}{{ v }}', '{% if false %}{{ x|nope }}{% endif %}ok', '{% with a = x|nope if false else 1 %}{{ a }}{% endwith %}', '{{ x|d(y|nope) if false else 1 }}', '{{ x|nope if false else 1, 2 }}', "{{ '\\U0001F600' }}", "{{ '\\u00e9\\x41' }}", "{{ '\\\n' }}", "{{ '\\777' }}", '{{ a[] }}', '{{ a[] is defined }}', '{% if false %}{{ a[] }}{% endif %}ok', '{{ a[]|default(1) }}', "{{ 'abc'[] }}", '{{ [1][] }}', '{{ {}[] }}', '{#', 'a{#', 'a\n{#', '{#\n', '{#-', '{% macro m(caller) %}x{% endmacro %}{{ m() }}', '{% macro m(a, caller) %}x{% endmacro %}ok', '{% macro m(caller=none) %}{{ caller() if caller }}{% endmacro %}ok', '{% macro m(caller) %}{% set caller = 1 %}{% endmacro %}ok', '{% macro m(caller) %}{% for caller in [] %}{% endfor %}{% endmacro %}ok', '{% macro m() %}{{ caller() }}{% endmacro %}ok', '{% raw %}', '{% raw %}{% endraw %}{% raw %}', '{% raw -%}', '{{ a,, b }}', '{% if a if b %}y{% endif %}', '{% set a, = [5] %}{{ a }}', '{% for a, in [[1]] %}{{ a }}{% endfor %}', '{% include a, b %}', '{% extends a, b %}', '{% import a, b as x %}', '{% from a, b import x %}', '{{ (x|nope if false else 2)|nope }}', '{% for i in [x|nope] if false else [1] %}{{ i }}{% endfor %}', '{% for i in [1] if i|nope %}{% endfor %}', '{{ 1 and x|nope }}', "{{ '\\u@' }}", "{{ '\\u12' }}", "{{ '\\x' }}", "{{ '\\x1' }}", "{{ '\\xzz' }}", "{{ '\\U0001' }}", "{{ '\\N' }}", "{{ '\\N{' }}", "{{ '\\N{}' }}", "a\nb\n{{ '\\u@' }}", "{{ 'a\n\\u@' }}", "{% set x = '\\x' %}", "{{ '\\U00110000' }}", "{{ '\\uZZZZ' }}", "{{ 'ab' 'c\\x' }}", '{# ', '{#- ', '{# a', '{#}', '{#{#', '{% macro m(caller) %}{{ caller }}{% endmacro %}', '{% macro m(caller) %}{% if 0 %}{{ caller() }}{% endif %}{% endmacro %}', '{% macro m(caller) %}{% macro n() %}{{ caller }}{% endmacro %}{% endmacro %}ok', '{% raw %}abc', '{%- raw -%} x', 'a\n\n{% raw %}\nb', '{% raw %}{% endraw', '{% raw', '{% raw %', '{%+ raw %}x', '{% raw %}x{% endraw x %}'],
+    {"a": 1, "b": "q", "c": [7, 8], "d": 4, "noexec": "n", "item": {"opts": "o"}})
 # --- call blocks, macro objects and bound methods (issues 13, 15, 16) ----
-for i, template in enumerate([
+# The kwargs/varargs/caller shadowing sweep was three near-copies of one
+# body-shape list sharing a single macro-attribute probe; it is now one
+# parameterized list (krikri #103). The caller block was also missing the
+# positional-parameter shape the other two names had; it is covered now.
+_MACRO_ATTR_PROBE = "{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}"
+
+
+def _macro_attr_sweep():
+    shapes = [
+        "{% macro m() %}{{ {N} }}{% endmacro %}",
+        "{% macro m() %}{% set {N} = 1 %}{{ {N} }}{% endmacro %}",
+        "{% macro m() %}{{ {N} }}{% set {N} = 1 %}{% endmacro %}",
+        "{% macro m() %}{% if 0 %}{% set {N} = 1 %}{% endif %}{{ {N} }}{% endmacro %}",
+        "{% macro m() %}{% for {N} in [1] %}{{ {N} }}{% endfor %}{% endmacro %}",
+        "{% macro m() %}{% macro b() %}{{ {N} }}{% endmacro %}{% endmacro %}",
+        "{% macro m() %}{% call f() %}{{ {N} }}{% endcall %}{% endmacro %}",
+        "{% macro m() %}{% set x %}{{ {N} }}{% endset %}{% endmacro %}",
+        "{% macro m() %}{% filter upper %}{{ {N} }}{% endfilter %}{% endmacro %}",
+        "{% macro m() %}{% with {N}=1 %}{{ {N} }}{% endwith %}{% endmacro %}",
+        "{% macro m() %}{% with a={N} %}{% endwith %}{% endmacro %}",
+        "{% macro m() %}{% for i in [1] %}{{ {N} }}{% endfor %}{% endmacro %}",
+        "{% macro m() %}{% block q %}{{ {N} }}{% endblock %}{% endmacro %}",
+        "{% macro m() %}{% include 'x' ignore missing %}{{ x.{N} }}{% endmacro %}",
+        "{% macro m() %}{{ {N}|d(1) }}{{ {'a':{N}}[{N}:1] if {N} is defined }}{% endmacro %}",
+        "{% macro m() %}{{ f(k={N}) }}{% endmacro %}",
+        "{% macro m() %}{% call {N}() %}{% endcall %}{% endmacro %}",
+        "{% macro m({N}) %}{{ 1 }}{% endmacro %}",
+        "{% macro m({N}=1) %}{{ {N} }}{% endmacro %}",
+    ]
+    return [shape.replace("{N}", name) + _MACRO_ATTR_PROBE
+            for name in ("kwargs", "varargs", "caller")
+            for shape in shapes]
+
+
+add_all("macro and method", [
     "{% macro m(a,b=2) %}{% endmacro %}{{ m.name }}|{{ m['name'] }}",
     "{% macro m(a,b=2) %}{% endmacro %}{{ m.arguments }}|{{ m['arguments'] }}",
     "{% macro m(a,b=2) %}{% endmacro %}{{ m.catch_kwargs }}|{{ m['catch_kwargs'] }}",
@@ -3076,62 +3050,7 @@ for i, template in enumerate([
     '{% macro c() %}{{ caller() }}{% endmacro %}{% for i in [1] %}{% set x=i %}{% call c() %}{{ x }}{{ loop.index }}{% set y=2 %}{% endcall %}{{ y }}{% endfor %}',
     '{% macro c(a) %}{{ caller() }}{% endmacro %}{% set a=0 %}{% call c(1) %}{{ a }}{% endcall %}',
     '{% macro c() %}{% set z=1 %}{{ caller() }}{% endmacro %}{% call c() %}[{{ z }}]{% endcall %}',
-    '{% macro m() %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set kwargs = 1 %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{{ kwargs }}{% set kwargs = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% if 0 %}{% set kwargs = 1 %}{% endif %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for kwargs in [1] %}{{ kwargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% macro b() %}{{ kwargs }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call f() %}{{ kwargs }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set x %}{{ kwargs }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% filter upper %}{{ kwargs }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with kwargs=1 %}{{ kwargs }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with a=kwargs %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for i in [1] %}{{ kwargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% block q %}{{ kwargs }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    "{% macro m() %}{% include 'x' ignore missing %}{{ x.kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    "{% macro m() %}{{ kwargs|d(1) }}{{ {'a':kwargs}[kwargs:1] if kwargs is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    '{% macro m() %}{{ f(k=kwargs) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call kwargs() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m(kwargs) %}{{ 1 }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m(kwargs=1) %}{{ kwargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set varargs = 1 %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{{ varargs }}{% set varargs = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% if 0 %}{% set varargs = 1 %}{% endif %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for varargs in [1] %}{{ varargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% macro b() %}{{ varargs }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call f() %}{{ varargs }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set x %}{{ varargs }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% filter upper %}{{ varargs }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with varargs=1 %}{{ varargs }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with a=varargs %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for i in [1] %}{{ varargs }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% block q %}{{ varargs }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    "{% macro m() %}{% include 'x' ignore missing %}{{ x.varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    "{% macro m() %}{{ varargs|d(1) }}{{ {'a':varargs}[varargs:1] if varargs is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    '{% macro m() %}{{ f(k=varargs) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call varargs() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m(varargs) %}{{ 1 }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m(varargs=1) %}{{ varargs }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set caller = 1 %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{{ caller }}{% set caller = 1 %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% if 0 %}{% set caller = 1 %}{% endif %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for caller in [1] %}{{ caller }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% macro b() %}{{ caller }}{% endmacro %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call f() %}{{ caller }}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% set x %}{{ caller }}{% endset %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% filter upper %}{{ caller }}{% endfilter %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with caller=1 %}{{ caller }}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% with a=caller %}{% endwith %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% for i in [1] %}{{ caller }}{% endfor %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% block q %}{{ caller }}{% endblock %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    "{% macro m() %}{% include 'x' ignore missing %}{{ x.caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    "{% macro m() %}{{ caller|d(1) }}{{ {'a':caller}[caller:1] if caller is defined }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
-    '{% macro m() %}{{ f(k=caller) }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m() %}{% call caller() %}{% endcall %}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
-    '{% macro m(caller=1) %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}',
+    *_macro_attr_sweep(),
     '{% macro m() %}{{ kwargs }}{% endmacro %}{% call m() %}x{% endcall %}',
     '{% macro m() %}{{ varargs }}{% endmacro %}{% call m() %}x{% endcall %}',
     '{% macro m() %}{{ kwargs }}{% endmacro %}{{ m(caller=1) }}',
@@ -3199,8 +3118,7 @@ for i, template in enumerate([
     "{{ 'a'['upper'] }}",
     "{{ 'a'.upper.foo is defined }}",
     "{{ 'a'.upper|trim }}",
-]):
-    add(f"macro and method {i}", template)
+])
 
 # --- structured runtime errors (issue 7) -----------------------------------
 _runtime_error_templates = [
@@ -3269,8 +3187,7 @@ _runtime_error_templates = [
     "{{ 'abc' % 1 }}",
     "{{ 'in string' }} {{ 1 in 'abc' }}",
 ]
-for i, template in enumerate(_runtime_error_templates):
-    add(f"structured error {i}", template)
+add_all("structured error", _runtime_error_templates)
 _strict_error_templates = [
     "{{ nope in [1] }}",
     "{{ nope in 'abc' }}",
@@ -3288,8 +3205,7 @@ _strict_error_templates = [
     "{{ obj['missing'] }}",
     "{% set a, b = missing %}",
 ]
-for i, template in enumerate(_strict_error_templates):
-    add(f"structured strict error {i}", template, {"obj": {"a": 1}}, undefined="strict")
+add_all("structured strict error", _strict_error_templates, {"obj": {"a": 1}}, undefined="strict")
 
 
 # --- built-in filter/test/global parity sweep ------------------------------
@@ -3368,7 +3284,7 @@ add("indent string width", "{{ 'a\\nb' | indent('> ') }}|{{ 'a\\nb' | indent(wid
 add("round methods", "{{ 42 | round(1, 'ceil') }}|{{ 42 | round(0, method='floor') }}|{{ -7 | round(1, 'ceil') }}")
 add("round bad method error", "{{ 42 | round(1, 'bogus') }}")
 add("float default verbatim", "{{ 'x' | float('d') }}|{{ none | float(default=none) }}")
-add("indent negative", "{{ 'a\\nb' | indent(-1) }}")
+add("indent negative bare", "{{ 'a\\nb' | indent(-1) }}")
 
 # select/map family and items on falsy/non-mapping values
 add("select falsy input", "{{ none | select('odd') | list }}|{{ 0 | map('string') | list }}|{{ false | reject('odd') | list }}")

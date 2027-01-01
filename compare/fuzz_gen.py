@@ -10,11 +10,11 @@ FILTERS = [
     ("upper", 0), ("lower", 0), ("trim", 0), ("length", 0), ("first", 0), ("last", 0),
     ("abs", 0), ("int", 0), ("float", 0), ("string", 0), ("list", 0), ("reverse", 0),
     ("title", 0), ("capitalize", 0), ("escape", 0), ("striptags", 0), ("urlencode", 0),
-    ("round", 0), ("round", 1), ("indent", 0), ("indent", 1), ("indent", 1),
+    ("round", 0), ("round", 1), ("indent", 0), ("indent", 1),
     ("join", 0), ("join", 1), ("sum", 0), ("min", 0), ("max", 0), ("sort", 0),
     ("unique", 0), ("count", 0), ("wordcount", 0), ("filesizeformat", 0),
     ("truncate", 1), ("truncate", 3), ("center", 1), ("replace", 2), ("split", 1),
-    ("default", 1), ("tojson", 0), ("safe", 0), ("trim", 1), ("title", 0), ("slice", 1),
+    ("default", 1), ("tojson", 0), ("safe", 0), ("trim", 1), ("slice", 1),
 ]
 TESTS = ["odd", "even", "number", "string", "sequence", "iterable", "mapping", "none",
          "defined", "undefined", "callable", "boolean", "integer", "float"]
@@ -80,7 +80,18 @@ for i in range(N):
         tmpl = "{% for x in " + random.choice(["lst", "range(3)", "'ab'", "d", "(1, 2)", "[v, n]"]) + " %}{{ x }},{% endfor %}"
     else:
         tmpl = "{% set x = " + expr() + " %}{{ x }}"
-    cases.append({"name": f"fuzz{i}", "template": tmpl, "data": DATA})
+    case = {"name": f"fuzz{i}", "template": tmpl, "data": DATA}
+    # env variety: without it the fuzz never exercises autoescape or the
+    # strict-undefined chain (krikri #103)
+    env = {}
+    r = random.random()
+    if r < 0.15:
+        env["autoescape"] = True
+    elif r < 0.25:
+        env["undefined"] = "strict"
+    if env:
+        case["env"] = env
+    cases.append(case)
 
 out = sys.argv[3] if len(sys.argv) > 3 else "/tmp/krikri-fuzz-cases.json"
 json.dump(cases, open(out, "w"))

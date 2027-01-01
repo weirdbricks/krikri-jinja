@@ -1112,11 +1112,6 @@
   "data": {}
  },
  {
-  "name": "float div zero",
-  "template": "{{ 1 / 0 }}",
-  "data": {}
- },
- {
   "name": "bool arith",
   "template": "{{ true + true }} {{ true * 3 }}",
   "data": {}
@@ -1671,16 +1666,12 @@
  {
   "name": "dictsort case",
   "template": "{{ {'B': 1, 'a': 2} | dictsort | map('first') | join(',') }}",
-  "data": {
-   "unused": 0
-  }
+  "data": {}
  },
  {
   "name": "dictsort case sensitive",
   "template": "{{ {'B': 1, 'a': 2} | dictsort(case_sensitive=true) | map(attribute='0') | join(',') }}",
-  "data": {
-   "unused": 0
-  }
+  "data": {}
  },
  {
   "name": "divisibleby zero",
@@ -2602,11 +2593,6 @@
     }
    ]
   }
- },
- {
-  "name": "unique casefold",
-  "template": "{{ ['a','A','b'] | unique | join(',') }}",
-  "data": {}
  },
  {
   "name": "min casefold attr",
@@ -4036,11 +4022,6 @@
   "data": {}
  },
  {
-  "name": "negative mod float",
-  "template": "{{ -7.5 % 2 }} {{ 7.5 % -2 }}",
-  "data": {}
- },
- {
   "name": "pow zero",
   "template": "{{ 5 ** 0 }} {{ 0 ** 0 }} {{ 0 ** 2 }}",
   "data": {}
@@ -4212,24 +4193,8 @@
   "data": {}
  },
  {
-  "name": "getitem chained",
-  "template": "{{ d['a']['b'] }}",
-  "data": {
-   "d": {
-    "a": {
-     "b": "c"
-    }
-   }
-  }
- },
- {
   "name": "attr of list result",
   "template": "{{ [1,2] | first + 1 }}",
-  "data": {}
- },
- {
-  "name": "concat with int",
-  "template": "{{ 'a' ~ 1 ~ true ~ none }}",
   "data": {}
  },
  {
@@ -4264,15 +4229,6 @@
      "n": "y"
     }
    ]
-  }
- },
- {
-  "name": "boolean keys in json data 2",
-  "template": "{{ m['true'] }} {{ m[true] }}",
-  "data": {
-   "m": {
-    "true": "A"
-   }
   }
  },
  {
@@ -4449,11 +4405,6 @@
  {
   "name": "center filter",
   "template": "{{ 'a' | center(5) }}|{{ 'ab' | center(6) }}|",
-  "data": {}
- },
- {
-  "name": "indent blank",
-  "template": "{{ 'a\\n\\nb' | indent(2) }}|",
   "data": {}
  },
  {
@@ -4699,11 +4650,6 @@
   "data": {}
  },
  {
-  "name": "set multiple",
-  "template": "{% set a, b = 1, 2 %}{{ a }}{{ b }}",
-  "data": {}
- },
- {
   "name": "set attr namespace",
   "template": "{% set ns = namespace() %}{% set ns.v = 5 %}{{ ns.v }}",
   "data": {}
@@ -4894,11 +4840,6 @@
   }
  },
  {
-  "name": "include ignore missing single",
-  "template": "{% include 'nope.html' ignore missing %}ok",
-  "data": {}
- },
- {
   "name": "import set from module",
   "template": "{% import 'm.html' as m %}{{ m.v }}",
   "data": {},
@@ -5046,18 +4987,8 @@
   "data": {}
  },
  {
-  "name": "unterminated string error",
-  "template": "{{ 'abc }}",
-  "data": {}
- },
- {
   "name": "unterminated tag error",
   "template": "{{ abc",
-  "data": {}
- },
- {
-  "name": "unclosed if error",
-  "template": "{% if true %}x",
   "data": {}
  },
  {
@@ -5111,14 +5042,6 @@
   }
  },
  {
-  "name": "autoescape macro param",
-  "template": "{% macro m(v) %}{{ v }}{% endmacro %}{{ m('<x>') }}",
-  "data": {},
-  "env": {
-   "autoescape": true
-  }
- },
- {
   "name": "autoescape join sep",
   "template": "{{ ['<a>', '<b>'] | join('<') }}",
   "data": {},
@@ -5140,14 +5063,6 @@
   "data": {},
   "env": {
    "autoescape": false
-  }
- },
- {
-  "name": "autoescape default undefined",
-  "template": "{{ missing | default('<d>') }}",
-  "data": {},
-  "env": {
-   "autoescape": true
   }
  },
  {
@@ -5253,21 +5168,6 @@
  {
   "name": "tojson set",
   "template": "{{ {1, 2} | tojson }}",
-  "data": {}
- },
- {
-  "name": "min mixed error",
-  "template": "{{ [1, 'a'] | min }}",
-  "data": {}
- },
- {
-  "name": "max mixed error",
-  "template": "{{ [1, 'a'] | max }}",
-  "data": {}
- },
- {
-  "name": "sort mixed error",
-  "template": "{{ [1, 'a'] | sort }}",
   "data": {}
  },
  {
@@ -5986,11 +5886,6 @@
   "data": {}
  },
  {
-  "name": "str replace empty old",
-  "template": "{{ 'abc'.replace('', '-') }}",
-  "data": {}
- },
- {
   "name": "str ljust zero",
   "template": "{{ 'a'.ljust(0) }}|",
   "data": {}
@@ -6656,14 +6551,6 @@
   }
  },
  {
-  "name": "nested blocks three deep",
-  "template": "{% extends 'base.html' %}{% block inner %}X{% endblock %}",
-  "data": {},
-  "templates": {
-   "base.html": "{% block outer %}O({% block inner %}D{% endblock %}){% endblock %}"
-  }
- },
- {
   "name": "block override in nested for",
   "template": "{% extends 'base.html' %}{% block b %}C{% endblock %}",
   "data": {},
@@ -6818,11 +6705,6 @@
  {
   "name": "undefined filter with args",
   "template": "{{ missing | replace('a', 'b') | default('d') }}",
-  "data": {}
- },
- {
-  "name": "undefined getitem default",
-  "template": "{{ missing['k'] | default('d') }}",
   "data": {}
  },
  {
@@ -7639,18 +7521,8 @@
   "data": {}
  },
  {
-  "name": "undefined call error",
-  "template": "{{ missing() }}",
-  "data": {}
- },
- {
   "name": "int call error",
   "template": "{{ (5)() }}",
-  "data": {}
- },
- {
-  "name": "string call error",
-  "template": "{{ 'a'() }}",
   "data": {}
  },
  {
@@ -7661,11 +7533,6 @@
  {
   "name": "compare dict num error",
   "template": "{{ {'a': 1} < 2 }}",
-  "data": {}
- },
- {
-  "name": "mod string error",
-  "template": "{{ 'a' % 2 }}",
   "data": {}
  },
  {
@@ -7868,7 +7735,7 @@
   "data": {}
  },
  {
-  "name": "wordcount unicode",
+  "name": "wordcount unicode short word",
   "template": "{{ 'h\u00e9llo w' | wordcount }}",
   "data": {}
  },
@@ -8076,13 +7943,6 @@
   "data": {},
   "env": {
    "undefined": "strict"
-  }
- },
- {
-  "name": "slice str step float",
-  "template": "{{ 'abc'[::step] }}",
-  "data": {
-   "step": 1.5
   }
  },
  {
@@ -8367,33 +8227,9 @@
   "data": {}
  },
  {
-  "name": "for with recursive flag no use",
-  "template": "{% for i in [1,2] recursive %}{{ i }}{% endfor %}",
-  "data": {}
- },
- {
   "name": "loop.length constant",
   "template": "{% for i in [1,2,3] %}{{ loop.length }}-{% endfor %}",
   "data": {}
- },
- {
-  "name": "nested recursive depth",
-  "template": "{% for i in data recursive %}{{ loop.depth }}{{ loop(i.c) if i.c }}{% endfor %}",
-  "data": {
-   "data": [
-    {
-     "c": [
-      {
-       "c": [
-        {
-         "c": []
-        }
-       ]
-      }
-     ]
-    }
-   ]
-  }
  },
  {
   "name": "loop cycle two same",
@@ -8438,14 +8274,6 @@
   "data": {},
   "templates": {
    "m.html": "{% macro h() %}{{ g | default('none') }}{% endmacro %}"
-  }
- },
- {
-  "name": "block in loop child override",
-  "template": "{% extends 'base.html' %}{% block b %}C{% endblock %}",
-  "data": {},
-  "templates": {
-   "base.html": "{% for i in [1,2] %}{% block b %}D{% endblock %}{% endfor %}"
   }
  },
  {
@@ -8566,11 +8394,6 @@
   "data": {}
  },
  {
-  "name": "undefined unary minus",
-  "template": "{{ -missing }}",
-  "data": {}
- },
- {
   "name": "undefined getitem call",
   "template": "{{ missing['k'](1) }}",
   "data": {}
@@ -8657,11 +8480,6 @@
  {
   "name": "truncate zero end",
   "template": "{{ 'abcd' | truncate(2, true, '', 0) }}",
-  "data": {}
- },
- {
-  "name": "wordwrap width exact",
-  "template": "{{ 'ab cd' | wordwrap(5) }}|",
   "data": {}
  },
  {
@@ -8897,23 +8715,8 @@
   "data": {}
  },
  {
-  "name": "div by zero error",
-  "template": "{{ 1 / 0 }}",
-  "data": {}
- },
- {
-  "name": "mod by zero error",
-  "template": "{{ 1 % 0 }}",
-  "data": {}
- },
- {
   "name": "float literal div zero",
   "template": "{{ 1.0 / 0 }}",
-  "data": {}
- },
- {
-  "name": "float floor div zero",
-  "template": "{{ 1.0 // 0 }}",
   "data": {}
  },
  {
@@ -8950,14 +8753,6 @@
   "name": "dict in dict in list repr",
   "template": "{{ [{'a': {'b': [1]}}] }}",
   "data": {}
- },
- {
-  "name": "markup concat in tuple",
-  "template": "{{ ('<a>' | safe) ~ ('<b>' | safe) }}",
-  "data": {},
-  "env": {
-   "autoescape": true
-  }
  },
  {
   "name": "nested filter args with filters",
@@ -10508,14 +10303,6 @@
   "data": {}
  },
  {
-  "name": "trim after comment tag",
-  "template": "a\n{# c #}\nb",
-  "data": {},
-  "env": {
-   "trim_blocks": false
-  }
- },
- {
   "name": "lstrip var tag no effect",
   "template": "x\n  {{ 1 }}",
   "data": {},
@@ -10597,21 +10384,6 @@
   "data": {}
  },
  {
-  "name": "deep nested dicts access",
-  "template": "{{ a.b.c.d.e }}",
-  "data": {
-   "a": {
-    "b": {
-     "c": {
-      "d": {
-       "e": "deep"
-      }
-     }
-    }
-   }
-  }
- },
- {
   "name": "tojson with unicode key",
   "template": "{{ {'k\u00e9': 1} | tojson }}",
   "data": {}
@@ -10678,26 +10450,6 @@
   "data": {}
  },
  {
-  "name": "undefined add rev",
-  "template": "{{ 1 + missing }}",
-  "data": {}
- },
- {
-  "name": "undefined mul rev",
-  "template": "{{ 2 * missing }}",
-  "data": {}
- },
- {
-  "name": "undefined pow rev",
-  "template": "{{ 2 ** missing }}",
-  "data": {}
- },
- {
-  "name": "undefined lt rev",
-  "template": "{{ missing < 1 }}",
-  "data": {}
- },
- {
   "name": "undefined ge rev",
   "template": "{{ missing >= 1 }}",
   "data": {}
@@ -10716,21 +10468,6 @@
   "name": "loop over empty tuple",
   "template": "{% for x in () %}x{% else %}e{% endfor %}",
   "data": {}
- },
- {
-  "name": "loop index0 in recursion",
-  "template": "{% for i in data recursive %}{{ loop.index0 }}{{ loop(i.c | default([])) }}{% endfor %}",
-  "data": {
-   "data": [
-    {
-     "c": [
-      {
-       "c": []
-      }
-     ]
-    }
-   ]
-  }
  },
  {
   "name": "recursive with include",
@@ -10761,15 +10498,6 @@
   "data": {}
  },
  {
-  "name": "extends then include loop var",
-  "template": "{% extends 'base.html' %}{% block b %}{% for i in [1] %}{% include 'p.html' %}{% endfor %}{% endblock %}",
-  "data": {},
-  "templates": {
-   "base.html": "{% block b %}{% endblock %}",
-   "p.html": "P{{ i }}"
-  }
- },
- {
   "name": "block override with nested blocks",
   "template": "{% extends 'base.html' %}{% block outer %}O{% block inner %}I{% endblock %}{% endblock %}",
   "data": {},
@@ -10785,11 +10513,6 @@
  {
   "name": "var marker with newline before",
   "template": "a\n{{- 'b' }}",
-  "data": {}
- },
- {
-  "name": "comment marker no strip",
-  "template": "a {#- c -#} b",
   "data": {}
  },
  {
@@ -10972,11 +10695,6 @@
  {
   "name": "undefined tojson nested r2",
   "template": "{{ [missing] | tojson }}",
-  "data": {}
- },
- {
-  "name": "undefined first",
-  "template": "{{ missing | first | default('d') }}",
   "data": {}
  },
  {
@@ -11397,14 +11115,6 @@
   }
  },
  {
-  "name": "lstrip tab indent",
-  "template": "x\n\t{% if true %}y{% endif %}",
-  "data": {},
-  "env": {
-   "lstrip_blocks": true
-  }
- },
- {
   "name": "marker var end right",
   "template": "{{ 'x' -}}\n y",
   "data": {}
@@ -11461,14 +11171,6 @@
   "data": {},
   "templates": {
    "p.html": "{% set ns.v = 2 %}"
-  }
- },
- {
-  "name": "dict value markup autoescape",
-  "template": "{{ {'k': '<v>'} }}",
-  "data": {},
-  "env": {
-   "autoescape": true
   }
  },
  {
@@ -11889,7 +11591,7 @@
   "data": {}
  },
  {
-  "name": "wordcount unicode#2",
+  "name": "wordcount unicode",
   "template": "{{ 'h\u00e9llo w\u00f6rld' | wordcount }}",
   "data": {}
  },
@@ -11994,7 +11696,7 @@
   "data": {}
  },
  {
-  "name": "tuple repeat",
+  "name": "tuple repeat zero and bool",
   "template": "{{ 0 * () }} {{ true * (1, 2) }}",
   "data": {}
  },
@@ -12498,16 +12200,6 @@
   "data": {}
  },
  {
-  "name": "underscore integer",
-  "template": "{{ 1_000 }}",
-  "data": {}
- },
- {
-  "name": "hex octal binary ints",
-  "template": "{{ 0x1f }} {{ 0o17 }} {{ 0b101 }}",
-  "data": {}
- },
- {
   "name": "float not after dot",
   "template": "{{ 1.5 }} {{ a.0 }}",
   "data": {
@@ -12515,11 +12207,6 @@
     1
    ]
   }
- },
- {
-  "name": "undefined add right",
-  "template": "{{ 'a' + missing }}",
-  "data": {}
  },
  {
   "name": "undefined add left",
@@ -12561,31 +12248,6 @@
  {
   "name": "undefined multiply",
   "template": "{{ missing * 2 }}",
-  "data": {}
- },
- {
-  "name": "undefined divide",
-  "template": "{{ missing / 2 }}",
-  "data": {}
- },
- {
-  "name": "undefined floor divide",
-  "template": "{{ missing // 2 }}",
-  "data": {}
- },
- {
-  "name": "undefined power",
-  "template": "{{ missing ** 2 }}",
-  "data": {}
- },
- {
-  "name": "undefined modulo left",
-  "template": "{{ missing % 2 }}",
-  "data": {}
- },
- {
-  "name": "undefined unary minus#2",
-  "template": "{{ -missing }}",
   "data": {}
  },
  {
@@ -13102,16 +12764,6 @@
   }
  },
  {
-  "name": "trans trimmed policy substituted newlines",
-  "template": "{% trans trimmed %}a {{ w }} b{% endtrans %}",
-  "data": {
-   "w": "x\ny"
-  },
-  "env": {
-   "i18n": true
-  }
- },
- {
   "name": "trans trimmed policy keep_trailing_newline",
   "template": "{% trans %}\n  a\n{% endtrans %}\n",
   "data": {},
@@ -13252,7 +12904,7 @@
   "data": {}
  },
  {
-  "name": "tuple repeat#2",
+  "name": "tuple repeat",
   "template": "{{ (1,2) * 2 }} {{ 2 * (1,2) }} {{ (1,2) * -1 }}",
   "data": {}
  },
@@ -17089,341 +16741,346 @@
  },
  {
   "name": "macro and method 97",
-  "template": "{% macro m(caller=1) %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
+  "template": "{% macro m(caller) %}{{ 1 }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
   "data": {}
  },
  {
   "name": "macro and method 98",
-  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "template": "{% macro m(caller=1) %}{{ caller }}{% endmacro %}{{ m.catch_kwargs }} {{ m.catch_varargs }} {{ m.caller }} {{ m.arguments }}",
   "data": {}
  },
  {
   "name": "macro and method 99",
-  "template": "{% macro m() %}{{ varargs }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{% call m() %}x{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 100",
-  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{{ m(caller=1) }}",
+  "template": "{% macro m() %}{{ varargs }}{% endmacro %}{% call m() %}x{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 101",
-  "template": "{% macro m() %}{{ kwargs }}{{caller}}{% endmacro %}{{ m(caller=1,z=2) }}",
+  "template": "{% macro m() %}{{ kwargs }}{% endmacro %}{{ m(caller=1) }}",
   "data": {}
  },
  {
   "name": "macro and method 102",
-  "template": "{% macro m(caller=none) %}{{ caller() }}{% endmacro %}{% call m() %}x{% endcall %}",
+  "template": "{% macro m() %}{{ kwargs }}{{caller}}{% endmacro %}{{ m(caller=1,z=2) }}",
   "data": {}
  },
  {
   "name": "macro and method 103",
-  "template": "{% macro m(caller=none) %}{{ caller }}{% endmacro %}{{ m(5) }}{{ m() }}",
+  "template": "{% macro m(caller=none) %}{{ caller() }}{% endmacro %}{% call m() %}x{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 104",
-  "template": "{% macro m(a,caller=none) %}{{a}}{{ caller() }}{% endmacro %}{% call m(1) %}x{% endcall %}",
+  "template": "{% macro m(caller=none) %}{{ caller }}{% endmacro %}{{ m(5) }}{{ m() }}",
   "data": {}
  },
  {
   "name": "macro and method 105",
-  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{{ m() }}",
+  "template": "{% macro m(a,caller=none) %}{{a}}{{ caller() }}{% endmacro %}{% call m(1) %}x{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 106",
-  "template": "{% macro m() %}{{ caller }}|{{ caller is defined }}{% endmacro %}{{ m() }}",
+  "template": "{% macro m() %}{{ caller() }}{% endmacro %}{{ m() }}",
   "data": {}
  },
  {
   "name": "macro and method 107",
-  "template": "{% macro m() %}{{ caller.x }}{% endmacro %}{{ m() }}",
+  "template": "{% macro m() %}{{ caller }}|{{ caller is defined }}{% endmacro %}{{ m() }}",
   "data": {}
  },
  {
   "name": "macro and method 108",
-  "template": "{% macro m(a) %}{{a}}{{varargs}}{% endmacro %}{{ m(1,2,3) }}{{ m(a=1) }}",
+  "template": "{% macro m() %}{{ caller.x }}{% endmacro %}{{ m() }}",
   "data": {}
  },
  {
   "name": "macro and method 109",
-  "template": "{% macro m(a) %}{{a}}{{kwargs}}{% endmacro %}{{ m(1,z=3) }}{{ m(1,a=3) }}",
+  "template": "{% macro m(a) %}{{a}}{{varargs}}{% endmacro %}{{ m(1,2,3) }}{{ m(a=1) }}",
   "data": {}
  },
  {
   "name": "macro and method 110",
-  "template": "{% macro m(a,b=a) %}{{a}}{{b}}{% endmacro %}{{ m(1) }}",
+  "template": "{% macro m(a) %}{{a}}{{kwargs}}{% endmacro %}{{ m(1,z=3) }}{{ m(1,a=3) }}",
   "data": {}
  },
  {
   "name": "macro and method 111",
-  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,2,3,z=1) }}",
+  "template": "{% macro m(a,b=a) %}{{a}}{{b}}{% endmacro %}{{ m(1) }}",
   "data": {}
  },
  {
   "name": "macro and method 112",
-  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,z=1,y=2) }}",
+  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,2,3,z=1) }}",
   "data": {}
  },
  {
   "name": "macro and method 113",
-  "template": "{% macro m() %}{{varargs}}{% endmacro %}{{ m(z=1) }}",
+  "template": "{% macro m(a,b) %}{% endmacro %}{{ m(1,z=1,y=2) }}",
   "data": {}
  },
  {
   "name": "macro and method 114",
-  "template": "{% macro m(a) %}{% endmacro %}{{ m.arguments|tojson }} {{ m|attr('name') }} {{ m.arguments[0] }} {{ m|string }}",
+  "template": "{% macro m() %}{{varargs}}{% endmacro %}{{ m(z=1) }}",
   "data": {}
  },
  {
   "name": "macro and method 115",
-  "template": "{% macro c() %}{{ caller|string }} {{ caller.catch_kwargs }}{{ caller.catch_varargs }}{{ caller.caller }}{% endmacro %}{% call c() %}{{ kwargs }}{% endcall %}",
+  "template": "{% macro m(a) %}{% endmacro %}{{ m.arguments|tojson }} {{ m|attr('name') }} {{ m.arguments[0] }} {{ m|string }}",
   "data": {}
  },
  {
   "name": "macro and method 116",
-  "template": "{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{{ varargs }}{% endcall %}",
+  "template": "{% macro c() %}{{ caller|string }} {{ caller.catch_kwargs }}{{ caller.catch_varargs }}{{ caller.caller }}{% endmacro %}{% call c() %}{{ kwargs }}{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 117",
-  "template": "{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}",
+  "template": "{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{{ varargs }}{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 118",
-  "template": "{{ 'abc'.upper }}",
+  "template": "{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 119",
-  "template": "{{ [1].append }}",
+  "template": "{{ 'abc'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 120",
-  "template": "{{ (1,).count }}",
+  "template": "{{ [1].append }}",
   "data": {}
  },
  {
   "name": "macro and method 121",
-  "template": "{{ {'a':1}.get }}",
+  "template": "{{ (1,).count }}",
   "data": {}
  },
  {
   "name": "macro and method 122",
-  "template": "{{ (1).bit_length }}",
+  "template": "{{ {'a':1}.get }}",
   "data": {}
  },
  {
   "name": "macro and method 123",
-  "template": "{{ (1.5).hex }}",
+  "template": "{{ (1).bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 124",
-  "template": "{{ true.bit_length }}",
+  "template": "{{ (1.5).hex }}",
   "data": {}
  },
  {
   "name": "macro and method 125",
-  "template": "{{ ''.maketrans }}",
+  "template": "{{ true.bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 126",
-  "template": "{{ {}.fromkeys }}",
+  "template": "{{ ''.maketrans }}",
   "data": {}
  },
  {
   "name": "macro and method 127",
-  "template": "{{ (1).from_bytes }}",
+  "template": "{{ {}.fromkeys }}",
   "data": {}
  },
  {
   "name": "macro and method 128",
-  "template": "{{ (1.0).fromhex }}",
+  "template": "{{ (1).from_bytes }}",
   "data": {}
  },
  {
   "name": "macro and method 129",
-  "template": "{{ cycler(1).next }}",
+  "template": "{{ (1.0).fromhex }}",
   "data": {}
  },
  {
   "name": "macro and method 130",
-  "template": "{{ cycler(1).reset }}",
+  "template": "{{ cycler(1).next }}",
   "data": {}
  },
  {
   "name": "macro and method 131",
-  "template": "{{ 'a'.format }}",
+  "template": "{{ cycler(1).reset }}",
   "data": {}
  },
  {
   "name": "macro and method 132",
-  "template": "{{ 'a'.format_map }}",
+  "template": "{{ 'a'.format }}",
   "data": {}
  },
  {
   "name": "macro and method 133",
-  "template": "{% for i in [1,2] %}{{ loop.cycle }}{% endfor %}",
+  "template": "{{ 'a'.format_map }}",
   "data": {}
  },
  {
   "name": "macro and method 134",
-  "template": "{% for i in [1,2] %}{{ loop.changed }}{% endfor %}",
+  "template": "{% for i in [1,2] %}{{ loop.cycle }}{% endfor %}",
   "data": {}
  },
  {
   "name": "macro and method 135",
-  "template": "{% set m='abc'.upper %}{{ m == 'abc'.upper }} {{ m == m }} {{ 'abc'.upper == 'abd'.upper }} {{ [1].append == [1].append }} {% set l=[] %}{{ l.append == l.append }} {{ m is sameas m }} {{ 'abc'.upper is sameas 'abc'.upper }}",
+  "template": "{% for i in [1,2] %}{{ loop.changed }}{% endfor %}",
   "data": {}
  },
  {
   "name": "macro and method 136",
-  "template": "{% set l=[1] %}{% set k=[1] %}{{ l.append == k.append }} {{ (1,).count == (1,).count }} {{ {}.get == {}.get }} {{ (1).bit_length == (1).bit_length }}",
+  "template": "{% set m='abc'.upper %}{{ m == 'abc'.upper }} {{ m == m }} {{ 'abc'.upper == 'abd'.upper }} {{ [1].append == [1].append }} {% set l=[] %}{{ l.append == l.append }} {{ m is sameas m }} {{ 'abc'.upper is sameas 'abc'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 137",
-  "template": "{{ 'a'.upper != 'a'.upper }} {{ 'a'.upper == 'a'.lower }} {{ 'a'.upper is eq 'a'.upper }} {{ 'a'.upper in ['a'.upper] }} {{ ['a'.upper, 'a'.upper]|unique|list|length }}",
+  "template": "{% set l=[1] %}{% set k=[1] %}{{ l.append == k.append }} {{ (1,).count == (1,).count }} {{ {}.get == {}.get }} {{ (1).bit_length == (1).bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 138",
-  "template": "{{ 'a'.upper is callable }} {{ 'a'.upper is string }} {{ 'a'.upper is defined }} {{ 'a'.upper is none }} {{ 'a'.upper is sequence }} {{ 'a'.upper is iterable }} {{ 'a'.upper is mapping }} {{ 'a'.upper is number }} {{ not 'a'.upper }} {{ 'y' if 'a'.upper }}",
+  "template": "{{ 'a'.upper != 'a'.upper }} {{ 'a'.upper == 'a'.lower }} {{ 'a'.upper is eq 'a'.upper }} {{ 'a'.upper in ['a'.upper] }} {{ ['a'.upper, 'a'.upper]|unique|list|length }}",
   "data": {}
  },
  {
   "name": "macro and method 139",
-  "template": "{{ ['b'.upper,'a'.upper]|sort }}",
+  "template": "{{ 'a'.upper is callable }} {{ 'a'.upper is string }} {{ 'a'.upper is defined }} {{ 'a'.upper is none }} {{ 'a'.upper is sequence }} {{ 'a'.upper is iterable }} {{ 'a'.upper is mapping }} {{ 'a'.upper is number }} {{ not 'a'.upper }} {{ 'y' if 'a'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 140",
-  "template": "{{ 'a'.upper < 'b'.upper }}",
+  "template": "{{ ['b'.upper,'a'.upper]|sort }}",
   "data": {}
  },
  {
   "name": "macro and method 141",
-  "template": "{{ ['a'.upper]|sort|length }}",
+  "template": "{{ 'a'.upper < 'b'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 142",
-  "template": "{{ ['a'.upper, 1]|max }}",
+  "template": "{{ ['a'.upper]|sort|length }}",
   "data": {}
  },
  {
   "name": "macro and method 143",
-  "template": "{{ 'a'.upper|tojson }}",
+  "template": "{{ ['a'.upper, 1]|max }}",
   "data": {}
  },
  {
   "name": "macro and method 144",
-  "template": "{{ {'k':'a'.upper}|tojson }}",
+  "template": "{{ 'a'.upper|tojson }}",
   "data": {}
  },
  {
   "name": "macro and method 145",
-  "template": "{{ 'a'.upper|pprint }}",
+  "template": "{{ {'k':'a'.upper}|tojson }}",
   "data": {}
  },
  {
   "name": "macro and method 146",
-  "template": "{{ ['a'.upper]|pprint }}",
+  "template": "{{ 'a'.upper|pprint }}",
   "data": {}
  },
  {
   "name": "macro and method 147",
-  "template": "{{ 'a'.upper|string }}",
+  "template": "{{ ['a'.upper]|pprint }}",
   "data": {}
  },
  {
   "name": "macro and method 148",
-  "template": "{{ 'a'.upper ~ '' }}",
+  "template": "{{ 'a'.upper|string }}",
   "data": {}
  },
  {
   "name": "macro and method 149",
-  "template": "{{ ['a'.upper] }}",
+  "template": "{{ 'a'.upper ~ '' }}",
   "data": {}
  },
  {
   "name": "macro and method 150",
-  "template": "{{ 'a'.upper|length }}",
+  "template": "{{ ['a'.upper] }}",
   "data": {}
  },
  {
   "name": "macro and method 151",
-  "template": "{{ 'a'.upper|list }}",
+  "template": "{{ 'a'.upper|length }}",
   "data": {}
  },
  {
   "name": "macro and method 152",
-  "template": "{{ 'a'.upper + 'x' }}",
+  "template": "{{ 'a'.upper|list }}",
   "data": {}
  },
  {
   "name": "macro and method 153",
-  "template": "{{ 'a'.upper|upper }}",
+  "template": "{{ 'a'.upper + 'x' }}",
   "data": {}
  },
  {
   "name": "macro and method 154",
-  "template": "{{ 'a'.upper.__name__ }}",
+  "template": "{{ 'a'.upper|upper }}",
   "data": {}
  },
  {
   "name": "macro and method 155",
-  "template": "{{ 'a'.upper() }} {% set f='a'.upper %}{{ f() }}",
+  "template": "{{ 'a'.upper.__name__ }}",
   "data": {}
  },
  {
   "name": "macro and method 156",
-  "template": "{{ 'a'.upper|safe }}",
+  "template": "{{ 'a'.upper() }} {% set f='a'.upper %}{{ f() }}",
   "data": {}
  },
  {
   "name": "macro and method 157",
-  "template": "{% autoescape true %}{{ 'a'.upper }}{% endautoescape %}",
+  "template": "{{ 'a'.upper|safe }}",
   "data": {}
  },
  {
   "name": "macro and method 158",
-  "template": "{{ '%s|%r' % ('a'.upper, 'a'.upper) }}",
+  "template": "{% autoescape true %}{{ 'a'.upper }}{% endautoescape %}",
   "data": {}
  },
  {
   "name": "macro and method 159",
-  "template": "{{ 'a'.upper|int }} {{ 'a'.upper|default('d') }}",
+  "template": "{{ '%s|%r' % ('a'.upper, 'a'.upper) }}",
   "data": {}
  },
  {
   "name": "macro and method 160",
-  "template": "{{ ['a']|map(attribute='upper')|list }}",
+  "template": "{{ 'a'.upper|int }} {{ 'a'.upper|default('d') }}",
   "data": {}
  },
  {
   "name": "macro and method 161",
-  "template": "{{ 'a'|attr('upper') }}",
+  "template": "{{ ['a']|map(attribute='upper')|list }}",
   "data": {}
  },
  {
   "name": "macro and method 162",
-  "template": "{{ 'a'['upper'] }}",
+  "template": "{{ 'a'|attr('upper') }}",
   "data": {}
  },
  {
   "name": "macro and method 163",
-  "template": "{{ 'a'.upper.foo is defined }}",
+  "template": "{{ 'a'['upper'] }}",
   "data": {}
  },
  {
   "name": "macro and method 164",
+  "template": "{{ 'a'.upper.foo is defined }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 165",
   "template": "{{ 'a'.upper|trim }}",
   "data": {}
  },
@@ -18232,7 +17889,7 @@
   "data": {}
  },
  {
-  "name": "indent negative#2",
+  "name": "indent negative bare",
   "template": "{{ 'a\\nb' | indent(-1) }}",
   "data": {}
  },
