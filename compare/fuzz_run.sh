@@ -10,7 +10,7 @@ SEED0=${3:-1000}
 RENDERER=${KRIRKI_RENDERER:-/tmp/krikri-jinja-render}
 
 mkdir -p /tmp/krikri-fuzz
-crystal build --release compare/render.cr -o "$RENDERER"
+crystal build --release -Duse_pcre2 compare/render.cr -o "$RENDERER"
 found=0
 echo "round seed    total  skipped  both-err     ok  divergent  rate"
 for i in $(seq 1 "$ROUNDS"); do

@@ -319,12 +319,18 @@ parsing, and the constant-folding precedence trap for negative-literal-base
 ## Development
 
 ```bash
-crystal spec        # run the unit/integration suite (340 specs)
+crystal spec -Duse_pcre2  # run the unit/integration suite (340 specs)
 ./compare/run.sh    # differential test against real Jinja2 (2,052 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
 ```
+
+Every Crystal build of this repo passes `-Duse_pcre2` (the justfile's
+`regex_policy`, the pre-commit hook, `compare/run.sh`, `compare/fuzz_run.sh`):
+`src/krikri_jinja/bigmath.cr` uses a lookahead regex that the default Mica
+regex engine rejects at compile time. The engine policy is PCRE2 only — never
+adapt the pattern to Mica; keep the flag in any new script or harness.
 
 Commits are gated locally: enable the tracked hook once per clone with
 `git config core.hooksPath .githooks`. It requires ameba to be clean and the
