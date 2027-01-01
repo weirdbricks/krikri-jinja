@@ -1,4 +1,5 @@
 abs_spec_bin := justfile_directory() + "/.crystal-build-cache/spec_bin"
+abs_bench_dir := justfile_directory() + "/.crystal-build-cache/bench"
 
 # Regex-engine policy: src/krikri_jinja/bigmath.cr uses a lookahead that the
 # default Mica regex engine rejects, so every build of the library - specs and
@@ -29,24 +30,26 @@ build-spec:
 
 # Build and run every benchmark. Same -Duse_pcre2 policy as build-spec;
 # --error-on-warnings turns each build into a gate, so a deprecated API
-# (e.g. Time.monotonic) fails the recipe instead of just printing.
+# (e.g. Time.monotonic) fails the recipe instead of just printing. The
+# binaries are cached in .crystal-build-cache/bench and only rebuilt when
+# the script or any library source is newer than the cached binary (krikri
+# #104: `crystal run` recompiled all eight scripts on every invocation).
+bench_names := "globals groupby include lexer parse percent_encode undefined_miss value_helpers"
+
 bench:
-    @echo "== bench_globals"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_globals.cr
-    @echo "== bench_groupby"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_groupby.cr
-    @echo "== bench_include"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_include.cr
-    @echo "== bench_lexer"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_lexer.cr
-    @echo "== bench_parse"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_parse.cr
-    @echo "== bench_percent_encode"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_percent_encode.cr
-    @echo "== bench_undefined_miss"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_undefined_miss.cr
-    @echo "== bench_value_helpers"
-    crystal run --error-on-warnings {{regex_policy}} bench/bench_value_helpers.cr
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p {{abs_bench_dir}}
+    for name in {{bench_names}}; do
+      src=bench/bench_$name.cr
+      bin={{abs_bench_dir}}/$name
+      if [ ! -x "$bin" ] || [ -n "$(find "$src" src -newer "$bin" -name '*.cr' -print -quit)" ]; then
+        echo "== building bench_$name"
+        crystal build --error-on-warnings {{regex_policy}} "$src" -o "$bin"
+      fi
+      echo "== bench_$name"
+      "$bin"
+    done
 
 # Differential test vs real Jinja2 (3,035 cases); exits nonzero on unmarked divergence.
 compare:

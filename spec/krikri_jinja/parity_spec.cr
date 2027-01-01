@@ -1,15 +1,5 @@
 require "../spec_helper"
 
-# Helper: render with engine-level options.
-private def render_env(source : String, vars = {} of String => String,
-                       autoescape = false, trim_blocks = false, lstrip_blocks = false,
-                       keep_trailing_newline = false)
-  opts = KrikriJinja::LexerOptions.new(trim_blocks: trim_blocks, lstrip_blocks: lstrip_blocks,
-    keep_trailing_newline: keep_trailing_newline)
-  engine = autoescape_engine(autoescape, opts)
-  engine.render_string(source, KrikriJinja.context(vars))
-end
-
 # Keyed like a dict that arrived through a JSON round trip: the YAML
 # integer keys `7:`/`10:` reached the engine as plain strings.
 private def json_style_d
@@ -19,6 +9,21 @@ end
 # Behaviors verified against real Jinja2 via the compare/ differential
 # harness; expected outputs here are the observed Jinja2 results.
 describe KrikriJinja do
+  let env_engines : Hash(String, KrikriJinja::Engine) = {} of String => KrikriJinja::Engine
+
+  # Helper: render with engine-level options; engines are cached per test.
+  def render_env(source : String, vars = {} of String => String,
+                 autoescape = false, trim_blocks = false, lstrip_blocks = false,
+                 keep_trailing_newline = false)
+    key = "#{autoescape}-#{trim_blocks}-#{lstrip_blocks}-#{keep_trailing_newline}"
+    engine = env_engines[key] ||= begin
+      opts = KrikriJinja::LexerOptions.new(trim_blocks: trim_blocks, lstrip_blocks: lstrip_blocks,
+        keep_trailing_newline: keep_trailing_newline)
+      autoescape_engine(autoescape, opts)
+    end
+    engine.render_string(source, KrikriJinja.context(vars))
+  end
+
   describe "parity: numbers" do
     it "renders bools as ints in arithmetic" do
       assert_equal("2 3", KrikriJinja.render("{{ true + true }} {{ true * 3 }}"))

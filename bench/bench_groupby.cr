@@ -10,9 +10,10 @@ end
 engine = KrikriJinja::Engine.new
 N = 200
 
+vars = KrikriJinja.context({"items" => items})
 t = Time.instant
 result = ""
-N.times { result = engine.render_string("{% for g in items | groupby('g') %}{{ g.grouper }}:{{ g.list | length }};{% endfor %}", KrikriJinja.context({"items" => items})) }
+N.times { result = engine.render_string("{% for g in items | groupby('g') %}{{ g.grouper }}:{{ g.list | length }};{% endfor %}", vars) }
 ms = t.elapsed.total_milliseconds
 puts "groupby 2000 items / 50 groups (#{N}x): #{ms.round(1)} ms  (#{(N / (ms / 1000)).round(1)} renders/s)"
 puts result.size
