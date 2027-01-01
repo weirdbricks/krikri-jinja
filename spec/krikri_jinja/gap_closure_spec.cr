@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 private def gap_strict_render(source : String, vars = {} of String => String) : String
   engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe "{% trans %}" do
   it "renders the body when no translations are installed" do

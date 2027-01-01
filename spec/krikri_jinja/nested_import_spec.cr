@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # An imported template is a module whose body executes like any other
 # template body, so its own top-level imports must bind in the module

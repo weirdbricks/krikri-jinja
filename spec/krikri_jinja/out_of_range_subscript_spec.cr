@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Verified against real Jinja2 3.1.6: with Undefined (the default env), an
 # out-of-range list/tuple/range index or an integer subscript of None renders

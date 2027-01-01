@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # markupsafe.Markup is a str subclass, so str methods, indexing, slicing and
 # concatenation/multiplication work on it, with Markup's escaping and return

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Slice bounds are validated like CPython's slice objects, and chainable
 # undefined values chain through a slice instead of raising. Unary plus

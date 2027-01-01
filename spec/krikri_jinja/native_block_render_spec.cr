@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Ansible's native typing keys on the template's runtime output chunks: a
 # render (or set block body) that emits exactly one `{{ }}` output node and

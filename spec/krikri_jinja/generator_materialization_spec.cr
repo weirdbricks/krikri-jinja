@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # ansible-core 2.19 consumes the iterator/generator result of every filter
 # call at the call boundary (_wrap_plugin_output in

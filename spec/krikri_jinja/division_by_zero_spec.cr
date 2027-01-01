@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # True division, floor division and modulo by zero raise CPython's own
 # ZeroDivisionError text instead of rendering `inf`/`nan` silently. The

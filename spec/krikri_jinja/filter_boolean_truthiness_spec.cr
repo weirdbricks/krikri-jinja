@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Jinja2's built-in filters test their boolean options with Python truthiness,
 # so truthy non-bool values (1, non-empty strings/lists) take the enabled

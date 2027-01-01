@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 private MARK_NONE = ->(v : KrikriJinja::AnyValue) { v.raw.nil? ? KrikriJinja::AnyValue.new("~") : v }
 

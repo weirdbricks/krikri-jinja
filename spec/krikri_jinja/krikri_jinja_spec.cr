@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe KrikriJinja do
   describe "variables and literals" do

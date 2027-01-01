@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # `a.0` is a subscript, not an attribute lookup: Jinja2 parses a number
 # after `.` as an integer subscript, so `a.0` is exactly `a[0]`. (Real

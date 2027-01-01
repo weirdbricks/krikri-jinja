@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Verified against ansible-core 2.21.6: its undefined marker raises
 # "'missing' is undefined" on __eq__, even when the values sit inside

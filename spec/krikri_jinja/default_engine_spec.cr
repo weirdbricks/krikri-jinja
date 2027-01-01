@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # The default-engine convenience API is one process-wide mutable singleton:
 # `reset_default_engine` swaps it out and every `register_default_*` mutates

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe "{% spaceless %}" do
   it "removes the whitespace between adjacent tags" do

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # The runtime bytes value closes issue #24: `str.encode` and `int.to_bytes`
 # produce a Python bytes value, `int.from_bytes` accepts one, and the bytes

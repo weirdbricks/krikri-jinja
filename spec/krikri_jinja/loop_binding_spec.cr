@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Every for-loop flavor saves the `loop` binding before it starts and
 # restores it afterwards (issue #44). The binding must go back to the

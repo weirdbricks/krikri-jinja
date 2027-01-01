@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Python methods and attributes reached through `value.name`; expected texts
 # come from running Jinja2 3.1.6 on Python 3.13.

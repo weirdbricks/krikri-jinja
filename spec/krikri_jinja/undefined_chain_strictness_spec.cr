@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # krikri #30: a chain off a strict undefined must stay strict through EVERY
 # access route (attribute, item, slice), even when the engine's own undefined
