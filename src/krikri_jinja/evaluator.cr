@@ -197,7 +197,7 @@ module KrikriJinja
         ensure
           work.output_counts = old_counts
         end
-        work.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
+        KrikriJinja.markup_wrap(work.autoescape, rendered)
       ensure
         work.pop_scope
       end
@@ -1122,14 +1122,14 @@ module KrikriJinja
               raise KrikriJinja.unknown_name_error("filter", fname, node.line)
           args, kwargs = eval_call_arguments(node.filter_args, node.filter_kwargs)
           rendered = stringify(f.call(AnyValue.new(Markup.new(rendered)), args, kwargs, @ctx))
-          @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
+          @ctx[node.targets.first] = KrikriJinja.markup_wrap(@ctx.autoescape, rendered)
         elsif native = native_captured_value(chunks, saw_literal)
           # ansible's native typing: a set block whose body is a single
           # output chunk (`{% set x %}{{ [1, 2] }}{% endset %}`) stores that
           # chunk's value, not its string rendering.
           @ctx[node.targets.first] = native
         else
-          @ctx[node.targets.first] = @ctx.autoescape ? AnyValue.new(Markup.new(rendered)) : AnyValue.new(rendered)
+          @ctx[node.targets.first] = KrikriJinja.markup_wrap(@ctx.autoescape, rendered)
         end
         return
       end

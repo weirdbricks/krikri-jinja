@@ -16,17 +16,15 @@ module KrikriJinja
   end
 
   register_filter("upper") do |v, _a, _k, _c|
-    r = stringify(v).upcase
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(r)) : AnyValue.new(r)
+    markup_wrap(v.raw.is_a?(Markup), stringify(v).upcase)
   end
   register_filter("lower") do |v, _a, _k, _c|
-    r = stringify(v).downcase
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(r)) : AnyValue.new(r)
+    markup_wrap(v.raw.is_a?(Markup), stringify(v).downcase)
   end
   register_filter("capitalize") do |v, _a, _k, _c|
     s = stringify(v)
     result = s.empty? ? s : s[0].upcase + s[1..].downcase
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(result)) : AnyValue.new(result)
+    markup_wrap(v.raw.is_a?(Markup), result)
   end
   register_filter("title") do |v, _a, _k, _c|
     s = stringify(v).split(/([-\s({\[<]+)/).map do |part|
@@ -40,25 +38,21 @@ module KrikriJinja
     end
     chars = args[0]?.try(&.raw.as?(String)) || kwargs["chars"]?.try(&.raw.as?(String)) || " \t\r\n"
     r = stringify(v).strip(chars)
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(r)) : AnyValue.new(r)
+    markup_wrap(v.raw.is_a?(Markup), r)
   end
   register_filter("length") { |v, _a, _k, _c| AnyValue.new(length_of(v)) }
   register_filter("count") { |v, _a, _k, _c| AnyValue.new(length_of(v)) }
   register_filter("string") do |v, _a, _k, _c|
     v.raw.is_a?(Markup) ? v : AnyValue.new(stringify(v))
   end
-  register_filter("escape") do |v, _a, _k, _c|
+  escape_fn = ->(v : AnyValue, _a : Array(AnyValue), _k : Hash(String, AnyValue), _c : Context) {
     case v.raw
     when Markup then v
     else             AnyValue.new(Markup.new(escape_html(stringify(v))))
     end
-  end
-  register_filter("e") do |v, _a, _k, _c|
-    case v.raw
-    when Markup then v
-    else             AnyValue.new(Markup.new(escape_html(stringify(v))))
-    end
-  end
+  }
+  register_filter("escape", &escape_fn)
+  register_filter("e", &escape_fn)
   register_filter("forceescape") { |v, _a, _k, _c| AnyValue.new(Markup.new(escape_html(stringify(v)))) }
   register_filter("safe") do |v, _a, _k, _c|
     case v.raw
@@ -563,7 +557,7 @@ module KrikriJinja
     lines_out = [first ? unit + lines[0] : lines[0]]
     lines_out.concat(lines[1..].map { |l| (!blank && l.empty?) ? l : (unit + l) })
     indented = lines_out.join('\n')
-    markup ? AnyValue.new(Markup.new(indented)) : AnyValue.new(indented)
+    markup_wrap(markup, indented)
   end
   register_filter("striptags") do |v, _a, _k, _c|
     s = stringify(v).gsub(/<[^>]*>/, "").gsub(/\s+/, " ").strip
@@ -792,7 +786,7 @@ module KrikriJinja
       pieces << "#{key}=\"#{escape_html(stringify(x))}\""
     end
     rendered = pieces.empty? ? "" : (autospace ? " " : "") + pieces.join(" ")
-    AnyValue.new(c.autoescape ? Markup.new(rendered) : rendered)
+    markup_wrap(c.autoescape, rendered)
   end
   register_filter("wordwrap") do |v, args, kwargs, _c|
     case raw = v.raw
@@ -941,7 +935,7 @@ module KrikriJinja
                 else
                   KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false, markup)
                 end
-    markup ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
+    markup_wrap(markup, formatted)
   end
   register_filter("center") do |v, args, kwargs, _c|
     raise TemplateError.new("center() takes at most 1 positional argument(s)", 0) if args.size > 1
@@ -959,7 +953,7 @@ module KrikriJinja
                left = pad // 2 + ((pad & width) & 1)
                (" " * left) + s + (" " * (pad - left))
              end
-    v.raw.is_a?(Markup) ? AnyValue.new(Markup.new(result)) : AnyValue.new(result)
+    markup_wrap(v.raw.is_a?(Markup), result)
   end
   register_filter("pprint") { |v, _a, _k, _c| AnyValue.new(pprint_value(v)) }
   register_filter("urlize") do |v, args, kwargs, c|
@@ -1067,11 +1061,7 @@ module KrikriJinja
         end
       end
     end.join
-    if c.autoescape
-      AnyValue.new(Markup.new(rendered))
-    else
-      AnyValue.new(rendered)
-    end
+    markup_wrap(c.autoescape, rendered)
   end
 
   private def self.urlize_valid_port?(s : String) : Bool
