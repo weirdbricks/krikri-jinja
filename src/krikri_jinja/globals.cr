@@ -130,31 +130,19 @@ module KrikriJinja
       raw.each { |k, v| pairs << {k, v} }
     when Undefined
       raise KrikriJinja.undefined_error(raw)
-    when Nil
-      raise TemplateError.new("'NoneType' object is not iterable", 0, kind: ErrorKind::Type)
-    when Array, TupleValue, GeneratorValue, RangeValue, String, Markup
+    else
       items = KrikriJinja.to_iterable(arg)
       items.each_with_index do |pair, i|
-        elems = case p = pair.raw
-                when Array          then p
-                when TupleValue     then p.items
-                when String         then p.chars.map { |ch| AnyValue.new(ch.to_s) }
-                when Markup         then p.value.chars.map { |ch| AnyValue.new(ch.to_s) }
-                when Hash           then p.keys.map { |k| KrikriJinja.decode_key(k) }
-                when GeneratorValue then p.materialize
-                when RangeValue     then p.to_a
-                when Undefined
-                  raise KrikriJinja.undefined_error(p)
-                else
-                  raise TemplateError.new("cannot convert dictionary update sequence element ##{i} to a sequence", 0, kind: ErrorKind::Type)
-                end
+        if (praw = pair.raw).is_a?(Undefined)
+          raise KrikriJinja.undefined_error(praw)
+        end
+        elems = KrikriJinja.to_iterable(pair,
+          not_iterable: "cannot convert dictionary update sequence element ##{i} to a sequence")
         unless elems.size == 2
           raise TemplateError.new("dictionary update sequence element ##{i} has length #{elems.size}; 2 is required", 0, kind: ErrorKind::Runtime)
         end
         pairs << {KrikriJinja.dict_key_literal(elems[0]), elems[1]}
       end
-    else
-      raise TemplateError.new("'#{KrikriJinja.type_label(arg)}' object is not iterable", 0, kind: ErrorKind::Type)
     end
     pairs
   end

@@ -65,25 +65,8 @@ module KrikriJinja
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
       first = args[0]?
-      sub_items : Array(AnyValue) = if first.nil? || first.raw.is_a?(Undefined) || first.raw.nil?
-        raise TemplateError.new("loop() argument is not iterable", 0)
-      elsif first.raw.is_a?(Array)
-        first.raw.as(Array)
-      elsif first.raw.is_a?(String)
-        first.raw.as(String).chars.map { |c| AnyValue.new(c.to_s) }
-      elsif first.raw.is_a?(RangeValue)
-        first.raw.as(RangeValue).to_a
-      elsif first.raw.is_a?(TupleValue)
-        first.raw.as(TupleValue).items
-      elsif first.raw.is_a?(BytesValue)
-        KrikriJinja.bytes_to_ints(first.raw.as(BytesValue).bytes)
-      elsif first.raw.is_a?(Hash)
-        first.raw.as(Hash).keys.map { |k| KrikriJinja.decode_key(k) }
-      elsif first.raw.is_a?(GeneratorValue)
-        first.raw.as(GeneratorValue).materialize
-      else
-        args
-      end
+      raise TemplateError.new("loop() argument is not iterable", 0) if first.nil?
+      sub_items = KrikriJinja.to_iterable(first)
       sub = LoopCallable.new(sub_items,
         @body, ctx, @engine, @targets, @depth + 1, @sink, ctx.undefined)
       saved_loop = ctx.save_loop_binding
@@ -328,22 +311,7 @@ module KrikriJinja
       end
       return
     end
-    unpacked : Array(AnyValue) = case raw = value.raw
-    when Array          then raw
-    when TupleValue     then raw.items
-    when BytesValue     then KrikriJinja.bytes_to_ints(raw.bytes)
-    when RangeValue     then raw.to_a
-    when String         then raw.chars.map { |c| AnyValue.new(c.to_s) }
-    when Hash           then raw.keys.map { |k| KrikriJinja.decode_key(k) }
-    when GeneratorValue then raw.materialize
-    when Undefined
-      raise KrikriJinja.undefined_error(raw) if raw.strict?
-      [] of AnyValue
-    else
-      label = KrikriJinja.type_label(raw)
-      raise TemplateError.new("cannot unpack non-iterable #{label} object", 0,
-        kind: ErrorKind::Type, operand_types: [label])
-    end
+    unpacked = KrikriJinja.to_iterable(value, unpack: true)
     kids = target.children.not_nil!
     if unpacked.size > kids.size
       raise TemplateError.new("too many values to unpack (expected #{kids.size})", 0)
@@ -1060,27 +1028,13 @@ module KrikriJinja
 
     private def render_for(node : Nodes::ForNode)
       iterable = eval(node.iter)
-      items : Array(AnyValue) = case raw = iterable.raw
-      when Array  then raw.dup
-      when String then raw.chars.map { |c| AnyValue.new(c.to_s) }
-      when Hash
-        if @engine.dict_pair_unpacking && pair_targets?(node.targets)
-          raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
-        else
-          raw.keys.map { |k| KrikriJinja.decode_key(k) }
-        end
-      when TupleValue then raw.items
-      when BytesValue then KrikriJinja.bytes_to_ints(raw.bytes)
-      when RangeValue then raw.to_a
-      when Undefined
-        raise KrikriJinja.undefined_error(raw.as(Undefined), node.line) if raw.is_a?(Undefined) && raw.as(Undefined).strict?
-        [] of AnyValue
-      when GeneratorValue then raw.materialize
-      else
-        label = KrikriJinja.type_label(iterable)
-        raise TemplateError.new("'#{label}' object is not iterable", node.line,
-          kind: ErrorKind::Type, operand_types: [label])
-      end
+      raw = iterable.raw
+      items = if raw.is_a?(Hash) && @engine.dict_pair_unpacking && pair_targets?(node.targets)
+                raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
+              else
+                KrikriJinja.to_iterable(iterable, line: node.line)
+              end
+      items = items.dup if raw.is_a?(Array)
 
       if node.test
         items = items.select do |item|
