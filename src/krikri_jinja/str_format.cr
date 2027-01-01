@@ -103,10 +103,8 @@ module KrikriJinja
       String.build do |io|
         s.each_char do |c|
           case c.ord
-          when .< 0x80    then io << c
-          when .<= 0xff   then io << "\\x" << c.ord.to_s(16).rjust(2, '0')
-          when .<= 0xffff then io << "\\u" << c.ord.to_s(16).rjust(4, '0')
-          else                 io << "\\U" << c.ord.to_s(16).rjust(8, '0')
+          when .< 0x80 then io << c
+          else              io << KrikriJinja.py_codepoint_escape(c.ord)
           end
         end
       end

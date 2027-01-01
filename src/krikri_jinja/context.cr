@@ -221,11 +221,28 @@ module KrikriJinja
       AnyValue.new(value)
     end
 
-    def []?(name : String) : AnyValue?
-      return if (@hide_loop_var && name == "loop") || (@hide_super && name == "super")
+    # Scopes hidden from template lookups: local scopes below hide_from
+    # while hide_locals is set (block and import context). The single
+    # hiding rule []?, save_loop_binding and visible_vars share, so the
+    # three walks cannot drift apart (issue #44).
+    private def scope_hidden?(i : Int32) : Bool
+      @hide_locals && i < @hide_from && @scope_is_local[i]? == true
+    end
+
+    # Yields every scope visible to a template lookup, innermost first,
+    # with its scope index - the walk []? and save_loop_binding share, so
+    # a saved binding returns to the same scope []? would have found it.
+    private def each_visible_scope(&) : Nil
       @scopes.reverse_each.with_index do |scope, rev_i|
         i = @scopes.size - 1 - rev_i
-        next if @hide_locals && i < @hide_from && @scope_is_local[i]?
+        next if scope_hidden?(i)
+        yield i, scope
+      end
+    end
+
+    def []?(name : String) : AnyValue?
+      return if (@hide_loop_var && name == "loop") || (@hide_super && name == "super")
+      each_visible_scope do |_, scope|
         if value = scope[name]?
           return value
         end
@@ -268,11 +285,9 @@ module KrikriJinja
     # in which case restore is a no-op.
     def save_loop_binding : LoopBinding?
       return if @hide_loop_var
-      @scopes.reverse_each.with_index do |scope, rev_i|
-        i = @scopes.size - 1 - rev_i
-        next if @hide_locals && i < @hide_from && @scope_is_local[i]?
+      each_visible_scope do |index, scope|
         if value = scope["loop"]?
-          return LoopBinding.new(i, value)
+          return LoopBinding.new(index, value)
         end
       end
       nil
@@ -306,7 +321,7 @@ module KrikriJinja
       merged = {} of String => AnyValue
       @rwlock.read { @globals.each { |name, value| merged[name] = value } }
       @scopes.each_with_index do |scope, i|
-        next if @hide_locals && i < @hide_from && @scope_is_local[i]?
+        next if scope_hidden?(i)
         scope.each { |name, value| merged[name] = value }
       end
       merged.delete("loop") if @hide_loop_var

@@ -678,7 +678,7 @@ module KrikriJinja
           else
             case errors
             when "strict"
-              fail("'#{codec}' codec can't encode character '#{py_unicode_escape(c)}' in position #{i}: ordinal not in range(#{limit})")
+              fail("'#{codec}' codec can't encode character '#{KrikriJinja.py_codepoint_escape(c.ord)}' in position #{i}: ordinal not in range(#{limit})")
             when "ignore"
             when "replace"
               io.write_byte('?'.ord.to_u8)
@@ -690,17 +690,6 @@ module KrikriJinja
         io.to_slice.dup
       else
         fail("unknown encoding: #{codec}")
-      end
-    end
-
-    private def self.py_unicode_escape(c : Char) : String
-      cp = c.ord
-      if cp < 0x100
-        "\\x#{cp.to_s(16).rjust(2, '0')}"
-      elsif cp < 0x10000
-        "\\u#{cp.to_s(16).rjust(4, '0')}"
-      else
-        "\\U#{cp.to_s(16).rjust(8, '0')}"
       end
     end
 
@@ -833,7 +822,7 @@ module KrikriJinja
             boundary = bps > 0 ? ((b.size - i) % step == 0) : (i % step == 0)
             io << sep if boundary
           end
-          io << byte.to_s(16).rjust(2, '0')
+          io << KrikriJinja.py_hex_pair(byte)
         end
       end
       val(hex)
@@ -1072,7 +1061,7 @@ module KrikriJinja
       ordered = order == "little" ? Bytes.new(bytes.size) { |i| bytes[bytes.size - 1 - i] } : bytes
       return val(0_i64) if ordered.empty?
       hex = String.build do |io|
-        ordered.each { |b| io << b.to_s(16).rjust(2, '0') }
+        ordered.each { |b| io << KrikriJinja.py_hex_pair(b) }
       end
       n = BigInt.new(hex, 16)
       n -= BigInt.new(1) << (8 * ordered.size) if signed && ordered[0] >= 128

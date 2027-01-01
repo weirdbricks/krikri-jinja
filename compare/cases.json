@@ -1152,6 +1152,16 @@
   "data": {}
  },
  {
+  "name": "int float precision order",
+  "template": "{{ 9007199254740993 > 9007199254740992.0 }}",
+  "data": {}
+ },
+ {
+  "name": "int float precision sort",
+  "template": "{{ [9007199254740993, 9007199254740992.0] | sort | list }}",
+  "data": {}
+ },
+ {
   "name": "nested repr",
   "template": "{{ [1, [2, 'x'], {'k': [3]}] }}",
   "data": {}
@@ -1204,6 +1214,11 @@
  {
   "name": "dict true key repr",
   "template": "{{ {true: 1} }}",
+  "data": {}
+ },
+ {
+  "name": "undefined dict key repr",
+  "template": "{{ {missing: 1} }}",
   "data": {}
  },
  {

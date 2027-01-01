@@ -3,15 +3,7 @@ module KrikriJinja
   # Decimal-string bignum: needed when Int64 pow overflows (Python has
   # arbitrary-precision ints).
   def self.big_pow(base : Int64, exp : Int64) : String
-    r = "1"
-    b = base.to_s
-    e = exp
-    while e > 0
-      r = big_mul(r, b) if e & 1 == 1
-      e >>= 1
-      b = big_mul(b, b) if e > 0
-    end
-    r
+    big_pow_str(base.to_s, exp)
   end
 
   def self.big_add(a : String, b : String) : String
@@ -38,27 +30,7 @@ module KrikriJinja
       na ? "-#{mag}" : mag
     else
       neg = big_cmp(da, db) < 0
-      big = neg ? db : da
-      small = neg ? da : db
-      diff = [] of Int32
-      i = big.size - 1
-      j = small.size - 1
-      borrow = 0
-      while i >= 0
-        t = big[i].to_i - borrow
-        t -= small[j].to_i if j >= 0
-        if t < 0
-          t += 10
-          borrow = 1
-        else
-          borrow = 0
-        end
-        diff << t
-        i -= 1
-        j -= 1
-      end
-      mag = diff.reverse.join.sub(/\A0+(?=\d)/, "")
-      mag = "0" if mag.empty?
+      mag = big_sub_magnitudes(neg ? db : da, neg ? da : db)
       (neg ^ na) ? "-#{mag}" : mag
     end
   end
@@ -106,7 +78,9 @@ module KrikriJinja
     BigIntValue.parse(s)
   end
 
-  def self.big_usub(a : String, b : String) : String
+  # Unsigned subtraction of decimal strings, *a* >= *b*: the borrow loop
+  # big_add's mixed-sign path and big_usub share.
+  private def self.big_sub_magnitudes(a : String, b : String) : String
     diff = [] of Int32
     i = a.size - 1
     j = b.size - 1
@@ -126,6 +100,10 @@ module KrikriJinja
     end
     mag = diff.reverse.join.sub(/\A0+(?=\d)/, "")
     mag.empty? ? "0" : mag
+  end
+
+  def self.big_usub(a : String, b : String) : String
+    big_sub_magnitudes(a, b)
   end
 
   # Unsigned long division of decimal strings; a and b must be non-negative.

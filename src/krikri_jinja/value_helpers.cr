@@ -1,9 +1,16 @@
 module KrikriJinja
+  # The strict-undefined gate shared by the truthiness and stringification
+  # entry points: raises the strict undefined error when *v* is strict and
+  # is a no-op otherwise, so the check cannot drift between them.
+  private def self.guard_strict_undefined(v : Undefined) : Nil
+    raise KrikriJinja.undefined_error(v) if v.strict?
+  end
+
   # Truthiness: Python-style (0, "", [], {}, nil are falsy).
   def self.truthy?(value : AnyValue) : Bool
     case v = value.raw
     when Undefined
-      raise KrikriJinja.undefined_error(v) if v.strict?
+      guard_strict_undefined(v)
       false
     when Nil         then false
     when Bool        then v
@@ -115,7 +122,7 @@ module KrikriJinja
   def self.stringify(value : AnyValue, escape : Bool = false) : String
     s = case v = value.raw
         when Undefined
-          raise KrikriJinja.undefined_error(v) if v.strict?
+          guard_strict_undefined(v)
           ""
         when Nil   then "None"
         when Bool  then v ? "True" : "False"
@@ -178,6 +185,26 @@ module KrikriJinja
     raise TemplateError.new("Exceeds the limit (4300 digits) for integer string conversion", 0) if s.size > 4300
   end
 
+  # Python's escape for a non-printable code point: \xHH below 0x100,
+  # \uXXXX below 0x10000, \UXXXXXXXX above, the digits lowercase hex
+  # zero-padded to the escape's width. The repr paths, str.format's !a
+  # conversion and the codec error paths share it.
+  def self.py_codepoint_escape(cp : Int) : String
+    if cp < 0x100
+      "\\x#{py_hex_pair(cp)}"
+    elsif cp < 0x10000
+      "\\u#{cp.to_s(16).rjust(4, '0')}"
+    else
+      "\\U#{cp.to_s(16).rjust(8, '0')}"
+    end
+  end
+
+  # Lowercase hex zero-padded to two digits - the \xHH escape digits and
+  # bytes.hex() share it.
+  def self.py_hex_pair(n : Int) : String
+    n.to_s(16).rjust(2, '0')
+  end
+
   # CPython str repr: single quotes preferred, double when the value
   # contains ' but not ", backslash/quote/control chars escaped.
   def self.py_repr_string(s : String) : String
@@ -194,7 +221,7 @@ module KrikriJinja
         when '\u007f' then io << "\\x7f"
         else
           if c.ord < 0x20
-            io << "\\x#{c.ord.to_s(16).rjust(2, '0')}"
+            io << py_codepoint_escape(c.ord)
           else
             io << c
           end
@@ -226,7 +253,7 @@ module KrikriJinja
           elsif 0x20_u8 <= b <= 0x7e_u8
             io << b.to_i32.unsafe_chr
           else
-            io << "\\x" << b.to_s(16).rjust(2, '0')
+            io << py_codepoint_escape(b)
           end
         end
       end
@@ -239,7 +266,7 @@ module KrikriJinja
     case v = value.raw
     when String then py_repr_string(v)
     when Undefined
-      raise KrikriJinja.undefined_error(v) if v.strict?
+      guard_strict_undefined(v)
       "Undefined"
     when Markup     then "Markup(#{py_repr_string(v.value)})"
     when HostObject then v.repr
@@ -270,7 +297,7 @@ module KrikriJinja
       "#{KEY_MARKER}t:" + k.items.map { |i| dict_key(i) }.join("\u0001")
     when BytesValue
       hex = String.build do |io|
-        k.bytes.each { |b| io << b.to_s(16).rjust(2, '0') }
+        k.bytes.each { |b| io << py_hex_pair(b) }
       end
       "#{KEY_MARKER}y:#{hex}"
     else "#{KEY_MARKER}s:#{stringify(v)}"
@@ -317,16 +344,19 @@ module KrikriJinja
   # plain-string coercion of typed keys: host YAML keys already carry the
   # type-preserving encoding, and an int/float subscript must not hit an
   # ordinary string key ("1"/"8.0") the way Python/Ansible keep them
-  # distinct.
+  # distinct. The ladder is tested one candidate at a time (no candidate
+  # list is allocated per lookup), and contains?'s Hash branch resolves
+  # through this same ladder, so the #25 precedence lives in one place.
   def self.dict_lookup_key(raw : Hash(String, AnyValue), key : AnyValue) : String?
-    candidates = [dict_key(key)]
+    stored = dict_key(key)
+    return stored if raw.has_key?(stored)
     if alternate = dict_key_alt(key)
-      candidates << alternate
+      return alternate if raw.has_key?(alternate)
     end
     if string_alt = dict_key_string_alt(key)
-      candidates << string_alt
+      return string_alt if raw.has_key?(string_alt)
     end
-    candidates.find { |candidate| raw.has_key?(candidate) }
+    nil
   end
 
   # One dict lookup for every call site: the type-preserving encoding,
@@ -372,12 +402,13 @@ module KrikriJinja
     end
   end
 
+  # The repr of a stored dict key: decode the marker encoding back to the
+  # key's value and repr that with the same rules as a list item. An
+  # undefined key reprs as "Undefined" - Python's dict repr reprs its keys,
+  # and real Jinja2 renders `{{ {missing: 1} }}` as `{Undefined: 1}`
+  # (differential case "undefined dict key repr").
   def self.dict_key_repr(k : String) : String
-    v = decode_key(k).raw
-    case v
-    when String then py_repr_string(v)
-    else             stringify(AnyValue.new(v))
-    end
+    stringify_repr(decode_key(k))
   end
 
   # The items of a Python sequence whose list/tuple distinction does not
@@ -511,8 +542,7 @@ module KrikriJinja
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)
-      order = x.is_a?(HostObject) ? x.compare(b) : y.as(HostObject).compare(a).try(&.-)
-      return order == 0
+      return host_order(a, b) == 0
     end
     if x.is_a?(Undefined) || y.is_a?(Undefined)
       if lenient_undefined
@@ -532,18 +562,14 @@ module KrikriJinja
       true
     elsif x.is_a?(BigIntValue) && y.is_a?(BigIntValue)
       x.value == y.value
-    elsif x.is_a?(BigIntValue) && y.is_a?(Int64)
-      big_string_int_cmp(x.value, y) == 0
-    elsif x.is_a?(Int64) && y.is_a?(BigIntValue)
-      big_string_int_cmp(y.value, x) == 0
+    elsif x.is_a?(BigIntValue) && (y.is_a?(Int64) || y.is_a?(Bool))
+      big_operand_order(x.value, y) == 0
     elsif x.is_a?(BigIntValue) && y.is_a?(Float64)
-      !y.nan? && big_string_float_cmp(x.value, y) == 0
+      !y.nan? && big_operand_order(x.value, y) == 0
+    elsif (x.is_a?(Int64) || x.is_a?(Bool)) && y.is_a?(BigIntValue)
+      big_operand_order(y.value, x) == 0
     elsif x.is_a?(Float64) && y.is_a?(BigIntValue)
-      !x.nan? && big_string_float_cmp(y.value, x) == 0
-    elsif x.is_a?(BigIntValue) && y.is_a?(Bool)
-      (y ? 1 : 0) == 1 && x.value == "1" || !y && x.zero?
-    elsif x.is_a?(Bool) && y.is_a?(BigIntValue)
-      (x ? 1 : 0) == 1 && y.value == "1" || !x && y.zero?
+      !x.nan? && big_operand_order(y.value, x) == 0
     elsif x.is_a?(Bool) && y.is_a?(Bool)
       x == y
     elsif x.is_a?(Int64) && y.is_a?(Int64)
@@ -604,7 +630,7 @@ module KrikriJinja
     x = a.raw
     y = b.raw
     if x.is_a?(HostObject) || y.is_a?(HostObject)
-      order = x.is_a?(HostObject) ? x.compare(b) : y.as(HostObject).compare(a).try(&.-)
+      order = host_order(a, b)
       return order if order
       raise KrikriJinja.comparison_error(a, b, op)
     end
@@ -614,26 +640,32 @@ module KrikriJinja
     end
     if x.is_a?(BigIntValue) && y.is_a?(BigIntValue)
       big_string_cmp(x.value, y.value)
-    elsif x.is_a?(BigIntValue) && y.is_a?(Int64)
-      big_string_int_cmp(x.value, y)
-    elsif x.is_a?(Int64) && y.is_a?(BigIntValue)
-      -big_string_int_cmp(y.value, x)
-    elsif x.is_a?(BigIntValue) && y.is_a?(Float64)
-      big_string_float_cmp(x.value, y)
-    elsif x.is_a?(Float64) && y.is_a?(BigIntValue)
-      -big_string_float_cmp(y.value, x)
-    elsif x.is_a?(BigIntValue) && y.is_a?(Bool)
-      big_string_int_cmp(x.value, y ? 1i64 : 0i64)
-    elsif x.is_a?(Bool) && y.is_a?(BigIntValue)
-      -big_string_int_cmp(y.value, x ? 1i64 : 0i64)
+    elsif x.is_a?(BigIntValue) && (y.is_a?(Int64) || y.is_a?(Bool) || y.is_a?(Float64))
+      big_operand_order(x.value, y)
+    elsif (x.is_a?(Int64) || x.is_a?(Bool) || x.is_a?(Float64)) && y.is_a?(BigIntValue)
+      -big_operand_order(y.value, x)
     elsif x.is_a?(Int64) && y.is_a?(Int64)
       (x <=> y) || 0
     elsif x.is_a?(Float64) && y.is_a?(Float64)
       (x <=> y) || 0
-    elsif x.is_a?(Int64) && y.is_a?(Float64)
-      (x.to_f64 <=> y) || 0
-    elsif x.is_a?(Float64) && y.is_a?(Int64)
-      (x <=> y.to_f64) || 0
+    elsif (x.is_a?(Int64) && y.is_a?(Float64)) || (x.is_a?(Float64) && y.is_a?(Int64))
+      if x.is_a?(Int64)
+        xi, yf = x, y.as(Float64)
+      else
+        xi, yf = y.as(Int64), x.as(Float64)
+      end
+      # python int/float ordering is exact; large integral floats are not
+      # exactly representable, so order through the float's exact value
+      order = if yf == yf.trunc && yf.abs >= 9007199254740992.0
+                begin
+                  (xi <=> yf.to_i64) || 0
+                rescue OverflowError
+                  yf > 0 ? -1 : 1
+                end
+              else
+                (xi.to_f64 <=> yf) || 0
+              end
+      x.is_a?(Int64) ? order : -order
     elsif x.is_a?(String) && y.is_a?(String)
       (x <=> y) || 0
     elsif x.is_a?(Markup) && y.is_a?(String)
@@ -686,6 +718,31 @@ module KrikriJinja
       i += 1
     end
     a.size <=> b.size
+  end
+
+  # Ordering of a host object against any other value: the host's own
+  # compare when it is the left operand, otherwise the other side's compare
+  # with the sign flipped. Nil means the host declared the pair
+  # incomparable; equality treats that as not-equal, ordering raises.
+  private def self.host_order(a : AnyValue, b : AnyValue) : Int32?
+    if host = a.raw.as?(HostObject)
+      host.compare(b)
+    elsif host = b.raw.as?(HostObject)
+      host.compare(a).try(&.-)
+    end
+  end
+
+  # Exact ordering of a big-int decimal string against an Int64, Bool or
+  # Float64 operand - the cross-type rungs values_equal and compare_values
+  # share. A NaN float orders as 0, the total-order convention
+  # big_string_float_cmp documents; equality checks NaN separately.
+  private def self.big_operand_order(big : String, other : AnyV) : Int32
+    case other
+    when Int64   then big_string_int_cmp(big, other)
+    when Bool    then big_string_int_cmp(big, other ? 1i64 : 0i64)
+    when Float64 then big_string_float_cmp(big, other)
+    else              0
+    end
   end
 
   def self.big_string_cmp(a : String, b : String) : Int32
@@ -763,21 +820,13 @@ module KrikriJinja
   # Containment (`in`).
   def self.contains?(container : AnyValue, item : AnyValue) : Bool
     case c = container.raw
-    when Markup
+    when Markup, String
+      text = c.is_a?(Markup) ? c.as(Markup).value : c.as(String)
       i = item.raw
       if i.is_a?(String)
-        c.value.includes?(i)
+        text.includes?(i)
       elsif i.is_a?(Markup)
-        c.value.includes?(i.value)
-      else
-        raise KrikriJinja.string_in_error(item)
-      end
-    when String
-      i = item.raw
-      if i.is_a?(String)
-        c.includes?(i)
-      elsif i.is_a?(Markup)
-        c.includes?(i.value)
+        text.includes?(i.value)
       else
         raise KrikriJinja.string_in_error(item)
       end
@@ -817,14 +866,7 @@ module KrikriJinja
       if (raw_item = item.raw).is_a?(Undefined) && raw_item.strict?
         raise KrikriJinja.undefined_error(raw_item)
       end
-      return true if c.has_key?(dict_key(item))
-      if alternate = dict_key_alt(item)
-        return true if c.has_key?(alternate)
-      end
-      if string_alt = dict_key_string_alt(item)
-        return true if c.has_key?(string_alt)
-      end
-      false
+      !dict_lookup_key(c, item).nil?
     when Undefined
       raise KrikriJinja.undefined_error(c) if c.strict?
       false
@@ -840,7 +882,7 @@ module KrikriJinja
     when Int64, Bool, BigIntValue
       n = it.is_a?(Int64) ? it : (it.is_a?(Bool) ? (it ? 1_i64 : 0_i64) : nil)
       unless n
-        fail_bytes_member(it)
+        raise index_error(item)
       end
       raise TemplateError.new("byte must be in range(0, 256)", 0, kind: ErrorKind::Runtime) unless 0 <= n <= 255
       haystack.includes?(n.to_u8)
@@ -858,10 +900,6 @@ module KrikriJinja
       raise TemplateError.new("a bytes-like object is required, not '#{type_label(item)}'", 0,
         kind: ErrorKind::Type, operand_types: [type_label(item)])
     end
-  end
-
-  private def self.fail_bytes_member(v : AnyV) : NoReturn
-    raise TemplateError.new("'#{type_label(v)}' object cannot be interpreted as an integer", 0, kind: ErrorKind::Type)
   end
 
   def self.unhashable_type(v : AnyValue) : String?
