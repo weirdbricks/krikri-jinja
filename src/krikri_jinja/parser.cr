@@ -10,6 +10,21 @@ module KrikriJinja
     SET_BLOCK_SENTINEL    = "__set_block__"
     FILTER_BLOCK_SENTINEL = "__filter_block__"
 
+    # Jinja's keyword constants in both capitalizations - the single place the
+    # six spellings are listed. parse_autoescape deliberately carries only the
+    # true/false pair.
+    private TRUE_WORDS  = {"true", "True"}
+    private FALSE_WORDS = {"false", "False"}
+    private NONE_WORDS  = {"none", "None"}
+    private CONST_WORDS = TRUE_WORDS + FALSE_WORDS + NONE_WORDS
+
+    # The block tags the parser knows - the single place they are listed. The
+    # unknown-tag check runs before `advance` so a later lexing error does not
+    # win (#8); the dispatch below is exhaustive because of it.
+    private KNOWN_BLOCK_TAGS = {"if", "for", "set", "block", "macro", "call", "filter", "spaceless",
+                                "debug", "with", "include", "extends", "import", "from", "do",
+                                "autoescape", "trans", "print"}
+
     @tokens : Array(Token)
     @pos = 0
     # The open block tags, with the tags each is currently looking for.
@@ -75,35 +90,39 @@ module KrikriJinja
             return body, tag_name, tok.line
           end
         end
-        body.concat(parse_body_step)
+        body << parse_body_step
       end
     end
 
     # The node the next text, output or block tag makes.
-    private def parse_body_step : Array(Nodes::Node)
+    private def parse_body_step : Nodes::Node
       tok = current
-      node = case tok.type
-             when TokenType::Eof
-               unexpected_end
-             when TokenType::Text
-               advance
-               Nodes::TextNode.new(tok.value, tok.line)
-             when TokenType::VarStart
-               advance
-               expect_expression
-               expr = parse_tuple
-               expect_var_end
-               Nodes::OutputNode.new(expr, tok.line)
-             when TokenType::BlockStart
-               parse_block_tag
-             else
-               fail("unexpected '#{describe(tok)}'", tok.line)
-             end
-      [node] of Nodes::Node
+      case tok.type
+      when TokenType::Eof
+        unexpected_end
+      when TokenType::Text
+        advance
+        Nodes::TextNode.new(tok.value, tok.line)
+      when TokenType::VarStart
+        advance
+        expect_expression
+        expr = parse_tuple
+        expect_var_end
+        Nodes::OutputNode.new(expr, tok.line)
+      when TokenType::BlockStart
+        parse_block_tag
+      else
+        fail_unexpected(tok)
+      end
     end
 
     private def fail(message : String, line : Int32) : NoReturn
       raise KrikriJinja.syntax_error(message, line)
+    end
+
+    # The "unexpected token" failure in the shape every site writes by hand.
+    private def fail_unexpected(tok : Token) : NoReturn
+      fail("unexpected '#{describe(tok)}'", tok.line)
     end
 
     private def quoted_tags(tags : Array(String)) : String
@@ -186,8 +205,7 @@ module KrikriJinja
       tag = tag_tok.value
       line = tag_tok.line
       # checked before reading on, so a later lexing error does not win
-      unless tag.in?("if", "for", "set", "block", "macro", "call", "filter", "spaceless", "debug", "with",
-               "include", "extends", "import", "from", "do", "autoescape", "trans", "print")
+      unless tag.in?(KNOWN_BLOCK_TAGS)
         unknown_tag(tag, line)
       end
       advance
@@ -215,21 +233,24 @@ module KrikriJinja
       end
     end
 
-    private def parse_if(line : Int32) : Nodes::IfNode
-      branches = [] of Tuple(ExprNode, Array(Node))
-      mark = @features.size
+    # One if/elif branch: the condition, the body up to the branch's closing
+    # tag, and that tag's name.
+    private def parse_if_branch : Tuple(ExprNode, Array(Node), String)
       expect_expression
       cond = parse_tuple(cond: false)
       accept_python_compat_colon
       expect_block_end
       body, tag, _ = parse_until(["elif", "else", "endif"], "if")
+      {cond, body, tag}
+    end
+
+    private def parse_if(line : Int32) : Nodes::IfNode
+      branches = [] of Tuple(ExprNode, Array(Node))
+      mark = @features.size
+      cond, body, tag = parse_if_branch
       branches << {cond, body}
       while tag == "elif"
-        expect_expression
-        cond = parse_tuple(cond: false)
-        accept_python_compat_colon
-        expect_block_end
-        body, tag, _ = parse_until(["elif", "else", "endif"], "if")
+        cond, body, tag = parse_if_branch
         branches << {cond, body}
       end
       orelse = nil
@@ -243,7 +264,7 @@ module KrikriJinja
     private def parse_for(line : Int32) : Nodes::ForNode
       mark = @features.size
       targets = parse_target_list
-      fail("Can't assign to special loop variable in for-loop target", line) if targets.any? { |t| binds_loop?(t) }
+      fail("Can't assign to special loop variable in for-loop target", line) if targets.any?(&.leaf_names.includes?("loop"))
       expect_ident("in")
       expect_expression
       iter = parse_tuple(cond: false, stop: "recursive")
@@ -285,26 +306,29 @@ module KrikriJinja
           fargs, fkwargs = parse_call_args_until_close
         end
         expect_block_end
-        body, _tag, _ = parse_until(["endset"], "set")
-        keep_hard(mark)
-        value = Nodes::ConstNode.new(SET_BLOCK_SENTINEL, line)
-        node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
-        node.body = body
+        node = parse_set_block(first_name, line, mark)
         node.filter_name = filter_name
         node.filter_args = fargs
         node.filter_kwargs = fkwargs
         node
       elsif accept_block_end
         # block form: {% set x %}...{% endset %}
-        body, _tag, _ = parse_until(["endset"], "set")
-        keep_hard(mark)
-        value = Nodes::ConstNode.new(SET_BLOCK_SENTINEL, line)
-        node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
-        node.body = body
-        node
+        parse_set_block(first_name, line, mark)
       else
         parse_set_value([TargetSpec.new(first_name)], line)
       end
+    end
+
+    # The `{% set x %}...{% endset %}` block form: the body, then the
+    # sentinel SetNode. The `| filter` form adds its filter name and arguments
+    # on top of this node.
+    private def parse_set_block(first_name : String, line : Int32, mark : Int32) : Nodes::SetNode
+      body, _tag, _ = parse_until(["endset"], "set")
+      keep_hard(mark)
+      value = Nodes::ConstNode.new(SET_BLOCK_SENTINEL, line)
+      node = Nodes::SetNode.new([first_name], value, nil, line)
+      node.body = body
+      node
     end
 
     # The `, b = value` that follows the first target of a `set`.
@@ -317,18 +341,9 @@ module KrikriJinja
       expect_expression
       value = parse_tuple
       expect_block_end
-      node = Nodes::SetNode.new(target_names(spec), value, nil, line)
+      node = Nodes::SetNode.new(spec.leaf_names, value, nil, line)
       node.target_spec = spec if spec.children
       node
-    end
-
-    private def target_names(spec : TargetSpec) : Array(String)
-      return [spec.name] unless kids = spec.children
-      kids.flat_map { |kid| target_names(kid) }
-    end
-
-    private def targets_block(name : String) : Array(String)
-      [name]
     end
 
     private def parse_block(line : Int32) : Nodes::BlockNode
@@ -390,7 +405,7 @@ module KrikriJinja
     end
 
     private def parse_call(line : Int32) : Nodes::CallNode
-      call_params = [] of Tuple(String, ExprNode?)
+      call_params = nil.as(Array(Tuple(String, ExprNode?))?)
       if current.type == TokenType::Op && current.value == "("
         # {% call(x, y=1) macro() %} - caller body parameter names/defaults
         call_params = parse_param_list
@@ -419,9 +434,7 @@ module KrikriJinja
       else
         expect_block_end
       end
-      node = Nodes::CallNode.new(macro_expr, args, kwargs, body, line)
-      node.call_params = call_params
-      node
+      Nodes::CallNode.new(macro_expr, args, kwargs, body, call_params, line)
     end
 
     private def parse_filter_block(line : Int32) : Nodes::FilterBlockNode
@@ -540,7 +553,7 @@ module KrikriJinja
           exprs << parse_expression
           break unless accept_op(",")
           if current.type == TokenType::BlockEnd
-            fail("unexpected '#{describe(current)}'", current.line)
+            fail_unexpected(current)
           end
         end
       end
@@ -551,12 +564,12 @@ module KrikriJinja
     private def parse_autoescape(line : Int32) : Nodes::AutoescapeNode
       enabled = true
       tok = current
-      fail("unexpected '#{describe(tok)}'", tok.line) if tok.type == TokenType::BlockEnd
+      fail_unexpected(tok) if tok.type == TokenType::BlockEnd
       if tok.type == TokenType::Ident
-        if tok.value == "true" || tok.value == "True"
+        if tok.value.in?(TRUE_WORDS)
           enabled = true
           advance
-        elsif tok.value == "false" || tok.value == "False"
+        elsif tok.value.in?(FALSE_WORDS)
           enabled = false
           advance
         end
@@ -673,7 +686,7 @@ module KrikriJinja
           end
           fail("control structures in translatable sections are not allowed; saw `#{name}`", tok.line)
         else
-          fail("unexpected '#{describe(tok)}'", tok.line)
+          fail_unexpected(tok)
         end
       end
     end
@@ -720,19 +733,14 @@ module KrikriJinja
       when .int?, .float?, .string?
         fail("can't assign to 'const'", tok.line)
       when .ident?
-        fail("can't assign to 'const'", tok.line) if tok.value.in?("true", "True", "false", "False", "none", "None")
+        fail("can't assign to 'const'", tok.line) if tok.value.in?(CONST_WORDS)
       else
         fail("can't assign to 'list'", tok.line) if tok.value == "["
-        fail("unexpected '#{describe(tok)}'", tok.line)
+        fail_unexpected(tok)
       end
       advance
       @caller_stored = true if tok.value == "caller"
       tok.value
-    end
-
-    private def binds_loop?(target : TargetSpec) : Bool
-      return target.name == "loop" unless kids = target.children
-      kids.any? { |kid| binds_loop?(kid) }
     end
 
     private def expect_ident(name : String)
@@ -869,27 +877,30 @@ module KrikriJinja
       Nodes::CompareNode.new(left, ops, comparators, left.line)
     end
 
-    # `x is test [args]` / `x is not test`
-    private def parse_test(left : ExprNode) : ExprNode
-      negated = !!accept_ident("not")
+    # A test's or filter's name: its dotted segments join into one name, as
+    # Jinja2 does, so `x | first.to_s` is the single name "first.to_s" (#66/#67).
+    private def expect_dotted_name : String
       name = expect_name
-      # jinja reads a dotted test name as one name, like a filter's
       while accept_op(".")
         name += ".#{expect_name}"
       end
+      name
+    end
+
+    # `x is test [args]` / `x is not test`
+    private def parse_test(left : ExprNode) : ExprNode
+      negated = !!accept_ident("not")
+      name = expect_dotted_name
       if current.type == TokenType::Ident && current.value == "is"
         fail("You cannot chain multiple tests with is", current.line)
       end
-      args = [] of ExprNode
-      kwargs = [] of Tuple(String, ExprNode)
       # a single trailing argument without parens is allowed: `is divisibleby 3`;
       # it binds as a primary/postfix chain, so `1 is eq 1 + 1` is (1 is eq 1) + 1
+      bare = nil.as(ExprNode?)
       if !at_block_or_var_end && !at_filter_or_paren_end && test_arg_start?
-        args << parse_unary_postfix(false, allow_filter: false, allow_test: false)
+        bare = parse_unary_postfix(false, allow_filter: false, allow_test: false)
       end
-      if accept_op("(")
-        parse_comma_list(")") { parse_call_arg(args, kwargs) }
-      end
+      args, kwargs = parse_suffix_args(bare)
       node = Nodes::TestNode.new(name, args, kwargs, left, negated, left.line)
       @features << node
       node
@@ -1148,6 +1159,21 @@ module KrikriJinja
       {args, kwargs}
     end
 
+    # The `(args, kwargs)` of a call-like suffix (`| filter`, `is test`): the
+    # parens are optional, and a bare argument parsed before them - a test's
+    # `is divisibleby 3` - goes first.
+    private def parse_suffix_args(bare : ExprNode? = nil) : Tuple(Array(ExprNode), Array(Tuple(String, ExprNode)))
+      kwargs = [] of Tuple(String, ExprNode)
+      unless accept_op("(")
+        args = [] of ExprNode
+        args << bare.not_nil! if bare
+        return {args, kwargs}
+      end
+      args, kwargs = parse_call_args_until_close
+      args.unshift(bare) if bare
+      {args, kwargs}
+    end
+
     # One item of a call or test argument list: `*expr`/`**expr` unpacking, a
     # `name=expr` keyword, or a positional expression. Calls and tests share
     # the item grammar - positional-after-keyword guard included - because
@@ -1162,7 +1188,7 @@ module KrikriJinja
         advance
         args << Nodes::UnaryOpNode.new("**", parse_expression, current.line)
       elsif current.type == TokenType::Ident && peek(1).type == TokenType::Op && peek(1).value == "=" &&
-            !{"true", "false", "True", "False", "none", "None"}.includes?(current.value)
+            !CONST_WORDS.includes?(current.value)
         k = current.value
         advance
         advance
@@ -1198,15 +1224,11 @@ module KrikriJinja
     # turns such text into a value, so literals wider than Int64 become
     # a BigIntValue instead of raising.
     private def int_literal_value(tok : Token) : Int64 | BigIntValue
-      if (m = tok.value.match(/\A0([xXoObB])(.+)\z/))
-        radix = case m[1][0].downcase
-                when 'x' then 16i32
-                when 'o' then 8i32
-                else          2i32
-                end
-        BigIntValue.parse_radix(m[2], radix)
+      text = tok.value
+      if text.size > 2 && text[0] == '0' && (info = KrikriJinja.radix_info(text[1]))
+        BigIntValue.parse_radix(text[2..], info[0])
       else
-        BigIntValue.parse(tok.value)
+        BigIntValue.parse(text)
       end
     end
 
@@ -1231,18 +1253,14 @@ module KrikriJinja
         end
         Nodes::ConstNode.new(value, line)
       when TokenType::Ident
-        case tok.value
-        when "true", "True"
-          advance
+        advance
+        if tok.value.in?(TRUE_WORDS)
           Nodes::ConstNode.new(true, line)
-        when "false", "False"
-          advance
+        elsif tok.value.in?(FALSE_WORDS)
           Nodes::ConstNode.new(false, line)
-        when "none", "None"
-          advance
+        elsif tok.value.in?(NONE_WORDS)
           Nodes::ConstNode.new(nil, line)
         else
-          advance
           @caller_loaded = true if tok.value == "caller" && !@caller_stored
           Nodes::NameNode.new(tok.value, line)
         end
@@ -1288,10 +1306,10 @@ module KrikriJinja
           end
           Nodes::DictExprNode.new(keys, values, line)
         else
-          fail("unexpected '#{describe(tok)}'", line)
+          fail_unexpected(tok)
         end
       else
-        fail("unexpected '#{describe(tok)}'", line)
+        fail_unexpected(tok)
       end
     end
 
@@ -1300,15 +1318,8 @@ module KrikriJinja
     # Jinja2 does, so `x | first.to_s` looks up the filter "first.to_s" and
     # fails with "No filter named 'first.to_s'." instead of a syntax error.
     private def parse_filter(target : ExprNode, line : Int32) : Nodes::FilterNode
-      name = expect_name
-      while accept_op(".")
-        name += ".#{expect_name}"
-      end
-      args = [] of ExprNode
-      kwargs = [] of Tuple(String, ExprNode)
-      if accept_op("(")
-        args, kwargs = parse_call_args_until_close
-      end
+      name = expect_dotted_name
+      args, kwargs = parse_suffix_args
       filter_node(name, args, kwargs, target, line)
     end
 

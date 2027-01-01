@@ -300,11 +300,33 @@ module KrikriJinja
 
     def initialize(@name, @children = nil)
     end
+
+    # The leaf names in document order: a parenthesized group contributes its
+    # children's names, left to right.
+    def leaf_names : Array(String)
+      if kids = @children
+        names = [] of String
+        kids.each { |kid| names.concat(kid.leaf_names) }
+        names
+      else
+        [@name]
+      end
+    end
   end
 
   # Canonical decimal form of a big integer, shared by BigIntValue's
   # validation and the wire-format decode in KrikriJinja.from_json_any.
   BIGINT_DECIMAL_REGEX = /\A-?(0|[1-9]\d*)\z/
+
+  # Radix literal prefixes: the base and digit alphabet per prefix character,
+  # the single place the lexer's scan and the parser's conversion consult.
+  def self.radix_info(prefix : Char) : Tuple(Int32, String)?
+    case prefix.downcase
+    when 'x' then {16i32, "0123456789abcdefABCDEF"}
+    when 'o' then {8i32, "01234567"}
+    when 'b' then {2i32, "01"}
+    end
+  end
 
   class BigIntValue
     getter value : String
@@ -482,13 +504,11 @@ module KrikriJinja
       property target_spec : TargetSpec?  # {% set a, (b, c) = x %}
       property body : Array(Nodes::Node)? # {% set x %}...{% endset %}
       property filter_name : String?
-      property filter_args : Array(ExprNode)
-      property filter_kwargs : Array(Tuple(String, ExprNode))
+      property filter_args : Array(ExprNode)?
+      property filter_kwargs : Array(Tuple(String, ExprNode))?
 
       def initialize(@targets, @expr, @attr_target, line : Int32)
         super(line)
-        @filter_args = [] of ExprNode
-        @filter_kwargs = [] of Tuple(String, ExprNode)
       end
     end
 
@@ -516,11 +536,10 @@ module KrikriJinja
       property args : Array(ExprNode)
       property kwargs : Array(Tuple(String, ExprNode))
       property body : Array(Node)?
-      property call_params : Array(Tuple(String, ExprNode?))
+      property call_params : Array(Tuple(String, ExprNode?))?
 
-      def initialize(@macro_expr, @args, @kwargs, @body, line : Int32)
+      def initialize(@macro_expr, @args, @kwargs, @body, @call_params, line : Int32)
         super(line)
-        @call_params = [] of Tuple(String, ExprNode?)
       end
     end
 
