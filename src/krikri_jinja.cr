@@ -212,10 +212,7 @@ module KrikriJinja
   def self.derive_engine(loader : Loader? = nil, options : LexerOptions = LexerOptions.new,
                          undefined : Undefined = Undefined.new,
                          host_context : HostContext? = nil) : Engine
-    source = default_engine
-    copy = Engine.new(loader, {} of String => AnyV, options, false, undefined, host_context)
-    copy.inherit_features_from(source)
-    copy
+    default_engine.derive_with(loader, options, false, undefined, host_context)
   end
 
   def self.reset_default_engine : Engine

@@ -392,32 +392,45 @@ module KrikriJinja
       @options_key = build_options_key
     end
 
-    # The single place an Engine's feature set is copied: the properties
-    # plus the registered globals/filters/tests hashes. New Engine properties
-    # must be added here, or `with_undefined` and `KrikriJinja.derive_engine`
-    # would silently drop them.
-    def inherit_features_from(source : Engine) : Nil
-      @finalize = source.finalize
-      @dict_pair_unpacking = source.dict_pair_unpacking
-      @strict_subscripts = source.strict_subscripts
-      @i18n_trimmed = source.i18n_trimmed
-      @bound_method_text = source.bound_method_text
-      @bound_method_json = source.bound_method_json
-      @undefined_propagation = source.undefined_propagation
-      @undefined_value_filters = source.undefined_value_filters.dup
-      @undefined_argument_filters = source.undefined_argument_filters.dup
-      @undefined_hook = source.undefined_hook
-      source.rwlock.read do
-        source.globals.each { |key, value| @globals[key] = value }
-        source.filters.each { |key, value| @filters[key] = value }
-        source.tests.each { |key, value| @tests[key] = value }
-      end
+    # Derives an engine from `self` that inherits every feature property
+    # automatically — new Engine properties reach derived engines without
+    # touching this code — while re-owning all mutable state: independent
+    # copies of the globals/filters/tests hashes and the undefined filter
+    # sets, fresh template/expression caches, and a fresh lock, so
+    # registering anything on the derived engine never mutates the source.
+    def derive_with(loader : Loader?, options : LexerOptions, autoescape : Bool,
+                    undefined : Undefined, host_context : HostContext?) : Engine
+      copy = dup
+      copy.configure_derived(loader, options, autoescape, undefined, host_context)
+      copy
+    end
+
+    # Internal (called by `derive_with` on the dup'd copy): swaps the
+    # caller-supplied settings in and re-owns every piece of mutable state —
+    # independent copies of the globals/filters/tests hashes and the
+    # undefined filter sets, fresh template/expression caches, a fresh lock,
+    # and a freshly built options key — so registering anything on the
+    # derived engine never mutates the source engine.
+    def configure_derived(loader : Loader?, options : LexerOptions, autoescape : Bool,
+                          undefined : Undefined, host_context : HostContext?) : Nil
+      @loader = loader
+      @options = options
+      @autoescape = autoescape
+      @undefined = undefined
+      @host_context = host_context
+      @globals = @globals.dup
+      @filters = @filters.dup
+      @tests = @tests.dup
+      @undefined_value_filters = @undefined_value_filters.dup
+      @undefined_argument_filters = @undefined_argument_filters.dup
+      @template_cache = {} of String => Nodes::TemplateNode
+      @expression_cache = {} of String => Nodes::ExprNode
+      @rwlock = Sync::RWLock.new
+      @options_key = build_options_key
     end
 
     def with_undefined(undefined : Undefined) : Engine
-      copy = Engine.new(@loader, {} of String => AnyV, @options, @autoescape, undefined, @host_context)
-      copy.inherit_features_from(self)
-      copy
+      derive_with(@loader, @options, @autoescape, undefined, @host_context)
     end
 
     # Derives an engine that hands `context` to every registered filter,
