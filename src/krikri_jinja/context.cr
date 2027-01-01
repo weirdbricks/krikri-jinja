@@ -182,6 +182,22 @@ module KrikriJinja
       @undefined_any = AnyValue.new(@undefined)
     end
 
+    # The one place a child context is built (include without context,
+    # import): shares the engine-side state (globals, loader, autoescape,
+    # undefined, filters, tests, rwlock) and the per-render state
+    # (host_context, output_counts, and the SAME call_depth object so a
+    # cycle across templates trips the shared recursion guard). Scopes and
+    # blocks start empty; `resolver` is deliberately NOT inherited - only
+    # `{% import ... with context %}` opts into it. New Context fields
+    # belonging to the render must be copied here.
+    def child_context : Context
+      child = Context.new(@globals, @loader, @autoescape, @undefined, @filters, @tests, @rwlock)
+      child.host_context = @host_context
+      child.call_depth = @call_depth
+      child.output_counts = @output_counts
+      child
+    end
+
     def [](name : String) : AnyValue
       (v = self[name]?) ? v : undefined_named(name)
     end
