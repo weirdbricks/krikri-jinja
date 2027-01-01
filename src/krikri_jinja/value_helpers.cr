@@ -423,6 +423,11 @@ module KrikriJinja
     true
   end
 
+  # Box `s` as Markup when `keep` is set, otherwise as a plain string.
+  def self.markup_wrap(keep : Bool, s : String) : AnyValue
+    keep ? AnyValue.new(Markup.new(s)) : AnyValue.new(s)
+  end
+
   def self.escape_html(s : String) : String
     needs_escape = false
     s.each_byte do |b|
