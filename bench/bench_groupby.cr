@@ -10,9 +10,9 @@ end
 engine = KrikriJinja::Engine.new
 N = 200
 
-t = Time.monotonic
+t = Time.instant
 result = ""
 N.times { result = engine.render_string("{% for g in items | groupby('g') %}{{ g.grouper }}:{{ g.list | length }};{% endfor %}", KrikriJinja.context({"items" => items})) }
-ms = (Time.monotonic - t).total_milliseconds
+ms = t.elapsed.total_milliseconds
 puts "groupby 2000 items / 50 groups (#{N}x): #{ms.round(1)} ms  (#{(N / (ms / 1000)).round(1)} renders/s)"
 puts result.size

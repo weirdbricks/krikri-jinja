@@ -3,23 +3,23 @@ require "../src/krikri_jinja"
 source = "Hello {{ name }}! {% for i in items %}[{{ i }}]{% endfor %} {% if flag %}yes{% else %}no{% endif %}"
 N = 20000
 
-t = Time.monotonic
+t = Time.instant
 sink = nil
 N.times { sink = KrikriJinja::Parser.parse(source) }
-parse_ms = (Time.monotonic - t).total_milliseconds
+parse_ms = t.elapsed.total_milliseconds
 
 engine = KrikriJinja::Engine.new
-t = Time.monotonic
+t = Time.instant
 N.times { sink = engine.parsed_template(source) }
-cached_ms = (Time.monotonic - t).total_milliseconds
+cached_ms = t.elapsed.total_milliseconds
 
-t = Time.monotonic
+t = Time.instant
 N.times { sink = engine.parsed_expression("name ~ '|' ~ items | join(',') ~ (flag if flag else 'no')") }
-expr_cached_ms = (Time.monotonic - t).total_milliseconds
+expr_cached_ms = t.elapsed.total_milliseconds
 
-t = Time.monotonic
+t = Time.instant
 N.times { sink = KrikriJinja::Parser.parse_expression("name ~ '|' ~ items | join(',') ~ (flag if flag else 'no')") }
-expr_parse_ms = (Time.monotonic - t).total_milliseconds
+expr_parse_ms = t.elapsed.total_milliseconds
 
 puts "template parse (#{N}x):   #{parse_ms.round(1)} ms  (#{(N / (parse_ms / 1000)).round(0)} parses/s)"
 puts "template cached (#{N}x):  #{cached_ms.round(2)} ms  (#{(N / (cached_ms / 1000)).round(0)} lookups/s)"
