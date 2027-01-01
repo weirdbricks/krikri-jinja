@@ -1703,8 +1703,19 @@ module KrikriJinja
   # are indexes. Like `value["name"]`, a mapping key comes before a method of
   # the same name.
   # Position of the `attribute` argument in the filters that read only that
-  # attribute of each item.
-  ATTRIBUTE_FILTERS = {"sum" => 0, "groupby" => 0, "map" => nil, "join" => 1, "unique" => 1, "min" => 1, "max" => 1, "sort" => 2}
+  # attribute of each item, derived from FILTER_SIGS's positional names so
+  # the binding signatures stay the single source of truth; `map` takes the
+  # attribute only as a keyword, so its position is nil.
+  ATTRIBUTE_FILTERS = begin
+    positions = {} of String => Int32?
+    ArgValidation::FILTER_SIGS.each do |name, sig|
+      if (index = sig.pos_names.index("attribute"))
+        positions[name] = index
+      end
+    end
+    positions["map"] = nil
+    positions
+  end
 
   # What filter *name* reads of *value*: only the named attribute of each item
   # when it is given one, else the whole value.
