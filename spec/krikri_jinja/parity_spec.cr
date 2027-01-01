@@ -6,7 +6,7 @@ private def render_env(source : String, vars = {} of String => String,
                        keep_trailing_newline = false)
   opts = KrikriJinja::LexerOptions.new(trim_blocks: trim_blocks, lstrip_blocks: lstrip_blocks,
     keep_trailing_newline: keep_trailing_newline)
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV, opts, autoescape)
+  engine = autoescape_engine(autoescape, opts)
   engine.render_string(source, KrikriJinja.context(vars))
 end
 

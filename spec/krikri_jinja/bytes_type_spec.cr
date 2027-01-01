@@ -5,13 +5,6 @@ require "../spec_helper"
 # methods needed to convert it back (`decode`, `hex`) work. Expected outputs
 # are the live Jinja2 3.1.6 / Python 3.13 results.
 
-private def bytes_error(template : String) : KrikriJinja::TemplateError
-  KrikriJinja.render(template)
-  raise "expected TemplateError for #{template}"
-rescue err : KrikriJinja::TemplateError
-  err
-end
-
 describe "bytes value type" do
   it "has the bytes type label" do
     engine = KrikriJinja::Engine.new
@@ -40,7 +33,7 @@ describe "bytes value type" do
     assert_equal("True False False False True True", KrikriJinja.render(template))
     assert_equal("{b'a': 1} 1", KrikriJinja.render("{% set b = 'a'.encode() %}{{ {b: 1} }} {{ {b: 1}[b] }}"))
     assert_equal("'<' not supported between instances of 'bytes' and 'str'",
-      bytes_error("{{ 'abc'.encode() < 'abc' }}").raw_message)
+      error_of("{{ 'abc'.encode() < 'abc' }}").raw_message)
   end
 
   it "behaves as a Python sequence" do
@@ -63,14 +56,14 @@ describe "bytes value type" do
       KrikriJinja.render("{{ 'abc'.encode(encoding='utf-8', errors='strict') }} {{ 'abc'.encode('UTF-8') }} {{ 'é'.encode('latin-1') }} {{ 'é'.encode('iso-8859-1') }}"))
     assert_equal("b'' b'?'", KrikriJinja.render(
       "{{ 'é'.encode('ascii','ignore') }} {{ 'é'.encode('ascii','replace') }}"))
-    err = bytes_error("{{ 'é'.encode('ascii') }}")
+    err = error_of("{{ 'é'.encode('ascii') }}")
     assert_equal("'ascii' codec can't encode character '\\xe9' in position 0: ordinal not in range(128)", err.raw_message)
-    assert_equal("unknown encoding: bogus", bytes_error("{{ 'abc'.encode('bogus') }}").raw_message)
-    assert_equal("unknown error handler name 'bogus'", bytes_error("{{ 'é'.encode('ascii','bogus') }}").raw_message)
-    assert_equal("encode() argument 'encoding' must be str, not int", bytes_error("{{ 'abc'.encode(1) }}").raw_message)
-    assert_equal("encode() argument 'errors' must be str, not None", bytes_error("{{ 'abc'.encode('utf-8', none) }}").raw_message)
-    assert_equal("encode() takes at most 2 arguments (3 given)", bytes_error("{{ 'abc'.encode('utf-8','strict','x') }}").raw_message)
-    assert_equal("encode() got an unexpected keyword argument 'enc'", bytes_error("{{ 'abc'.encode(enc='utf-8') }}").raw_message)
+    assert_equal("unknown encoding: bogus", error_of("{{ 'abc'.encode('bogus') }}").raw_message)
+    assert_equal("unknown error handler name 'bogus'", error_of("{{ 'é'.encode('ascii','bogus') }}").raw_message)
+    assert_equal("encode() argument 'encoding' must be str, not int", error_of("{{ 'abc'.encode(1) }}").raw_message)
+    assert_equal("encode() argument 'errors' must be str, not None", error_of("{{ 'abc'.encode('utf-8', none) }}").raw_message)
+    assert_equal("encode() takes at most 2 arguments (3 given)", error_of("{{ 'abc'.encode('utf-8','strict','x') }}").raw_message)
+    assert_equal("encode() got an unexpected keyword argument 'enc'", error_of("{{ 'abc'.encode(enc='utf-8') }}").raw_message)
   end
 
   it "decodes bytes back to str" do
@@ -79,19 +72,19 @@ describe "bytes value type" do
     assert_equal("|��|�", KrikriJinja.render(
       "{{ 'é'.encode('utf-8').decode('ascii','ignore') }}|{{ 'é'.encode('utf-8').decode('ascii','replace') }}|{{ 'é'.encode('latin-1').decode('utf-8','replace') }}"))
     assert_equal("'ascii' codec can't decode byte 0xc3 in position 0: ordinal not in range(128)",
-      bytes_error("{{ 'é'.encode('utf-8').decode('ascii') }}").raw_message)
+      error_of("{{ 'é'.encode('utf-8').decode('ascii') }}").raw_message)
     assert_equal("'utf-8' codec can't decode byte 0xe9 in position 0: unexpected end of data",
-      bytes_error("{{ 'é'.encode('latin-1').decode('utf-8') }}").raw_message)
-    assert_equal("decode() argument 'encoding' must be str, not int", bytes_error("{{ 'abc'.encode().decode(1) }}").raw_message)
-    assert_equal("decode() got an unexpected keyword argument 'foo'", bytes_error("{{ 'abc'.encode().decode(foo=1) }}").raw_message)
+      error_of("{{ 'é'.encode('latin-1').decode('utf-8') }}").raw_message)
+    assert_equal("decode() argument 'encoding' must be str, not int", error_of("{{ 'abc'.encode().decode(1) }}").raw_message)
+    assert_equal("decode() got an unexpected keyword argument 'foo'", error_of("{{ 'abc'.encode().decode(foo=1) }}").raw_message)
   end
 
   it "hexes bytes with optional separator grouping" do
     assert_equal("616263 61-62-63 61 62 63 61 6263 6162 63", KrikriJinja.render(
       "{{ 'abc'.encode().hex() }} {{ 'abc'.encode().hex('-') }} {{ 'abc'.encode().hex(' ', 1) }} " \
       "{{ 'abc'.encode().hex(' ', 2) }} {{ 'abc'.encode().hex(' ', -2) }}"))
-    assert_equal("sep must be length 1.", bytes_error("{{ 'abc'.encode().hex('aa') }}").raw_message)
-    assert_equal("object of type 'int' has no len()", bytes_error("{{ 'abc'.encode().hex(1) }}").raw_message)
+    assert_equal("sep must be length 1.", error_of("{{ 'abc'.encode().hex('aa') }}").raw_message)
+    assert_equal("object of type 'int' has no len()", error_of("{{ 'abc'.encode().hex(1) }}").raw_message)
   end
 
   it "converts ints to bytes with defaults, byte order and signedness" do
@@ -102,14 +95,14 @@ describe "bytes value type" do
       "{{ (-2).to_bytes(1, signed=true) }} {{ (127).to_bytes(1, signed=true) }}"))
     assert_equal("b'\\x00\\x80\\x00\\x00\\x00\\x00\\x00\\x00\\x00'",
       KrikriJinja.render("{{ (9223372036854775808).to_bytes(9) }}"))
-    assert_equal("int too big to convert", bytes_error("{{ (256).to_bytes(1) }}").raw_message)
-    assert_equal("int too big to convert", bytes_error("{{ (128).to_bytes(1, signed=true) }}").raw_message)
-    assert_equal("can't convert negative int to unsigned", bytes_error("{{ (-1).to_bytes(1) }}").raw_message)
-    assert_equal("length argument must be non-negative", bytes_error("{{ (0).to_bytes(-1) }}").raw_message)
-    assert_equal("byteorder must be either 'little' or 'big'", bytes_error("{{ (0).to_bytes(1, 'mid') }}").raw_message)
-    assert_equal("to_bytes() argument 'byteorder' must be str, not int", bytes_error("{{ (0).to_bytes(1, 2) }}").raw_message)
-    assert_equal("to_bytes() takes at most 2 positional arguments (3 given)", bytes_error("{{ (0).to_bytes(1, 'big', true) }}").raw_message)
-    assert_equal("to_bytes() got an unexpected keyword argument 'foo'", bytes_error("{{ (0).to_bytes(foo=1) }}").raw_message)
+    assert_equal("int too big to convert", error_of("{{ (256).to_bytes(1) }}").raw_message)
+    assert_equal("int too big to convert", error_of("{{ (128).to_bytes(1, signed=true) }}").raw_message)
+    assert_equal("can't convert negative int to unsigned", error_of("{{ (-1).to_bytes(1) }}").raw_message)
+    assert_equal("length argument must be non-negative", error_of("{{ (0).to_bytes(-1) }}").raw_message)
+    assert_equal("byteorder must be either 'little' or 'big'", error_of("{{ (0).to_bytes(1, 'mid') }}").raw_message)
+    assert_equal("to_bytes() argument 'byteorder' must be str, not int", error_of("{{ (0).to_bytes(1, 2) }}").raw_message)
+    assert_equal("to_bytes() takes at most 2 positional arguments (3 given)", error_of("{{ (0).to_bytes(1, 'big', true) }}").raw_message)
+    assert_equal("to_bytes() got an unexpected keyword argument 'foo'", error_of("{{ (0).to_bytes(foo=1) }}").raw_message)
   end
 
   it "parses ints from bytes input" do
@@ -118,15 +111,15 @@ describe "bytes value type" do
       "{{ (0).from_bytes('é'.encode('utf-8'), signed=true) }} {{ (0).from_bytes(''.encode()) }}"))
     assert_equal("25185 258", KrikriJinja.render(
       "{{ (0).from_bytes(bytes='ab'.encode(), byteorder='little') }} {{ (0).from_bytes([1, 2]) }}"))
-    assert_equal("cannot convert 'str' object to bytes", bytes_error("{{ (0).from_bytes('abc') }}").raw_message)
-    assert_equal("bytes must be in range(0, 256)", bytes_error("{{ (0).from_bytes([256]) }}").raw_message)
+    assert_equal("cannot convert 'str' object to bytes", error_of("{{ (0).from_bytes('abc') }}").raw_message)
+    assert_equal("bytes must be in range(0, 256)", error_of("{{ (0).from_bytes([256]) }}").raw_message)
     assert_equal("from_bytes() takes at most 2 positional arguments (3 given)",
-      bytes_error("{{ (0).from_bytes('ab'.encode(), 'little', false) }}").raw_message)
+      error_of("{{ (0).from_bytes('ab'.encode(), 'little', false) }}").raw_message)
   end
 
   it "is not JSON serializable and keeps native/scalar render typing" do
     assert_equal("Object of type bytes is not JSON serializable",
-      bytes_error("{{ 'abc'.encode() | tojson }}").raw_message)
+      error_of("{{ 'abc'.encode() | tojson }}").raw_message)
     engine = KrikriJinja::Engine.new
     value = engine.evaluate_parsed(KrikriJinja.parse_expression("'abc'.encode()"))
     err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.to_json_any(value) }

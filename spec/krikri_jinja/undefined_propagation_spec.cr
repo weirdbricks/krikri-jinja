@@ -19,12 +19,7 @@ describe KrikriJinja do
     end
 
     it "propagates an undefined container member through a filter" do
-      engine = KrikriJinja::Engine.new
-      engine.undefined_propagation = true
-      engine.register_filter("default") do |value, args, _kwargs, _ctx|
-        value.raw.is_a?(KrikriJinja::Undefined) ? args[0] : value
-      end
-      engine.undefined_value_filters = Set{"default"}
+      engine = propagating_engine
       engine.undefined_argument_filters = Set{"default"}
       assert_equal("D", engine.render_string("{{ [missing, 'b'] | string | default('D') }}"))
       error = assert_raises(KrikriJinja::TemplateError) do
@@ -44,12 +39,7 @@ describe KrikriJinja do
     end
 
     it "propagates a direct undefined value and argument without running the filter" do
-      engine = KrikriJinja::Engine.new
-      engine.undefined_propagation = true
-      engine.register_filter("default") do |value, args, _kwargs, _ctx|
-        value.raw.is_a?(KrikriJinja::Undefined) ? args[0] : value
-      end
-      engine.undefined_value_filters = Set{"default"}
+      engine = propagating_engine
       engine.undefined_argument_filters = Set{"default"}
       ran = false
       engine.register_filter("probe") do |value, _args, _kwargs, _ctx|
@@ -105,8 +95,7 @@ describe KrikriJinja do
     end
 
     it "calls the host hook before a filter and turns its undefined error into propagation" do
-      engine = KrikriJinja::Engine.new
-      engine.undefined_propagation = true
+      engine = propagating_engine
       seen = [] of String
       engine.undefined_hook = ->(kind : String, name : String, value : KrikriJinja::AnyValue, _args : Array(KrikriJinja::AnyValue), _kwargs : Hash(String, KrikriJinja::AnyValue)) do
         seen << "#{kind}:#{name}"
@@ -115,11 +104,7 @@ describe KrikriJinja do
         end
         value
       end
-      engine.register_filter("default") do |value, args, _kwargs, _ctx|
-        value.raw.is_a?(KrikriJinja::Undefined) ? args[0] : value
-      end
       engine.register_filter("strict") { |value, _args, _kwargs, _ctx| value }
-      engine.undefined_value_filters = Set{"default"}
       assert_equal("D", engine.render_string("{{ 'x' | strict | default('D') }}"))
       assert_equal(["filter:strict", "filter:default"], seen)
     end
