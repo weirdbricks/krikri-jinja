@@ -6,7 +6,7 @@ require "json"
 describe "compare corpus" do
   it "matches the documented case count" do
     cases = JSON.parse(File.read(File.expand_path("../../compare/cases.json", __DIR__))).as_a
-    assert_equal(2_975, cases.size)
+    assert_equal(2_976, cases.size)
   end
 
   it "gives every case a unique name" do
