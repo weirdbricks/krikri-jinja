@@ -589,9 +589,20 @@ module KrikriJinja
       KrikriJinja.to_json_any(value)
     end
 
+    # Builds a fresh Context from the engine's own settings; `undefined`,
+    # `host_context` and `resolver` may be overridden per call so one engine
+    # (and its registered features) serves every caller.
+    private def build_context(undefined : Undefined = @undefined,
+                              host_context : HostContext? = @host_context,
+                              resolver : VariableResolver? = nil) : Context
+      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
+      ctx.host_context = host_context
+      ctx.resolver = resolver
+      ctx
+    end
+
     private def evaluate_expression_value(source : String, variables) : AnyValue
-      ctx = Context.new(@globals, @loader, @autoescape, @undefined, @filters, @tests, @rwlock)
-      ctx.host_context = @host_context
+      ctx = build_context
       variables.each { |key, value| ctx[key] = KrikriJinja.wrap_value(value) }
       expression = parsed_expression(source)
       Evaluator.new(ctx, self).eval(expression)
@@ -612,9 +623,7 @@ module KrikriJinja
     def evaluate_parsed(expression : Nodes::ExprNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                         resolver : VariableResolver? = nil,
                         undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
-      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
-      ctx.host_context = host_context
-      ctx.resolver = resolver
+      ctx = build_context(undefined, host_context, resolver)
       variables.each { |key, value| ctx[key] = value }
       result = Evaluator.new(ctx, self).eval(expression)
       # A STRICT undefined reaching the top of an expression evaluation is
@@ -641,9 +650,7 @@ module KrikriJinja
     def render_parsed(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                       resolver : VariableResolver? = nil,
                       undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : String
-      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
-      ctx.host_context = host_context
-      ctx.resolver = resolver
+      ctx = build_context(undefined, host_context, resolver)
       variables.each { |key, value| ctx[key] = value }
       Evaluator.new(ctx, self).render_template(node)
     end
@@ -657,9 +664,7 @@ module KrikriJinja
     def render_parsed_value(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                             resolver : VariableResolver? = nil,
                             undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
-      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
-      ctx.host_context = host_context
-      ctx.resolver = resolver
+      ctx = build_context(undefined, host_context, resolver)
       variables.each { |key, value| ctx[key] = value }
       Evaluator.new(ctx, self).render_template_value(node)
     end
@@ -670,9 +675,7 @@ module KrikriJinja
     def render_parsed_result(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                              resolver : VariableResolver? = nil,
                              undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : RenderResult
-      ctx = Context.new(@globals, @loader, @autoescape, undefined, @filters, @tests, @rwlock)
-      ctx.host_context = host_context
-      ctx.resolver = resolver
+      ctx = build_context(undefined, host_context, resolver)
       variables.each { |key, value| ctx[key] = value }
       counts = OutputCounts.new
       ctx.output_counts = counts
@@ -698,9 +701,7 @@ module KrikriJinja
     end
 
     private def render_source_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
-      ctx = Context.new(@globals, @loader, @autoescape, @undefined, @filters, @tests, @rwlock)
-      ctx.host_context = @host_context
-      ctx.autoescape = @autoescape
+      ctx = build_context
       variables.each { |key, value| ctx[key] = value }
       Evaluator.new(ctx, self).render_template_value(parsed_template(source))
     end
@@ -721,9 +722,7 @@ module KrikriJinja
     end
 
     private def render_variables(source : String, variables)
-      ctx = Context.new(@globals, @loader, @autoescape, @undefined, @filters, @tests, @rwlock)
-      ctx.host_context = @host_context
-      ctx.autoescape = @autoescape
+      ctx = build_context
       variables.each { |k, v| ctx[k] = KrikriJinja.wrap_value(v) }
       node = parsed_template(source)
       Evaluator.new(ctx, self).render_template(node)
