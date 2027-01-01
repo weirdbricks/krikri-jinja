@@ -4,9 +4,10 @@ engine = KrikriJinja::Engine.new
 1000.times { |i| engine.register_function("f#{i}") { |_a, _k, _c| KrikriJinja::AnyValue.new(i.to_i64) } }
 N = 20000
 
+vars = KrikriJinja.context({"x" => 1})
 t = Time.instant
 result = ""
-N.times { result = engine.render_string("{{ f500 }} {{ x }}", KrikriJinja.context({"x" => 1})) }
+N.times { result = engine.render_string("{{ f500 }} {{ x }}", vars) }
 ms = t.elapsed.total_milliseconds
 puts "render with 1000 globals (#{N}x): #{ms.round(1)} ms  (#{(N / (ms / 1000)).round(0)} renders/s)"
 puts result

@@ -16,20 +16,20 @@ private class NamedPair < KrikriJinja::TupleValue
 end
 
 describe "engine settings in macro and call bodies" do
+  let engine : KrikriJinja::Engine = finalizing_engine
+
   it "applies finalize to macro bodies, defaults and call bodies" do
     template = "[{{ none }}]{% macro m(a=none) %}<{{ a }}>{% endmacro %}{{ m() }}" \
                "{% macro c() %}{{ caller() }}{% endmacro %}{% call c() %}({{ none }}){% endcall %}"
-    assert_equal("[~]<~>(~)", finalizing_engine.render_string(template))
+    assert_equal("[~]<~>(~)", engine.render_string(template))
   end
 
   it "uses the engine's filters in a default value and a body" do
-    engine = finalizing_engine
     engine.register_filter("mark") { |v, _a, _k, _c| KrikriJinja::AnyValue.new("!#{KrikriJinja.stringify(v)}") }
     assert_equal("!a!b", engine.render_string("{% macro m(x='a'|mark) %}{{ x }}{{ 'b'|mark }}{% endmacro %}{{ m() }}"))
   end
 
   it "keeps the engine for a macro called by a host filter or function" do
-    engine = finalizing_engine
     engine.register_filter("apply") do |v, args, _k, c|
       args[0].raw.as(KrikriJinja::Callable).call([v], {} of String => KrikriJinja::AnyValue, c)
     end
@@ -38,7 +38,7 @@ describe "engine settings in macro and call bodies" do
 
   it "keeps the engine for a macro given to list.sort(key=)" do
     template = "{% macro k(x) %}{{ none }}{{ x }}{% endmacro %}{% set l = [2, 1] %}{% do l.sort(key=k) %}{{ l }}"
-    assert_equal("[1, 2]", finalizing_engine.render_string(template))
+    assert_equal("[1, 2]", engine.render_string(template))
   end
 
   it "parses an include inside a macro with the engine's lexer options" do
@@ -55,7 +55,6 @@ describe "engine settings in macro and call bodies" do
   end
 
   it "keeps each engine's finalize when threads share the parse cache" do
-    engine = finalizing_engine
     other = engine.with_undefined(KrikriJinja::Undefined.new)
     other.finalize = nil
     template = "{% macro m() %}{{ none }}{% endmacro %}{% for i in range(20) %}{{ m() }}{% endfor %}"
@@ -96,12 +95,16 @@ describe "tuple field names" do
   end
 end
 
-private def output_report(source, templates = {} of String => String)
-  result = finalizing_engine(templates).render_result(source)
-  {result.text, result.output_nodes, result.none_outputs, result.result_nodes}
-end
-
 describe "Engine#render_result" do
+  let engines : Hash(String, KrikriJinja::Engine) = {} of String => KrikriJinja::Engine
+
+  def output_report(source, templates = {} of String => String)
+    key = templates.map { |k, v| "#{k}=#{v}" }.sort!.join("&")
+    engine = engines[key] ||= finalizing_engine(templates)
+    result = engine.render_result(source)
+    {result.text, result.output_nodes, result.none_outputs, result.result_nodes}
+  end
+
   it "tells nothing, an empty string and None apart" do
     assert_equal({"", 0, 0, 0}, output_report("{% if false %}x{% endif %}"))
     assert_equal({"", 1, 0, 1}, output_report("{% if true %}{{ '' }}{% endif %}"))
