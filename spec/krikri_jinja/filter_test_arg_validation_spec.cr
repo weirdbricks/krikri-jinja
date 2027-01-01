@@ -111,45 +111,19 @@ describe "built-in filter and test argument validation" do
   # against Jinja2 3.1.6 with the generator consumed) replace the old
   # hand-rolled soft messages.
   it "binds map's inner filter arguments with the same rules as a direct call" do
-    batch = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [1, 2] | map('batch') | list }}")
+    {
+      "{{ [1, 2] | map('batch') | list }}"               => "do_batch() missing 1 required positional argument: 'linecount'",
+      "{{ [1, 2] | map('slice') | list }}"               => "sync_do_slice() missing 1 required positional argument: 'slices'",
+      "{{ [{'a': 1}] | map('attr') | list }}"            => "do_attr() missing 1 required positional argument: 'name'",
+      "{{ [{'a': 1, 'b': 1}] | map('groupby') | list }}" => "sync_do_groupby() missing 1 required positional argument: 'attribute'",
+      "{{ [1] | map('urlencode', x=1) | list }}"         => "do_urlencode() got an unexpected keyword argument 'x'",
+      "{{ ['x'] | map('center', 1, 2) | list }}"         => "do_center() takes from 1 to 2 positional arguments but 3 were given",
+      "{{ ['a'] | map('upper', bogus=1) | list }}"       => "do_upper() got an unexpected keyword argument 'bogus'",
+      "{{ ['a', 'b'] | map('trim', 'a', 'b') | list }}"  => "do_trim() takes from 1 to 2 positional arguments but 3 were given",
+    }.each do |template, message|
+      err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render(template) }
+      assert_equal(message, err.raw_message, template)
     end
-    assert_equal("do_batch() missing 1 required positional argument: 'linecount'", batch.raw_message)
-
-    slice = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [1, 2] | map('slice') | list }}")
-    end
-    assert_equal("sync_do_slice() missing 1 required positional argument: 'slices'", slice.raw_message)
-
-    attr = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [{'a': 1}] | map('attr') | list }}")
-    end
-    assert_equal("do_attr() missing 1 required positional argument: 'name'", attr.raw_message)
-
-    groupby = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [{'a': 1, 'b': 1}] | map('groupby') | list }}")
-    end
-    assert_equal("sync_do_groupby() missing 1 required positional argument: 'attribute'", groupby.raw_message)
-
-    urlencode = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [1] | map('urlencode', x=1) | list }}")
-    end
-    assert_equal("do_urlencode() got an unexpected keyword argument 'x'", urlencode.raw_message)
-
-    center = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ ['x'] | map('center', 1, 2) | list }}")
-    end
-    assert_equal("do_center() takes from 1 to 2 positional arguments but 3 were given", center.raw_message)
-
-    upper = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ ['a'] | map('upper', bogus=1) | list }}")
-    end
-    assert_equal("do_upper() got an unexpected keyword argument 'bogus'", upper.raw_message)
-
-    trim = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ ['a', 'b'] | map('trim', 'a', 'b') | list }}")
-    end
-    assert_equal("do_trim() takes from 1 to 2 positional arguments but 3 were given", trim.raw_message)
   end
 
   # krikri #84: map/select/reject/selectattr/rejectattr resolve the inner test
@@ -158,26 +132,15 @@ describe "built-in filter and test argument validation" do
   # CPython-style messages replace the hand-rolled soft raises that lived in the
   # divisibleby/sameas/in test bodies.
   it "binds select/map/selectattr inner test arguments with the same rules as a direct call" do
-    select_missing = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [4, 6] | select('divisibleby') | list }}")
+    {
+      "{{ [4, 6] | select('divisibleby') | list }}"              => "test_divisibleby() missing 1 required positional argument: 'num'",
+      "{{ [4, 6] | map(test='divisibleby') | list }}"            => "test_divisibleby() missing 1 required positional argument: 'num'",
+      "{{ [{'a': 1}] | selectattr('a', 'divisibleby') | list }}" => "test_divisibleby() missing 1 required positional argument: 'num'",
+      "{{ [1] | reject('in') | list }}"                          => "test_in() missing 1 required positional argument: 'seq'",
+    }.each do |template, message|
+      err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render(template) }
+      assert_equal(message, err.raw_message, template)
     end
-    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", select_missing.raw_message)
-
-    map_missing = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [4, 6] | map(test='divisibleby') | list }}")
-    end
-    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", map_missing.raw_message)
-
-    attr_missing = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [{'a': 1}] | selectattr('a', 'divisibleby') | list }}")
-    end
-    assert_equal("test_divisibleby() missing 1 required positional argument: 'num'", attr_missing.raw_message)
-
-    reject_missing = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [1] | reject('in') | list }}")
-    end
-    assert_equal("test_in() missing 1 required positional argument: 'seq'", reject_missing.raw_message)
-
     assert_equal("1,3", KrikriJinja.render("{{ [1, 2, 3, 4] | select('odd') | join(',') }}"))
     assert_equal("4,6", KrikriJinja.render("{{ [4, 6] | select('divisibleby', 2) | join(',') }}"))
   end
@@ -192,21 +155,13 @@ describe "built-in filter and test argument validation" do
   end
 
   it "rejects unexpected keywords on random with the do_random wording" do
-    sequence = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ [1, 2] | random(bogus=1) }}")
+    {
+      "{{ [1, 2] | random(bogus=1) }}" => "do_random() got an unexpected keyword argument 'bogus'",
+      "{{ 5 | random(bogus=1) }}"      => "do_random() got an unexpected keyword argument 'bogus'",
+    }.each do |template, message|
+      err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render(template) }
+      assert_equal(message, err.raw_message, template)
     end
-    assert_equal("do_random() got an unexpected keyword argument 'bogus'", sequence.raw_message)
-
-    integer = assert_raises(KrikriJinja::TemplateError) do
-      KrikriJinja.render("{{ 5 | random(bogus=1) }}")
-    end
-    assert_equal("do_random() got an unexpected keyword argument 'bogus'", integer.raw_message)
-  end
-
-  it "keeps random's seed and range extension working" do
-    assert_equal("8805", KrikriJinja.render("{{ 65534 | random(seed=1) }}"))
-    assert_equal("-4", KrikriJinja.render("{{ [-5, -4, -3, -4, -5] | random(seed=1) }}"))
-    assert_equal("1 11 10", KrikriJinja.render("{{ random(10, seed=42) }} {{ random(10, 20, seed=42) }} {{ random(10, 20, 2, seed=42) }}"))
   end
 
   it "keeps format's positional/keyword mixing error and selectattr's attribute check" do

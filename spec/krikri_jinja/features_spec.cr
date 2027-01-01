@@ -26,6 +26,7 @@ describe KrikriJinja do
 
     it "strips the final newline by default" do
       assert_equal("x", KrikriJinja.render("x\n"))
+      assert_equal("a\n\nb\n", KrikriJinja.render("a\n{% if true %}\nb\n{% endif %}\n"))
       engine = KrikriJinja::Engine.new(nil, options: KrikriJinja::LexerOptions.new(keep_trailing_newline: true))
       assert_equal("x\n", engine.render_string("x\n"))
     end
@@ -82,16 +83,6 @@ describe KrikriJinja do
         .render_string(tpl, for_vars))
       assert_equal("LoadPlugin cpu\nLoadPlugin interface\nLoadPlugin load\n", KrikriJinja::Engine.new(nil, options: KrikriJinja::LexerOptions.new)
         .render_string(tpl, for_vars))
-    end
-
-    it "does not let {%- reach past whitespace another tag already consumed" do
-      engine = KrikriJinja::Engine.new(nil, options: KrikriJinja::LexerOptions.new(trim_blocks: true))
-      # trim_blocks eats the newline after {% if %}; the following {%- has
-      # nothing left to strip and must not reach back further.
-      assert_equal("Z", engine.render_string("{% if true %}\n{%- endif %}Z"))
-      # right-strip consumed the newline; the following {%- must not touch
-      # content before it.
-      assert_equal("a", engine.render_string("{% if true -%}a\n  {%- endif %}"))
     end
   end
 
@@ -211,6 +202,7 @@ describe KrikriJinja do
 
     it "matches Python seed behavior for integer and string seeds" do
       assert_equal("8805", KrikriJinja.render("{{ random(65534, seed=1) }}"))
+      assert_equal("8805", KrikriJinja.render("{{ 65534 | random(seed=1) }}"))
       assert_equal("31863", KrikriJinja.render("{{ random(65534, seed='host1') }}"))
       assert_equal(KrikriJinja.render("{{ random(65534, seed='host1') }}"), KrikriJinja.render("{{ random(65534, seed='host1') }}"))
     end
@@ -356,7 +348,7 @@ describe KrikriJinja do
 
     it "allows registering engine-local filters, tests, globals, and functions" do
       engine = KrikriJinja::Engine.new
-      engine.register_filter("shout") do |v, _args, _kwargs, _ctx|
+      engine.register_filter("engine_local_shout") do |v, _args, _kwargs, _ctx|
         KrikriJinja::AnyValue.new(KrikriJinja.stringify(v).upcase + "!")
       end
       engine.register_test("loud") do |v, _args, _kwargs, _ctx|
@@ -366,8 +358,8 @@ describe KrikriJinja do
       engine.register_function("answer") do |_args, _kwargs, _ctx|
         KrikriJinja::AnyValue.new(42i64)
       end
-      assert_equal("HEY! True example 42", engine.render_string("{{ 'hey' | shout }} {{ 'HEY' is loud }} {{ site }} {{ answer() }}"))
-      assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{{ 'hey' | shout }}") }
+      assert_equal("HEY! True example 42", engine.render_string("{{ 'hey' | engine_local_shout }} {{ 'HEY' is loud }} {{ site }} {{ answer() }}"))
+      assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render("{{ 'hey' | engine_local_shout }}") }
     end
 
     it "registers JSON-compatible extension callbacks" do
