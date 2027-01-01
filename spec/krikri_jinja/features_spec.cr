@@ -258,6 +258,24 @@ describe KrikriJinja do
       assert_equal("31 15 5", KrikriJinja.render("{{ 0x1f }} {{ 0o17 }} {{ 0b101 }}"))
     end
 
+    it "keeps radix literals that fit in int64 as plain ints" do
+      assert_equal("9223372036854775807 31", KrikriJinja.render("{{ 0x7fffffffffffffff }} {{ 0X1F }}"))
+    end
+
+    it "parses radix literals wider than int64 as big ints" do
+      assert_equal("16045690984833335023", KrikriJinja.render("{{ 0xdeadbeefdeadbeef }}"))
+      assert_equal("295147905179352825855", KrikriJinja.render("{{ 0xFFFFFFFFFFFFFFFFF }}"))
+      assert_equal("295147905179352825855", KrikriJinja.render("{{ 0b#{"1" * 68} }}"))
+      assert_equal("73786976294838206463", KrikriJinja.render("{{ 0o7777777777777777777777 }}"))
+      assert_equal("9223372036854775808", KrikriJinja.render("{{ 0x8000000000000000 }}"))
+    end
+
+    it "keeps arithmetic on wide radix literals exact" do
+      assert_equal("16045690984833335024 -16", KrikriJinja.render("{{ 0xdeadbeefdeadbeef + 1 }} {{ -0x10 }}"))
+      assert_equal("True", KrikriJinja.render("{{ 0xdeadbeefdeadbeef == 16045690984833335023 }}"))
+      assert_equal("[0, 1, 2]", KrikriJinja.render("{{ range(0b11) | list }}"))
+    end
+
     it "binds not looser than comparisons" do
       assert_equal("False True", KrikriJinja.render("{{ not 1 in [1] }} {{ not 'x' in 'abc' }}"))
     end

@@ -788,7 +788,7 @@ module KrikriJinja
       i
     end
 
-    private def read_number(src, i, toks, line, after_dot = false) : Int32 # ameba:disable Metrics/CyclomaticComplexity
+    private def read_number(src, i, toks, line, after_dot = false) : Int32
       start = i
       # After a `.` operator the literal is always an integer subscript
       # target, never a float - `a.0.0` is two subscripts, not `a.0.0`
@@ -804,13 +804,11 @@ module KrikriJinja
         while i < src.size && allowed.includes?(src[i])
           i += 1
         end
-        text = src[start...i]
-        value = case kind
-                when "x" then text[2..].to_i64(16)
-                when "o" then text[2..].to_i64(8)
-                else          text[2..].to_i64(2)
-                end
-        toks << Token.new(TokenType::Int, value.to_s, line)
+        # Pass the raw text through untouched: converting here with
+        # to_i64 would raise a bare ArgumentError on literals wider than
+        # Int64. The parser funnels every int literal through
+        # BigIntValue.parse / parse_radix instead.
+        toks << Token.new(TokenType::Int, src[start...i], line)
         return i
       end
       while i < src.size && (src[i].number? || src[i] == '_')

@@ -1081,7 +1081,7 @@ module KrikriJinja
             # not match. Matches Jinja2.
             advance
             expr = Nodes::GetitemNode.new(expr,
-              Nodes::ConstNode.new(BigIntValue.parse(attr.value), attr.line), line)
+              Nodes::ConstNode.new(int_literal_value(attr), attr.line), line)
           else
             fail("expected name or number", attr.line)
           end
@@ -1215,6 +1215,23 @@ module KrikriJinja
       {args, kwargs}
     end
 
+    # Int literal tokens carry their raw text: decimal digits, or a
+    # 0x/0o/0b literal with its prefix. This is the single place that
+    # turns such text into a value, so literals wider than Int64 become
+    # a BigIntValue instead of raising.
+    private def int_literal_value(tok : Token) : Int64 | BigIntValue
+      if (m = tok.value.match(/\A0([xXoObB])(.+)\z/))
+        radix = case m[1][0].downcase
+                when 'x' then 16i32
+                when 'o' then 8i32
+                else          2i32
+                end
+        BigIntValue.parse_radix(m[2], radix)
+      else
+        BigIntValue.parse(tok.value)
+      end
+    end
+
     private def parse_primary : ExprNode
       tok = current
       line = tok.line
@@ -1222,7 +1239,7 @@ module KrikriJinja
       when TokenType::Int
         advance
         # int literals beyond Int64 become BigIntValue
-        Nodes::ConstNode.new(BigIntValue.parse(tok.value), line)
+        Nodes::ConstNode.new(int_literal_value(tok), line)
       when TokenType::Float
         advance
         Nodes::ConstNode.new(tok.value.to_f64, line)
