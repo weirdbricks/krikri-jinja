@@ -2275,7 +2275,7 @@ module KrikriJinja
       KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || "value", undefined.hint), undefined)
     end
 
-    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue # ameba:disable Metrics/CyclomaticComplexity
+    private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue
       obj = eval(expr.obj)
       if obj.raw.is_a?(Undefined)
         undefined = obj.raw.as(Undefined)
@@ -2300,43 +2300,14 @@ module KrikriJinja
                  # (value_helpers.cr) stay in sync across every call site.
                  KrikriJinja.dict_lookup(raw, key) || method_subscript(obj, key) || dict_subscript_miss(obj, raw, key)
                when Array
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
-                 idx = k
-                 if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
-                 else
-                   pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
-                   (0 <= pos < raw.size) ? raw[pos.to_i32] : nil
-                 end
+                 index_subscript(obj, key, raw.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw[pos] }
                when BytesValue
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
-                 idx = k
-                 bytes = raw.as(BytesValue).bytes
-                 if idx < -bytes.size.to_i64 || idx >= bytes.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
-                 end
-                 pos = (idx < 0 ? bytes.size.to_i64 + idx : idx)
-                 (0 <= pos < bytes.size) ? AnyValue.new(bytes[pos.to_i32].to_i64) : nil
+                 bytes = raw.bytes
+                 index_subscript(obj, key, bytes.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| AnyValue.new(bytes[pos].to_i64) }
                when String
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
-                 idx = k
-                 if idx < -raw.size.to_i64 || idx >= raw.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s)
-                 end
-                 pos = (idx < 0 ? raw.size.to_i64 + idx : idx)
-                 (0 <= pos < raw.size) ? AnyValue.new(raw[pos.to_i32].to_s) : nil
+                 index_subscript(obj, key, raw.size.to_i64, strict_always: false) { |pos| AnyValue.new(raw[pos].to_s) }
                when Markup
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
-                 idx = k
-                 if idx < -raw.value.size.to_i64 || idx >= raw.value.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s)
-                 end
-                 pos = (idx < 0 ? raw.value.size.to_i64 + idx : idx)
-                 (0 <= pos < raw.value.size) ? AnyValue.new(Markup.new(raw.value[pos.to_i32].to_s)) : nil
+                 index_subscript(obj, key, raw.value.size.to_i64, strict_always: false) { |pos| AnyValue.new(Markup.new(raw.value[pos].to_s)) }
                when RangeValue
                  k = key.raw.as?(Int64) || as_int(key.raw) || nil
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
@@ -2346,22 +2317,15 @@ module KrikriJinja
                    return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
-                 unless k.is_a?(Int64)
-                   if key.raw.is_a?(String)
-                     if found = raw.field(key.raw.as(String))
+                 unless (key.raw.as?(Int64) || as_int(key.raw)).is_a?(Int64)
+                   if name = key.raw.as?(String)
+                     if found = raw.field(name)
                        return found
                      end
                    end
                    return non_index_subscript(obj, key)
                  end
-                 idx = k
-                 if idx < -raw.items.size.to_i64 || idx >= raw.items.size.to_i64
-                   return @ctx.missing_element(obj, idx.to_s, strict_always: @engine.strict_subscripts)
-                 else
-                   pos = (idx < 0 ? raw.items.size.to_i64 + idx : idx)
-                   (0 <= pos < raw.items.size) ? raw.items[pos] : nil
-                 end
+                 index_subscript(obj, key, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
                when Nil
                  if (nil_k = key.raw.as?(Int64) || as_int(key.raw))
                    return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
@@ -2378,6 +2342,23 @@ module KrikriJinja
                  return @ctx.missing_element(obj, stringify(key))
                end
       result ? @ctx.adopt(result) : @ctx.undefined_any
+    end
+
+    # Shared index-subscript handling for the sequence-like objects
+    # (Array/BytesValue/String/Markup/TupleValue): coerce the key to an
+    # Int64 index, bounds-check it Python-style (negative indices count
+    # from the end), then return the element *fetch* yields or the
+    # context's missing-element undefined. *strict_always* is the
+    # engine's `strict_subscripts` flag for that miss.
+    private def index_subscript(obj : AnyValue, key : AnyValue, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
+      k = key.raw.as?(Int64) || as_int(key.raw) || nil
+      return non_index_subscript(obj, key) unless k.is_a?(Int64)
+      idx = k
+      if idx < -size || idx >= size
+        return @ctx.missing_element(obj, idx.to_s, strict_always: strict_always)
+      end
+      pos = (idx < 0 ? size + idx : idx)
+      (0 <= pos < size) ? fetch.call(pos.to_i32) : nil
     end
 
     # Jinja2's `value['name']`: with no such item, the Python method or
