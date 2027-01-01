@@ -3565,6 +3565,14 @@ add("bool truthy strict undefined binary arg", "{{ 1024 | filesizeformat(binary=
 # Python/Jinja builtin int/float edge cases (issue #3621)
 add("float underscores", "{{ '1_000' | float }} {{ '1_0.5' | float }} {{ '1__0' | float }}")
 add("int invalid base fallback", "{{ '10' | int(base=1) }} {{ '1_0' | int(base=1) }} {{ 'x' | int(base=1) }}")
+
+# --- signed-constant ** chains (issue #27) ----------------------------------------------------------------
+add("signed pow chain", "{{ -2 ** 2 ** 3 }} {{ -2 ** 3 ** 2 }}")
+add("signed pow chain long", "{{ -2 ** 2 ** 3 ** 2 }}")
+add("signed pow chain float", "{{ -2.0 ** 2 ** 3 }} {{ +2 ** 2 ** 3 }}")
+add("signed pow chain var tail", "{{ -2 ** 2 ** q }}", data={"q": 3})
+add("signed pow chain var exp", "{{ -2 ** p ** q }}", data={"p": 2, "q": 3})
+add("signed pow chain neg exp", "{{ -2 ** -2 ** 3 }} {{ -2 ** 2 }}")
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

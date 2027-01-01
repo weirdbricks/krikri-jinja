@@ -979,12 +979,14 @@ module KrikriJinja
       expr = parse_unary
       if expr.is_a?(Nodes::UnaryOpNode) && {"-", "+"}.includes?(expr.op) &&
          numeric_const?(expr.operand) && current.type == TokenType::Op && current.value == "**"
-        # jinja folds -<literal> into a signed constant; the emitted python
-        # source then re-applies normal precedence unless the exponent is
-        # also fully constant: -2 ** p == -(2 ** p), -2 ** 2 == (-2) ** 2
+        # jinja folds -<literal> ** <constant> into a signed constant, then
+        # left-folds the rest of the chain onto it: -2 ** 2 ** 3 is
+        # ((-2)**2)**3; with a non-constant exponent the unary applies to the
+        # first pow only (-2 ** p == -(2 ** p)) and later ** fold onto that
+        # result (-2 ** p ** q == (-(2**p))**q)
         base = expr.not_nil!
         advance
-        exp = parse_pow
+        exp = parse_unary
         if expr_constant?(exp)
           expr = Nodes::BinOpNode.new("**", base, exp, base.line)
         else
@@ -992,7 +994,6 @@ module KrikriJinja
           pow = Nodes::BinOpNode.new("**", inner, exp, base.line)
           expr = base.op == "-" ? Nodes::UnaryOpNode.new("-", pow, base.line).as(ExprNode) : pow.as(ExprNode)
         end
-        return expr
       end
       while current.type == TokenType::Op && current.value == "**"
         advance
