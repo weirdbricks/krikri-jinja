@@ -201,4 +201,34 @@ module KrikriJinja
     end
     stripped.to_f64?
   end
+
+  # Python's str.islower()/str.isupper(): at least one cased character must
+  # exist and every cased character must be lower/upper case.  Cased covers
+  # the Unicode Lu, Ll and Lt categories, so a titlecase character counts as
+  # cased but is neither lower nor upper.  The `is lower`/`is upper` tests and
+  # the str methods share these so the two can never disagree.
+  def self.py_is_lower?(s : String) : Bool
+    has_cased = false
+    s.each_char do |c|
+      next unless cased_char?(c)
+      has_cased = true
+      return false unless c.lowercase?
+    end
+    has_cased
+  end
+
+  def self.py_is_upper?(s : String) : Bool
+    has_cased = false
+    s.each_char do |c|
+      next unless cased_char?(c)
+      has_cased = true
+      return false unless c.uppercase?
+    end
+    has_cased
+  end
+
+  # Whether a character has a case at all (Unicode Lu, Ll or Lt).
+  def self.cased_char?(c : Char) : Bool
+    c.uppercase? || c.lowercase? || c.titlecase?
+  end
 end

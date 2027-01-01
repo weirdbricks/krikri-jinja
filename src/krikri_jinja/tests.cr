@@ -55,35 +55,11 @@ module KrikriJinja
     raise TemplateError.new("test_in() missing 1 required positional argument: 'seq'", 0, kind: ErrorKind::Type) unless seq
     contains?(seq, v)
   end
-  register_test("lower") { |v, _a, _k, _c| py_is_lower(KrikriJinja.stringify(v)) }
-  register_test("upper") { |v, _a, _k, _c| py_is_upper(KrikriJinja.stringify(v)) }
+  register_test("lower") { |v, _a, _k, _c| py_is_lower?(KrikriJinja.stringify(v)) }
+  register_test("upper") { |v, _a, _k, _c| py_is_upper?(KrikriJinja.stringify(v)) }
   register_test("escaped") { |v, _a, _k, _c| v.raw.is_a?(Markup) }
   register_test("filter") { |v, _a, _k, c| check_hashable_test(v); v.raw.is_a?(String) && !!c.filter(v.raw.as(String)) }
   register_test("test") { |v, _a, _k, c| check_hashable_test(v); v.raw.is_a?(String) && !!c.test(v.raw.as(String)) }
-
-  private def self.py_is_lower(s : String) : Bool
-    has_cased = false
-    s.each_char do |ch|
-      lo = ch.downcase
-      up = ch.upcase
-      next if lo == up
-      has_cased = true
-      return false unless ch == lo
-    end
-    has_cased
-  end
-
-  private def self.py_is_upper(s : String) : Bool
-    has_cased = false
-    s.each_char do |ch|
-      lo = ch.downcase
-      up = ch.upcase
-      next if lo == up
-      has_cased = true
-      return false unless ch == up
-    end
-    has_cased
-  end
 
   private def self.check_hashable_test(v : AnyValue) : Nil
     case raw = v.raw

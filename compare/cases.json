@@ -18252,6 +18252,11 @@
   "data": {}
  },
  {
+  "name": "test lower upper cased parity",
+  "template": "{{ '\u00df' is lower }}|{{ '\u00df' is upper }}|{{ '\u01c5' is lower }}|{{ '\u01c5' is upper }}|{{ '\u00df'.islower() }}|{{ '\u01c5'.istitle() }}",
+  "data": {}
+ },
+ {
   "name": "test in keyword",
   "template": "{{ 42 is in(seq=[42]) }}|{{ 'a' is in(seq='abc') }}",
   "data": {}
