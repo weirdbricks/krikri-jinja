@@ -573,8 +573,7 @@ module KrikriJinja
       .gsub("&#39;", "'").gsub("&nbsp;", " ").gsub("&amp;", "&")
     AnyValue.new(s)
   end
-  register_filter("urlencode") do |v, _a, kwargs, _c|
-    raise TemplateError.new("do_urlencode() got an unexpected keyword argument '#{kwargs.first_key}'", 0) unless kwargs.empty?
+  register_filter("urlencode") do |v, _a, _k, _c|
     case raw = v.raw
     when String then AnyValue.new(KrikriJinja.percent_encode(raw, "/"))
     when Markup then AnyValue.new(KrikriJinja.percent_encode(raw.value, "/"))
@@ -639,14 +638,12 @@ module KrikriJinja
                f = c.filter(fname)
                raise TemplateError.new("No filter named '#{fname}'.", 0) unless f
                inner_kwargs = kwargs.reject("attribute", "default", "test", "filter")
-               if !inner_kwargs.empty? && !KWARG_FILTERS.includes?(fname)
-                 raise TemplateError.new("#{fname}() got an unexpected keyword argument", 0)
-               end
                positional_args = args.size > 1 ? args[1..] : [] of AnyValue
-               max_args = MAX_POSITIONAL[fname]?
-               if max_args && positional_args.size > max_args
-                 raise TemplateError.new("#{fname}() takes at most #{max_args} positional argument(s)", 0)
-               end
+               # bind the inner filter's arguments with the same CPython-style
+               # rules as a direct filter call, so map('batch') surfaces
+               # do_batch()'s missing-argument TypeError instead of a soft
+               # message from the filter body
+               ArgValidation.validate_filter(fname, positional_args, inner_kwargs)
                soft_iterable(v).map { |item| f.call(item, positional_args, inner_kwargs, c) }
              end
     AnyValue.new(GeneratorValue.new(result))
@@ -715,7 +712,9 @@ module KrikriJinja
     fill_with ? AnyValue.new(out_arr) : AnyValue.new(GeneratorValue.new(out_arr))
   end
   register_filter("slice") do |v, args, kwargs, _c|
-    a0 = args[0]? || kwargs["slices"]? || raise TemplateError.new("slice requires a count", 0)
+    # ArgValidation guarantees sync_do_slice()'s required 'slices' argument is
+    # present on every call path (direct filter calls and map's inner dispatch)
+    a0 = (args[0]? || kwargs["slices"]?).not_nil!
     count = a0.raw.as?(Int64)
     # python defers count problems until the generator is consumed
     unless count
@@ -944,7 +943,6 @@ module KrikriJinja
     markup ? AnyValue.new(Markup.new(formatted)) : AnyValue.new(formatted)
   end
   register_filter("center") do |v, args, kwargs, _c|
-    raise TemplateError.new("center() takes at most 1 positional argument(s)", 0) if args.size > 1
     width_raw = args[0]?.try(&.raw) || kwargs["width"]?.try(&.raw) || 80i64
     width_value = args[0]? || kwargs["width"]?
     width = width_raw.as?(Int64) || (width_raw.as?(Bool).try { |b| b ? 1i64 : 0i64 }) ||
@@ -1245,19 +1243,6 @@ module KrikriJinja
       random_sequence(v, kwargs, c)
     end
   end
-
-  # Filters that accept keyword arguments in real Jinja2; map/filter passing
-  # must raise for any others (Python raises TypeError instead).
-  KWARG_FILTERS = %w[default dictsort filesizeformat float indent int join map
-    max min reject rejectattr replace round select selectattr
-    slice sort sum tojson trim truncate unique urlencode
-    wordwrap groupby batch urlize wordcount format random]
-
-  # Strict positional arity for filters python raises on when over-called.
-  MAX_POSITIONAL = {"center" => 1, "trim" => 1, "indent" => 2, "round" => 2,
-                    "batch" => 2, "slice" => 2, "join" => 1, "int" => 2,
-                    "float" => 1, "default" => 2, "truncate" => 4,
-                    "wordwrap" => 2, "filesizeformat" => 1, "sum" => 2}
 
   # Iteration used by the select/map family: falsy values (None, 0, false,
   # empty strings/collections) yield no items instead of raising.

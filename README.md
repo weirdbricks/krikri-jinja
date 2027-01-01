@@ -285,10 +285,10 @@ the outputs byte for byte:
 
 ```bash
 ./compare/run.sh
-# total: 2,973 cases; a green run ends with "divergent: 0" and exits 0
+# total: 2,985 cases; a green run ends with "divergent: 0" and exits 0
 ```
 
-- `compare/gen_cases.py` generates `cases.json` (2,973 cases: literals,
+- `compare/gen_cases.py` generates `cases.json` (2,985 cases: literals,
   arbitrary-precision arithmetic, filters, tests, statements, string and
   integer methods, whitespace control, raw blocks, inheritance/includes/
   imports, autoescape, recursive loops, and fuzz-class regressions)
@@ -319,8 +319,8 @@ parsing, and the constant-folding precedence trap for negative-literal-base
 ## Development
 
 ```bash
-crystal spec -Duse_pcre2  # run the unit/integration suite (646 specs)
-./compare/run.sh    # differential test against real Jinja2 (2,973 cases)
+crystal spec -Duse_pcre2  # run the unit/integration suite (668 specs)
+./compare/run.sh    # differential test against real Jinja2 (2,985 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources

@@ -10,10 +10,14 @@ module KrikriJinja
   # function each filter/test stands for, so the error text matches what
   # Jinja2/ansible surface.
   module ArgValidation
+    # *forward* marks a filter that forwards its keyword arguments to an
+    # inner callable (`map`/`select`/`format` pass them to the filter/test they
+    # invoke), so unexpected keywords are the inner callable's binding error,
+    # not this filter's.
     record Signature, func : String, min_total : Int32, max_total : Int32?,
       implicit : Int32, keywords : Array(String), style : Symbol = :py,
       op_name : String? = nil, pos_names : Array(String) = [] of String,
-      keyword_owner : String? = nil
+      keyword_owner : String? = nil, forward : Bool = false
 
     private def self.py(func : String, min_total : Int32, max_total : Int32, implicit : Int32,
                         keywords : Array(String) = [] of String, pos : Array(String) = [] of String) : Signature
@@ -26,6 +30,13 @@ module KrikriJinja
 
     private def self.operator(op : String, implicit : Int32) : Signature
       Signature.new(op, 2, 2, implicit, [] of String, :operator, op)
+    end
+
+    # A kwargs-forwarding dispatcher: the piped value is the only implicit
+    # argument, positional arguments are variadic (the inner callable binds
+    # them), and keywords pass straight through to the inner callable.
+    private def self.forwarded(func : String) : Signature
+      Signature.new(func, 1, nil, 1, [] of String, :py, nil, [] of String, nil, true)
     end
 
     FILTER_SIGS = {
@@ -76,6 +87,19 @@ module KrikriJinja
       "center"         => py("do_center", 1, 2, 1, ["width"], ["width"]),
       "pprint"         => py("do_pprint", 1, 1, 1),
       "urlize"         => py("do_urlize", 2, 7, 2, ["trim_url_limit", "nofollow", "target", "rel", "extra_schemes"], ["trim_url_limit", "nofollow", "target", "rel", "extra_schemes"]),
+      # Dispatchers that forward their arguments to an inner filter/test;
+      # their own binding is variadic and keyword arguments belong to the
+      # inner callable, which validates them when it is invoked.
+      "map"        => forwarded("sync_do_map"),
+      "select"     => forwarded("select_or_reject"),
+      "reject"     => forwarded("select_or_reject"),
+      "selectattr" => forwarded("select_or_reject"),
+      "rejectattr" => forwarded("select_or_reject"),
+      "format"     => forwarded("do_format"),
+      # krikri extends random beyond Jinja2's do_random(value): a seeded
+      # pick and integer range selection (start/stop/step positionally or as
+      # keywords).  Real Jinja2 rejects any keyword, 'bogus' included.
+      "random" => py("do_random", 1, 3, 1, ["seed", "start", "step"]),
     } of String => Signature
 
     TEST_SIGS = {
@@ -151,7 +175,7 @@ module KrikriJinja
     # Check *sig* against an argument count and keyword-name list, returning
     # CPython's binding error message or nil when the call binds cleanly.
     def self.error_for(sig : Signature, arg_count : Int32, kwargs_keys : Enumerable(String)) : String?
-      unless kwargs_keys.empty?
+      unless kwargs_keys.empty? || sig.forward
         case sig.style
         when :builtin
           return "#{sig.func}() takes no keyword arguments"
