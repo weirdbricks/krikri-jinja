@@ -63,6 +63,32 @@ module KrikriJinja
     end
   end
 
+  # The numeric-extraction step shared by the arithmetic ladders
+  # (krikri #99): Python numbers as Int64 | Float64, bool counting as
+  # 0/1, nil for anything else. Callers keep their own exact-arithmetic
+  # paths (big integers, decimal strings) and error wording; only this
+  # coercion is shared.
+  def self.numeric_operand(v : AnyV) : Int64 | Float64?
+    case v
+    when Int64   then v
+    when Float64 then v
+    when Bool    then v ? 1_i64 : 0_i64
+    else              nil
+    end
+  end
+
+  # The same ladder's float step: Int64/Float64/bool/big-int as Float64,
+  # nil for anything else.
+  def self.numeric_f64(v : AnyV) : Float64?
+    case v
+    when Float64     then v
+    when Int64       then v.to_f64
+    when Bool        then v ? 1.0 : 0.0
+    when BigIntValue then v.to_f64
+    else                  nil
+    end
+  end
+
   def self.index_error(v : AnyValue) : TemplateError
     label = type_label(v)
     TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0,
@@ -380,6 +406,18 @@ module KrikriJinja
     end
   end
 
+  # A mapping's entries as (decoded key, value) pairs - the shape `pprint`
+  # and `tojson` sort and render (krikri #99).
+  def self.decoded_pairs(raw : Hash(String, AnyValue)) : Array(Tuple(AnyValue, AnyValue))
+    raw.map { |k, x| {decode_key(k), x} }
+  end
+
+  # The same entries boxed as TupleValue elements for the APIs whose
+  # result is a sequence of pairs (`items`, `dictsort`, `dict.items`).
+  def self.decoded_pair_values(raw : Hash(String, AnyValue)) : Array(AnyValue)
+    decoded_pairs(raw).map { |k, x| AnyValue.new(TupleValue.new([k, x])) }
+  end
+
   # The items of a Python sequence whose list/tuple distinction does not
   # matter to a host or filter (`items` lookups, attribute reads).  Returns
   # nil for every non-sequence value, including str/dict/bytes; use
@@ -683,6 +721,20 @@ module KrikriJinja
     else
       raise KrikriJinja.comparison_error(a, b, op)
     end
+  end
+
+  # The one stable sort shared by every ordering site (issue #63, moved
+  # to the shared helpers for krikri #99): tagging each element with its
+  # original index breaks ties, so equal keys keep their input order the
+  # way Python's sorted() does.
+  def self.stable_sort(items : Array(T), reverse : Bool = false, &cmp : (T, T -> Int32)) : Array(T) forall T
+    decorated = items.map_with_index { |item, i| {item, i} }
+    decorated.sort! do |a, b|
+      comparison = cmp.call(a[0], b[0])
+      comparison = -comparison if reverse
+      comparison == 0 ? a[1] <=> b[1] : comparison
+    end
+    decorated.map(&.[0])
   end
 
   # Python iterates bytes as 0..255 ints; Slice#map would return a Slice.

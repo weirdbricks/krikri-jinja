@@ -10,40 +10,26 @@ module KrikriJinja
     alias Args = Array(AnyValue)
     alias Kwargs = Hash(String, AnyValue)
 
-    STR_METHODS = Set{
-      "capitalize", "casefold", "center", "count", "endswith", "expandtabs", "find", "format",
-      "format_map", "index", "isalnum", "isalpha", "isascii", "isdecimal", "isdigit",
-      "isidentifier", "islower", "isnumeric", "isprintable", "isspace", "istitle", "isupper",
-      "join", "ljust", "lower", "lstrip", "maketrans", "partition", "removeprefix", "encode",
-      "removesuffix", "replace", "rfind", "rindex", "rjust", "rpartition", "rsplit", "rstrip",
-      "split", "splitlines", "startswith", "strip", "swapcase", "title", "translate", "upper",
-      "zfill",
-    }
-    LIST_METHODS  = Set{"append", "clear", "copy", "count", "extend", "index", "insert", "pop", "remove", "reverse", "sort"}
-    TUPLE_METHODS = Set{"count", "index"}
-    DICT_METHODS  = Set{"clear", "copy", "fromkeys", "get", "items", "keys", "pop", "popitem", "setdefault", "update", "values"}
-    INT_METHODS   = Set{"as_integer_ratio", "bit_count", "bit_length", "conjugate", "from_bytes", "is_integer", "to_bytes"}
-    FLOAT_METHODS = Set{"as_integer_ratio", "conjugate", "fromhex", "hex", "is_integer"}
-    BYTES_METHODS = Set{"decode", "hex"}
-
     # Widest string a padding method builds.
     MAX_WIDTH = 50_000_000
 
     # The attribute or bound method *name* of a built-in value, or nil.
+    # Each type's method table (below, beside its dispatch case) feeds both
+    # this guard and the dispatch (krikri #99).
     def self.lookup(obj : AnyValue, name : String) : AnyValue?
       case raw = obj.raw
       when Markup
-        bind(obj, "str", name) { |args, kwargs| str_call(raw.value, name, args, kwargs, true) } if STR_METHODS.includes?(name)
+        bind(obj, "str", name) { |args, kwargs| str_call(raw.value, name, args, kwargs, true) } if STR_DISPATCH.has_key?(name)
       when String
-        bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_METHODS.includes?(name)
+        bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_DISPATCH.has_key?(name)
       when BytesValue
-        bind(obj, "bytes", name) { |args, kwargs| bytes_call(raw, name, args, kwargs) } if BYTES_METHODS.includes?(name)
+        bind(obj, "bytes", name) { |args, kwargs| bytes_call(raw, name, args, kwargs) } if BYTES_DISPATCH.has_key?(name)
       when Array
-        bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_METHODS.includes?(name)
+        bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_DISPATCH.has_key?(name)
       when TupleValue
-        bind(obj, "tuple", name) { |args, kwargs| tuple_call(raw.items, name, args, kwargs) } if TUPLE_METHODS.includes?(name)
+        bind(obj, "tuple", name) { |args, kwargs| tuple_call(raw.items, name, args, kwargs) } if TUPLE_DISPATCH.has_key?(name)
       when Hash
-        bind(obj, "dict", name) { |args, kwargs| dict_call(raw, name, args, kwargs) } if DICT_METHODS.includes?(name)
+        bind(obj, "dict", name) { |args, kwargs| dict_call(raw, name, args, kwargs) } if DICT_DISPATCH.has_key?(name)
       when Int64, BigIntValue then int_attribute(obj, obj, "int", name)
       when Bool               then int_attribute(obj, AnyValue.new(raw ? 1_i64 : 0_i64), "bool", name)
       when Float64            then float_attribute(obj, raw, name)
@@ -204,24 +190,47 @@ module KrikriJinja
 
     # --- str ------------------------------------------------------------------
 
+    # The one str method table (krikri #99): feeds the lookup guard and the
+    # dispatch case below, grouped by arm.
+    STR_DISPATCH = {
+      "upper" => :recase, "lower" => :recase, "casefold" => :recase,
+      "swapcase" => :recase, "capitalize" => :recase, "title" => :recase,
+      "isalnum" => :predicate, "isalpha" => :predicate, "isascii" => :predicate,
+      "isdecimal" => :predicate, "isdigit" => :predicate, "isidentifier" => :predicate,
+      "islower" => :predicate, "isnumeric" => :predicate, "isprintable" => :predicate,
+      "isspace" => :predicate, "istitle" => :predicate, "isupper" => :predicate,
+      "strip" => :strip, "lstrip" => :strip, "rstrip" => :strip,
+      "split" => :split, "rsplit" => :split,
+      "splitlines" => :splitlines,
+      "find" => :search, "rfind" => :search, "index" => :search,
+      "rindex" => :search, "count" => :search,
+      "startswith" => :affix, "endswith" => :affix,
+      "partition" => :partition, "rpartition" => :partition,
+      "removeprefix" => :affix_trim, "removesuffix" => :affix_trim,
+      "replace" => :replace, "join" => :join, "format" => :format,
+      "format_map" => :format_map,
+      "center" => :pad, "ljust" => :pad, "rjust" => :pad,
+      "zfill" => :zfill, "expandtabs" => :expandtabs,
+      "maketrans" => :maketrans, "translate" => :translate, "encode" => :encode,
+    } of String => Symbol
+
     private def self.str_call(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       qual = "str.#{name}"
-      case name
-      when "upper", "lower", "casefold", "swapcase", "capitalize", "title"
+      case STR_DISPATCH[name]?
+      when :recase
         no_args(qual, args, kwargs)
         str_result(recase(s, name), markup)
-      when "isalnum", "isalpha", "isascii", "isdecimal", "isdigit", "isidentifier",
-           "islower", "isnumeric", "isprintable", "isspace", "istitle", "isupper"
+      when :predicate
         no_args(qual, args, kwargs)
         val(predicate(s, name))
-      when "strip", "lstrip", "rstrip" then str_strip(s, name, args, kwargs, markup)
-      when "split", "rsplit"           then str_split(s, name, args, kwargs, markup)
-      when "splitlines"                then str_splitlines(s, args, kwargs, markup)
-      when "find", "rfind", "index", "rindex", "count"
+      when :strip      then str_strip(s, name, args, kwargs, markup)
+      when :split      then str_split(s, name, args, kwargs, markup)
+      when :splitlines then str_splitlines(s, args, kwargs, markup)
+      when :search
         str_search(s, name, args, kwargs)
-      when "startswith", "endswith"  then str_affix_test(s, name, args, kwargs)
-      when "partition", "rpartition" then str_partition(s, name, one_arg(qual, args, kwargs), markup)
-      when "removeprefix", "removesuffix"
+      when :affix     then str_affix_test(s, name, args, kwargs)
+      when :partition then str_partition(s, name, one_arg(qual, args, kwargs), markup)
+      when :affix_trim
         arg = one_arg(qual, args, kwargs)
         affix = str_of(arg) || fail("#{name}() argument must be str, not #{arg_type_name(arg)}")
         affix = KrikriJinja.escape_html(affix) if markup && arg.raw.is_a?(String)
@@ -230,21 +239,21 @@ module KrikriJinja
         else
           str_result(s.ends_with?(affix) ? s[0, s.size - affix.size] : s, markup)
         end
-      when "replace" then str_replace(s, args, kwargs, markup)
-      when "join"    then str_join(s, one_arg(qual, args, kwargs), markup)
-      when "format"  then str_result(KrikriJinja.str_format(s, args, kwargs, markup), markup)
-      when "format_map"
+      when :replace then str_replace(s, args, kwargs, markup)
+      when :join    then str_join(s, one_arg(qual, args, kwargs), markup)
+      when :format  then str_result(KrikriJinja.str_format(s, args, kwargs, markup), markup)
+      when :format_map
         mapping = one_arg(qual, args, kwargs)
         str_result(StrFormat.new(s, Args.new, mapping.raw.as?(Hash) || Kwargs.new, mapping_only: true, markup: markup).run, markup)
-      when "center", "ljust", "rjust" then str_pad(s, name, args, kwargs, markup)
-      when "zfill"                    then str_zfill(s, one_arg(qual, args, kwargs), markup)
-      when "expandtabs"
+      when :pad   then str_pad(s, name, args, kwargs, markup)
+      when :zfill then str_zfill(s, one_arg(qual, args, kwargs), markup)
+      when :expandtabs
         size = bind_params("expandtabs", args, kwargs, ["tabsize"])[0]
         str_expandtabs(s, size ? int_arg(size) : 8_i64, markup)
-      when "maketrans" then str_maketrans(args, kwargs)
-      when "translate" then str_translate(s, one_arg(qual, args, kwargs), markup)
-      when "encode"    then str_encode(s, args, kwargs)
-      else                  fail("unknown method #{name}")
+      when :maketrans then str_maketrans(args, kwargs)
+      when :translate then str_translate(s, one_arg(qual, args, kwargs), markup)
+      when :encode    then str_encode(s, args, kwargs)
+      else                 fail("unknown method #{name}")
       end
     end
 
@@ -422,11 +431,18 @@ module KrikriJinja
       strings(lines, markup)
     end
 
+    # The start/stop bounds the search-style methods (find/index/count and
+    # startswith/endswith) share (krikri #99).
+    private def self.search_bounds(s : String, args : Args) : Tuple(Int64, Int64)
+      start = slice_bound(args[1]?, s.size, 0_i64)
+      stop = Math.min(slice_bound(args[2]?, s.size, s.size.to_i64), s.size.to_i64)
+      {start, stop}
+    end
+
     private def self.str_search(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
       arity("str.#{name}", args, kwargs, 1, 3)
       sub = str_of(args[0]) || fail("#{name}() argument 1 must be str, not #{arg_type_name(args[0])}")
-      start = slice_bound(args[1]?, s.size, 0_i64)
-      stop = Math.min(slice_bound(args[2]?, s.size, s.size.to_i64), s.size.to_i64)
+      start, stop = search_bounds(s, args)
       region = start <= stop ? s[start.to_i...stop.to_i] : nil
       if name == "count"
         return val(0_i64) unless region
@@ -454,8 +470,7 @@ module KrikriJinja
                 else
                   [str_of(args[0]) || fail("#{name} first arg must be str or a tuple of str, not #{type_name(args[0])}")]
                 end
-      start = slice_bound(args[1]?, s.size, 0_i64)
-      stop = Math.min(slice_bound(args[2]?, s.size, s.size.to_i64), s.size.to_i64)
+      start, stop = search_bounds(s, args)
       return val(false) if start > stop
       region = s[start.to_i...stop.to_i]
       val(affixes.any? { |a| name == "startswith" ? region.starts_with?(a) : region.ends_with?(a) })
@@ -641,6 +656,12 @@ module KrikriJinja
 
     # --- str.encode / bytes ---------------------------------------------------
 
+    # The one bytes method table (krikri #99): feeds the lookup guard and
+    # the dispatch case below.
+    BYTES_DISPATCH = {
+      "decode" => :decode, "hex" => :hex,
+    } of String => Symbol
+
     # Supported Python codecs and their aliases. Anything else raises the
     # LookupError text CPython prints ("unknown encoding: X").
     private def self.codec_name(encoding : String) : String?
@@ -657,12 +678,36 @@ module KrikriJinja
       str_of(v) || fail("#{qual}() argument '#{param}' must be str, not #{arg_type_name(v)}")
     end
 
-    private def self.str_encode(s : String, args : Args, kwargs : Kwargs) : AnyValue
-      enc_arg, err_arg = bind_params("encode", args, kwargs, ["encoding", "errors"])
-      encoding = enc_arg ? encoding_arg(enc_arg, "encode", "encoding") : "utf-8"
-      errors = err_arg ? encoding_arg(err_arg, "encode", "errors") : "strict"
+    # encode/decode's shared binding (krikri #99): the encoding/errors
+    # arguments resolved to a codec name and an error-handler name.
+    private def self.codec_pair(qual : String, args : Args, kwargs : Kwargs) : Tuple(String, String)
+      enc_arg, err_arg = bind_params(qual, args, kwargs, ["encoding", "errors"])
+      encoding = enc_arg ? encoding_arg(enc_arg, qual, "encoding") : "utf-8"
+      errors = err_arg ? encoding_arg(err_arg, qual, "errors") : "strict"
       codec = codec_name(encoding) || fail("unknown encoding: #{encoding}")
+      {codec, errors}
+    end
+
+    private def self.str_encode(s : String, args : Args, kwargs : Kwargs) : AnyValue
+      codec, errors = codec_pair("encode", args, kwargs)
       val(BytesValue.new(encode_text(s, codec, errors)))
+    end
+
+    # The replacement bytes the two error directions write in "replace"
+    # mode: '?' for encode, U+FFFD for decode.
+    ENCODE_REPLACEMENT = Bytes[0x3f_u8]
+    DECODE_REPLACEMENT = Bytes[0xef_u8, 0xbf_u8, 0xbd_u8]
+
+    # One offending position's errors policy, shared by encode and decode
+    # (krikri #99): strict fails with *text*, ignore skips the position,
+    # replace writes *replacement*, anything else is an unknown handler.
+    private def self.codec_error(io : IO, errors : String, text : String, replacement : Bytes) : Nil
+      case errors
+      when "strict"  then fail(text)
+      when "ignore"  then nil
+      when "replace" then io.write(replacement)
+      else                fail("unknown error handler name '#{errors}'")
+      end
     end
 
     private def self.encode_text(s : String, codec : String, errors : String) : Bytes
@@ -676,15 +721,9 @@ module KrikriJinja
           if c.ord < limit
             io.write_byte(c.ord.to_u8)
           else
-            case errors
-            when "strict"
-              fail("'#{codec}' codec can't encode character '#{py_unicode_escape(c)}' in position #{i}: ordinal not in range(#{limit})")
-            when "ignore"
-            when "replace"
-              io.write_byte('?'.ord.to_u8)
-            else
-              fail("unknown error handler name '#{errors}'")
-            end
+            codec_error(io, errors,
+              "'#{codec}' codec can't encode character '#{py_unicode_escape(c)}' in position #{i}: ordinal not in range(#{limit})",
+              ENCODE_REPLACEMENT)
           end
         end
         io.to_slice.dup
@@ -705,14 +744,11 @@ module KrikriJinja
     end
 
     private def self.bytes_call(b : BytesValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      case name
-      when "decode"
-        enc_arg, err_arg = bind_params("decode", args, kwargs, ["encoding", "errors"])
-        encoding = enc_arg ? encoding_arg(enc_arg, "decode", "encoding") : "utf-8"
-        errors = err_arg ? encoding_arg(err_arg, "decode", "errors") : "strict"
-        codec = codec_name(encoding) || fail("unknown encoding: #{encoding}")
+      case BYTES_DISPATCH[name]?
+      when :decode
+        codec, errors = codec_pair("decode", args, kwargs)
         val(decode_bytes(b.bytes, codec, errors))
-      when "hex"
+      when :hex
         bytes_hex(b.bytes, args, kwargs)
       else
         fail("unknown method #{name}")
@@ -748,18 +784,9 @@ module KrikriJinja
 
     private def self.decode_error(bytes : Bytes, i : Int32, codec : String, reason : String,
                                   errors : String, io : IO::Memory) : Nil
-      case errors
-      when "strict"
-        fail("'#{codec}' codec can't decode byte 0x#{bytes[i].to_s(16).rjust(2, '0')} in position #{i}: #{reason}")
-      when "ignore"
-        nil
-      when "replace"
-        io.write_byte(0xef_u8)
-        io.write_byte(0xbf_u8)
-        io.write_byte(0xbd_u8)
-      else
-        fail("unknown error handler name '#{errors}'")
-      end
+      codec_error(io, errors,
+        "'#{codec}' codec can't decode byte 0x#{bytes[i].to_s(16).rjust(2, '0')} in position #{i}: #{reason}",
+        DECODE_REPLACEMENT)
     end
 
     private def self.decode_utf8(bytes : Bytes, errors : String) : String
@@ -855,48 +882,64 @@ module KrikriJinja
       end
     end
 
+    # The one list/tuple method tables (krikri #99): feed the lookup guard
+    # and the dispatch cases below.
+    LIST_DISPATCH = {
+      "append" => :append, "clear" => :clear, "copy" => :copy,
+      "count" => :count, "extend" => :extend, "index" => :index,
+      "insert" => :insert, "pop" => :pop, "remove" => :remove,
+      "reverse" => :reverse, "sort" => :sort,
+    } of String => Symbol
+    TUPLE_DISPATCH = {
+      "count" => :count, "index" => :index,
+    } of String => Symbol
+
     private def self.tuple_call(items : Args, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      return count_of(items, one_arg("tuple.count", args, kwargs)) if name == "count"
-      arity("tuple.index", args, kwargs, 1, 3)
-      val(position(items, args) || fail("tuple.index(x): x not in tuple"))
+      case TUPLE_DISPATCH[name]?
+      when :count
+        count_of(items, one_arg("tuple.count", args, kwargs))
+      else
+        arity("tuple.index", args, kwargs, 1, 3)
+        val(position(items, args) || fail("tuple.index(x): x not in tuple"))
+      end
     end
 
     private def self.list_call(a : Args, name : String, args : Args, kwargs : Kwargs, ctx : Context) : AnyValue
       qual = "list.#{name}"
-      case name
-      when "append"
+      case LIST_DISPATCH[name]?
+      when :append
         a << one_arg(qual, args, kwargs)
-      when "clear"
+      when :clear
         no_args(qual, args, kwargs)
         a.clear
-      when "copy"
+      when :copy
         no_args(qual, args, kwargs)
         return val(a.dup)
-      when "count"
+      when :count
         return count_of(a, one_arg(qual, args, kwargs))
-      when "extend"
+      when :extend
         a.concat(iterable(one_arg(qual, args, kwargs)).dup)
-      when "index"
+      when :index
         arity(qual, args, kwargs, 1, 3)
         return val(position(a, args) || fail("#{KrikriJinja.stringify_repr(args[0])} is not in list"))
-      when "insert"
+      when :insert
         arity(qual, args, kwargs, 2, 2)
         i = int_arg(args[0])
         i += a.size if i < 0
         a.insert(i.clamp(0_i64, a.size.to_i64).to_i, args[1])
-      when "pop"
+      when :pop
         arity(qual, args, kwargs, 0, 1)
         i = args[0]? ? int_arg(args[0]) : -1_i64
         fail("pop from empty list") if a.empty?
         i += a.size if i < 0
         fail("pop index out of range") unless 0 <= i < a.size
         return a.delete_at(i.to_i)
-      when "remove"
+      when :remove
         needle = one_arg(qual, args, kwargs)
         idx = a.index { |x| KrikriJinja.values_equal(x, needle) }
         fail("list.remove(x): x not in list") unless idx
         a.delete_at(idx)
-      when "reverse"
+      when :reverse
         no_args(qual, args, kwargs)
         a.reverse!
       else
@@ -921,57 +964,63 @@ module KrikriJinja
         func = key.raw.as?(Callable) || fail("'#{type_name(key)}' object is not callable")
         {func.call([item], Kwargs.new, ctx), item}
       end
-      # Sorting a copy keeps the list intact when a comparison fails. Reversing
-      # before and after keeps equal items in their order, as Python does.
-      pairs.reverse! if reverse
-      pairs.sort! { |x, y| KrikriJinja.compare_values(x[0], y[0]) }
-      pairs.reverse! if reverse
-      a.replace(pairs.map { |p| p[1] })
+      # The shared stable sort (krikri #99) keeps equal items in their input
+      # order and leaves the list intact when a comparison fails.
+      a.replace(KrikriJinja.stable_sort(pairs, reverse: reverse) { |x, y| KrikriJinja.compare_values(x[0], y[0]) }.map { |p| p[1] })
     end
 
     # --- dict -----------------------------------------------------------------
 
+    # The one dict method table (krikri #99): feeds the lookup guard and the
+    # dispatch case below.
+    DICT_DISPATCH = {
+      "keys" => :keys, "values" => :values, "items" => :items,
+      "copy" => :copy, "clear" => :clear, "get" => :get,
+      "pop" => :pop, "popitem" => :popitem, "setdefault" => :setdefault,
+      "fromkeys" => :fromkeys, "update" => :update,
+    } of String => Symbol
+
     private def self.dict_call(raw : Kwargs, name : String, args : Args, kwargs : Kwargs) : AnyValue
       qual = "dict.#{name}"
-      case name
-      when "keys"
+      case DICT_DISPATCH[name]?
+      when :keys
         no_args(qual, args, kwargs)
         val(raw.keys.map { |k| KrikriJinja.decode_key(k) })
-      when "values"
+      when :values
         no_args(qual, args, kwargs)
         val(raw.values)
-      when "items"
+      when :items
         no_args(qual, args, kwargs)
-        val(raw.map { |k, x| val(TupleValue.new([KrikriJinja.decode_key(k), x])) })
-      when "copy"
+        val(KrikriJinja.decoded_pair_values(raw))
+      when :copy
         no_args(qual, args, kwargs)
         val(raw.dup)
-      when "clear"
+      when :clear
         no_args(qual, args, kwargs)
         raw.clear
         none
-      when "get"
+      when :get
         arity(qual, args, kwargs, 1, 2)
         KrikriJinja.dict_lookup(raw, hashable!(args[0])) || args[1]? || none
-      when "pop"
+      when :pop
         arity(qual, args, kwargs, 1, 2)
         if stored = KrikriJinja.dict_lookup_key(raw, hashable!(args[0]))
           raw.delete(stored) || none
         else
           args[1]? || fail(KrikriJinja.stringify_repr(args[0]))
         end
-      when "popitem"
+      when :popitem
         no_args(qual, args, kwargs)
         # A KeyError's text is the repr of its argument.
         stored = raw.last_key? || fail("'popitem(): dictionary is empty'")
         value = raw.delete(stored) || none
         val(TupleValue.new([KrikriJinja.decode_key(stored), value]))
-      when "setdefault"
+      when :setdefault
         arity(qual, args, kwargs, 1, 2)
         key = hashable!(args[0])
         KrikriJinja.dict_lookup(raw, key) ||
           (raw[KrikriJinja.dict_assign_key(raw, key)] = args[1]? || none)
-      when "fromkeys"
+      when :fromkeys
         arity(qual, args, kwargs, 1, 2)
         value = args[1]? || none
         result = Kwargs.new
@@ -1009,6 +1058,19 @@ module KrikriJinja
 
     # --- int and float --------------------------------------------------------
 
+    # The one int/float method tables (krikri #99): feed the lookup guards
+    # and the dispatch cases below.
+    INT_DISPATCH = {
+      "as_integer_ratio" => :as_integer_ratio, "bit_count" => :bit_count,
+      "bit_length" => :bit_length, "conjugate" => :conjugate,
+      "from_bytes" => :from_bytes, "is_integer" => :is_integer,
+      "to_bytes" => :to_bytes,
+    } of String => Symbol
+    FLOAT_DISPATCH = {
+      "as_integer_ratio" => :as_integer_ratio, "conjugate" => :conjugate,
+      "fromhex" => :fromhex, "hex" => :hex, "is_integer" => :is_integer,
+    } of String => Symbol
+
     private def self.int_of(n : BigInt) : AnyValue
       val(BigIntValue.parse(n.to_s))
     end
@@ -1019,40 +1081,60 @@ module KrikriJinja
       when "imag"              then val(0_i64)
       when "denominator"       then val(1_i64)
       else
-        bind(owner, type, name) { |args, kwargs| int_call(value, name, args, kwargs) } if INT_METHODS.includes?(name)
+        bind(owner, type, name) { |args, kwargs| int_call(value, name, args, kwargs) } if INT_DISPATCH.has_key?(name)
       end
     end
 
     private def self.int_call(value : AnyValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      return int_from_bytes(args, kwargs) if name == "from_bytes"
-      return int_to_bytes(value, args, kwargs) if name == "to_bytes"
-      no_args("int.#{name}", args, kwargs)
-      case name
-      when "conjugate"  then value
-      when "is_integer" then val(true)
-      when "as_integer_ratio"
+      case INT_DISPATCH[name]?
+      when :from_bytes then int_from_bytes(args, kwargs)
+      when :to_bytes   then int_to_bytes(value, args, kwargs)
+      when :conjugate
+        no_args("int.#{name}", args, kwargs)
+        value
+      when :is_integer
+        no_args("int.#{name}", args, kwargs)
+        val(true)
+      when :as_integer_ratio
+        no_args("int.#{name}", args, kwargs)
         val(TupleValue.new([value, val(1_i64)]))
       else
+        no_args("int.#{name}", args, kwargs)
         digits = BigInt.new(KrikriJinja.stringify(value)).abs.to_s(2)
         digits = "" if digits == "0"
         val((name == "bit_count" ? digits.count('1') : digits.size).to_i64)
       end
     end
 
-    private def self.int_from_bytes(args : Args, kwargs : Kwargs) : AnyValue
+    # The binding preamble int.from_bytes/int.to_bytes share (krikri #99):
+    # total and positional arity, in CPython's order.
+    private def self.bytes_arity(qual : String, args : Args, kwargs : Kwargs) : Nil
       total = args.size + kwargs.size
-      fail("from_bytes() takes at most 3 arguments (#{total} given)") if total > 3
-      fail("from_bytes() takes at most 2 positional arguments (#{args.size} given)") if args.size > 2
+      fail("#{qual}() takes at most 3 arguments (#{total} given)") if total > 3
+      fail("#{qual}() takes at most 2 positional arguments (#{args.size} given)") if args.size > 2
+    end
+
+    # The 'byteorder' argument both share: a str, 'little' or 'big',
+    # defaulting to big.
+    private def self.byteorder_arg(qual : String, arg : AnyValue?) : String
+      return "big" unless arg
+      order = str_of(arg) || fail("#{qual}() argument 'byteorder' must be str, not #{arg_type_name(arg)}")
+      fail("byteorder must be either 'little' or 'big'") unless order.in?("little", "big")
+      order
+    end
+
+    private def self.signed_flag(kwargs : Kwargs) : Bool
+      kwargs["signed"]?.try { |s| KrikriJinja.truthy?(s) } || false
+    end
+
+    private def self.int_from_bytes(args : Args, kwargs : Kwargs) : AnyValue
+      bytes_arity("from_bytes", args, kwargs)
       source = args[0]? || kwargs["bytes"]? || fail("from_bytes() missing required argument 'bytes' (pos 1)")
       kwargs.each_key do |k|
         fail("from_bytes() got an unexpected keyword argument '#{k}'") unless k.in?("bytes", "byteorder", "signed")
       end
-      order = "big"
-      if arg = args[1]? || kwargs["byteorder"]?
-        order = str_of(arg) || fail("from_bytes() argument 'byteorder' must be str, not #{arg_type_name(arg)}")
-        fail("byteorder must be either 'little' or 'big'") unless order.in?("little", "big")
-      end
-      signed = kwargs["signed"]?.try { |s| KrikriJinja.truthy?(s) } || false
+      order = byteorder_arg("from_bytes", args[1]? || kwargs["byteorder"]?)
+      signed = signed_flag(kwargs)
       bytes = case source.raw
               when BytesValue then source.raw.as(BytesValue).bytes
               when String, Markup
@@ -1080,9 +1162,7 @@ module KrikriJinja
     end
 
     private def self.int_to_bytes(value : AnyValue, args : Args, kwargs : Kwargs) : AnyValue
-      total = args.size + kwargs.size
-      fail("to_bytes() takes at most 3 arguments (#{total} given)") if total > 3
-      fail("to_bytes() takes at most 2 positional arguments (#{args.size} given)") if args.size > 2
+      bytes_arity("to_bytes", args, kwargs)
       kwargs.each_key do |k|
         fail("to_bytes() got an unexpected keyword argument '#{k}'") unless k.in?("length", "byteorder", "signed")
       end
@@ -1091,14 +1171,9 @@ module KrikriJinja
         length = int_arg(arg)
       end
       fail("length argument must be non-negative") if length < 0
-      order = "big"
-      if arg = args[1]? || kwargs["byteorder"]?
-        text = str_of(arg) || fail("to_bytes() argument 'byteorder' must be str, not #{arg_type_name(arg)}")
-        fail("byteorder must be either 'little' or 'big'") unless text.in?("little", "big")
-        order = text
-      end
-      signed = kwargs["signed"]?.try { |s| KrikriJinja.truthy?(s) } || false
-      fail("memory error") if length > 50_000_000
+      order = byteorder_arg("to_bytes", args[1]? || kwargs["byteorder"]?)
+      signed = signed_flag(kwargs)
+      fail("memory error") if length > MAX_WIDTH
       n = BigInt.new(KrikriJinja.stringify(value))
       zero = BigInt.new(0)
       minus_one = BigInt.new(-1)
@@ -1137,19 +1212,27 @@ module KrikriJinja
       when "real" then val(f)
       when "imag" then val(0.0)
       else
-        bind(owner, "float", name) { |args, kwargs| float_call(f, name, args, kwargs) } if FLOAT_METHODS.includes?(name)
+        bind(owner, "float", name) { |args, kwargs| float_call(f, name, args, kwargs) } if FLOAT_DISPATCH.has_key?(name)
       end
     end
 
     private def self.float_call(f : Float64, name : String, args : Args, kwargs : Kwargs) : AnyValue
       qual = "float.#{name}"
-      return float_fromhex(one_arg(qual, args, kwargs)) if name == "fromhex"
-      no_args(qual, args, kwargs)
-      case name
-      when "conjugate"  then val(f)
-      when "is_integer" then val(f.finite? && f == f.trunc)
-      when "hex"        then val(float_hex(f))
-      else                   float_ratio(f)
+      case FLOAT_DISPATCH[name]?
+      when :fromhex
+        float_fromhex(one_arg(qual, args, kwargs))
+      when :conjugate
+        no_args(qual, args, kwargs)
+        val(f)
+      when :is_integer
+        no_args(qual, args, kwargs)
+        val(f.finite? && f == f.trunc)
+      when :hex
+        no_args(qual, args, kwargs)
+        val(float_hex(f))
+      else
+        no_args(qual, args, kwargs)
+        float_ratio(f)
       end
     end
 
