@@ -2245,44 +2245,49 @@ module KrikriJinja
     # raises, naming the variable the chain started from.
     private def eval_getattr(expr : Nodes::GetattrNode) : AnyValue
       obj = eval(expr.obj)
-      if obj.raw.is_a?(Undefined)
-        undefined = obj.raw.as(Undefined)
-        if undefined.chainable
-          return KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || expr.attr || "value", undefined.hint), undefined)
-        end
-        raise KrikriJinja.undefined_error(undefined, expr.line)
+      if chained = chain_or_raise(obj, expr.line, expr.attr)
+        return chained
       end
       found = get_attr(obj, expr.attr)
       return @ctx.adopt(found) if found
       expr.attr ? @ctx.missing_attribute(obj, expr.attr.not_nil!) : @ctx.undefined_any
     end
 
-    # One more link in a chainable undefined's attribute/item/slice chain.
-    # A chain off a STRICT undefined stays strict (real Jinja2's chainable
-    # strict undefined preserves both strictness and the original failure
-    # message: `{{ [1,2][9][-1] }}` reports "list object has no element 9");
-    # rebuilding it from the environment's undefined would demote that to the
-    # lenient sentinel.
-    private def chain_undefined(undefined : Undefined) : AnyValue
+    # One link in a chainable undefined's attribute/item/slice chain, shared
+    # by getattr/getitem/slice so every access route keeps the same
+    # strictness: a chain off a STRICT undefined stays strict (real Jinja2's
+    # chainable strict undefined preserves both strictness and the original
+    # failure message: `{{ [1,2][9][-1] }}` reports "list object has no
+    # element 9"), while rebuilding it from the environment's undefined
+    # would demote that to the lenient sentinel whenever a strict chainable
+    # undefined exists in a lenient engine (`strict_subscripts`,
+    # `undefined_propagation`). A non-undefined object yields nil so the
+    # caller proceeds with the normal access.
+    private def chain_or_raise(obj : AnyValue, line : Int32, fallback_name : String? = nil) : AnyValue?
+      if (undefined = obj.raw.as?(Undefined))
+        return chain_undefined(undefined, fallback_name) if undefined.chainable
+        raise KrikriJinja.undefined_error(undefined, line)
+      end
+      nil
+    end
+
+    private def chain_undefined(undefined : Undefined, fallback_name : String? = nil) : AnyValue
+      name = undefined.name || fallback_name || "value"
       if undefined.strict?
-        chained = StrictUndefined.new(undefined.name || "value", chainable: true)
+        chained = StrictUndefined.new(name, chainable: true)
         chained.hint = undefined.hint
         chained.object_type = undefined.object_type
         chained.attribute = undefined.attribute
         chained.key = undefined.key
         return AnyValue.new(chained)
       end
-      KrikriJinja.copy_undefined_meta(@ctx.undefined_named(undefined.name || "value", undefined.hint), undefined)
+      KrikriJinja.copy_undefined_meta(@ctx.undefined_named(name, undefined.hint), undefined)
     end
 
     private def eval_getitem(expr : Nodes::GetitemNode) : AnyValue # ameba:disable Metrics/CyclomaticComplexity
       obj = eval(expr.obj)
-      if obj.raw.is_a?(Undefined)
-        undefined = obj.raw.as(Undefined)
-        if undefined.chainable
-          return chain_undefined(undefined)
-        end
-        raise KrikriJinja.undefined_error(undefined, expr.line)
+      if chained = chain_or_raise(obj, expr.line)
+        return chained
       end
       key = eval(expr.key)
       # A lazy generator (`list | unique`) indexes like the list it
@@ -2406,10 +2411,8 @@ module KrikriJinja
 
     private def eval_slice(expr : Nodes::SliceNode) : AnyValue
       obj = eval(expr.obj)
-      if obj.raw.is_a?(Undefined)
-        undefined = obj.raw.as(Undefined)
-        return chain_undefined(undefined) if undefined.chainable
-        raise KrikriJinja.undefined_error(undefined, expr.line)
+      if chained = chain_or_raise(obj, expr.line)
+        return chained
       end
       raw_start = expr.start ? eval(expr.start.not_nil!).raw : nil
       raw_stop = expr.stop ? eval(expr.stop.not_nil!).raw : nil
