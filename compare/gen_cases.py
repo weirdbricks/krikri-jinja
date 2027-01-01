@@ -260,6 +260,8 @@ add("mixed sort error", "{{ [3, 'a'] | min }}")
 add("float mod", "{{ 10 % 3.5 }} {{ -10 % 3.5 }}")
 add("neg pow", "{{ 2 ** -1 }} {{ 2 ** -2 }}")
 add("int overflow pow error", "{{ 10 ** 30 }}")
+add("int float precision order", "{{ 9007199254740993 > 9007199254740992.0 }}")
+add("int float precision sort", "{{ [9007199254740993, 9007199254740992.0] | sort | list }}")
 
 # --- containers and reprs ------------------------------------------------
 add("nested repr", "{{ [1, [2, 'x'], {'k': [3]}] }}")
