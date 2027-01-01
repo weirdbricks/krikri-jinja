@@ -94,6 +94,8 @@ describe "template syntax errors" do
       "{{ 1|nope if 1 else 2 }}"                                 => {KrikriJinja::ErrorKind::Runtime, "No filter named 'nope' found."},
       "{% if 1 %}{% with %}{{ 1|nope }}{% endwith %}{% endif %}" => {KrikriJinja::ErrorKind::Syntax, "No filter named 'nope'."},
       "{{ [1]|map('nope')|list }}"                               => {KrikriJinja::ErrorKind::Runtime, "No filter named 'nope'."},
+      "{{ x | first.to_s }}"                                     => {KrikriJinja::ErrorKind::Syntax, "No filter named 'first.to_s'."},
+      "{% filter first.to_s %}x{% endfilter %}"                  => {KrikriJinja::ErrorKind::Syntax, "No filter named 'first.to_s'."},
     }.each do |template, expected|
       err = assert_raises(KrikriJinja::TemplateError) { KrikriJinja.render(template) }
       assert_equal(expected, {err.kind, err.raw_message})

@@ -1108,18 +1108,7 @@ module KrikriJinja
           filtered = true
         elsif tok.type == TokenType::Op && tok.value == "|" && allow_filter
           advance
-          fname = expect_name
-          # jinja parses dotted names as one filter name (which then fails
-          # lookup): `x | first.to_s` is "No filter named 'first.to_s'"
-          while accept_op(".")
-            fname += ".#{expect_name}"
-          end
-          args = [] of ExprNode
-          kwargs = [] of Tuple(String, ExprNode)
-          if accept_op("(")
-            args, kwargs = parse_call_args_until_close
-          end
-          expr = filter_node(fname, args, kwargs, expr, line)
+          expr = parse_filter(expr, line)
           filtered = true
         else
           break
@@ -1332,17 +1321,28 @@ module KrikriJinja
       end
     end
 
-    private def parse_filter_expr(target : ExprNode? = nil) : ExprNode
-      # For {% filter name(args) %} - build a FilterNode around a placeholder
-      line = current.line
+    # The single filter parser, shared by the postfix `|` loop and
+    # `{% filter %}`. A filter name's dotted segments join into one name, as
+    # Jinja2 does, so `x | first.to_s` looks up the filter "first.to_s" and
+    # fails with "No filter named 'first.to_s'." instead of a syntax error.
+    private def parse_filter(target : ExprNode, line : Int32) : Nodes::FilterNode
       name = expect_name
+      while accept_op(".")
+        name += ".#{expect_name}"
+      end
       args = [] of ExprNode
       kwargs = [] of Tuple(String, ExprNode)
       if accept_op("(")
         args, kwargs = parse_call_args_until_close
       end
+      filter_node(name, args, kwargs, target, line)
+    end
+
+    private def parse_filter_expr(target : ExprNode? = nil) : ExprNode
+      # For {% filter name(args) %} - build a FilterNode around a placeholder
+      line = current.line
       expr = target || Nodes::NameNode.new("__filter_block__", line).as(ExprNode)
-      filter_node(name, args, kwargs, expr, line)
+      parse_filter(expr, line)
     end
 
     # --- token stream helpers ---------------------------------------------------
