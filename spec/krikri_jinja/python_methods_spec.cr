@@ -25,7 +25,7 @@ describe KrikriJinja do
     end
 
     it "names a missing attribute that is called" do
-      assert_raises(KrikriJinja::TemplateError, "'int object' has no attribute 'nope'") do
+      assert_raises_message(KrikriJinja::TemplateError, "'int object' has no attribute 'nope'") do
         KrikriJinja.render("{{ (5).nope() }}")
       end
     end
@@ -43,7 +43,7 @@ describe KrikriJinja do
         "{{ '{a}'.format() }}"     => "'a'",
         "{{ '{:d}'.format(1.5) }}" => "Unknown format code 'd' for object of type 'float'",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
 

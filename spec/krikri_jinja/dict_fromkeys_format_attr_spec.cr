@@ -27,20 +27,20 @@ describe KrikriJinja do
         "{{ dict.fromkeys(none) }}"           => "'NoneType' object is not iterable",
         "{{ dict.fromkeys([[]]) }}"           => "unhashable type: 'list'",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
   end
 
   describe "str.format .attr lookup" do
     it "does not fall back to mapping keys" do
-      assert_raises(KrikriJinja::TemplateError, "'dict' object has no attribute 'y'") do
+      assert_raises_message(KrikriJinja::TemplateError, "'dict' object has no attribute 'y'") do
         KrikriJinja.render("{{ '{x.y}'.format(x={'y': 3}) }}")
       end
-      assert_raises(KrikriJinja::TemplateError, "'dict' object has no attribute 'y'") do
+      assert_raises_message(KrikriJinja::TemplateError, "'dict' object has no attribute 'y'") do
         KrikriJinja.render("{{ '{x.y}'.format(x=d) }}", {"d" => {"y" => 3}})
       end
-      assert_raises(KrikriJinja::TemplateError, "'list' object has no attribute 'first'") do
+      assert_raises_message(KrikriJinja::TemplateError, "'list' object has no attribute 'first'") do
         KrikriJinja.render("{{ '{x.first}'.format(x=[1]) }}")
       end
     end

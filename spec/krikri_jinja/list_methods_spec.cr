@@ -11,7 +11,7 @@ describe KrikriJinja do
     end
 
     it "index on a missing value fails with Python's ValueError text" do
-      assert_raises(KrikriJinja::TemplateError, "'z' is not in list") do
+      assert_raises_message(KrikriJinja::TemplateError, "'z' is not in list") do
         KrikriJinja.render("{{ lst.index('z') }}", {"lst" => ["a", "b", "c"]})
       end
     end
