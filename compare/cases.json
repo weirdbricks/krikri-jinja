@@ -20134,5 +20134,74 @@
   "name": "signed pow chain neg exp",
   "template": "{{ -2 ** -2 ** 3 }} {{ -2 ** 2 }}",
   "data": {}
+ },
+ {
+  "name": "loop var survives plain for",
+  "template": "{% set loop = 5 %}{% for x in [1,2] %}{% endfor %}[{{ loop }}]",
+  "data": {}
+ },
+ {
+  "name": "loop var survives recursive for",
+  "template": "{% set loop = 'x' %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop }}]",
+  "data": {
+   "nodes": [
+    {
+     "v": 1,
+     "kids": [
+      {
+       "v": 2,
+       "kids": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "loop var survives nested for",
+  "template": "{% set loop = 5 %}{% for i in [1] %}{% for j in [2] %}{% endfor %}{% endfor %}[{{ loop }}]",
+  "data": {}
+ },
+ {
+  "name": "outer loop visible after nested plain loop",
+  "template": "{% for i in [1,2] %}{% for j in [3] %}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "outer loop visible after nested recursive loop",
+  "template": "{% for i in [1,2] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+  "data": {
+   "nodes": [
+    {
+     "v": 1,
+     "kids": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "loop var survives include with own for",
+  "template": "{% set loop = 5 %}{% include 'p.html' %}[{{ loop }}]",
+  "data": {},
+  "templates": {
+   "p.html": "{% for x in [1] %}{{ loop.index0 }}{% endfor %}"
+  }
+ },
+ {
+  "name": "loop callable nested in plain loop",
+  "template": "{% for i in [1] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+  "data": {
+   "nodes": [
+    {
+     "v": 1,
+     "kids": [
+      {
+       "v": 2,
+       "kids": []
+      }
+     ]
+    }
+   ]
+  }
  }
 ]

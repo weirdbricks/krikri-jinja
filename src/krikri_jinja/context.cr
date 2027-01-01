@@ -94,6 +94,13 @@ module KrikriJinja
     end
   end
 
+  # A saved `loop` binding: the value AND the scope index it was found in,
+  # so every for-loop flavor can put it back exactly where it was (issue
+  # #44). Shared by the plain loop, the recursive loop and the recursive
+  # `loop(...)` callable via Context#save_loop_binding /
+  # Context#restore_loop_binding.
+  record LoopBinding, scope_index : Int32, value : AnyValue
+
   class Context
     getter scopes : Array(Hash(String, AnyValue))
     getter globals : Hash(String, AnyValue)
@@ -272,6 +279,29 @@ module KrikriJinja
 
     def delete(name : String)
       @scopes[0].delete(name)
+    end
+
+    # Saves the currently visible `loop` binding, remembering the scope it
+    # was found in (mirroring `[]?`'s hiding rules). Every for-loop flavor
+    # uses this so its restore cannot drop a pre-existing `loop` value (a
+    # top-level `{% set loop = ... %}`, say) or duplicate one into the
+    # outermost scope (issue #44). Returns nil when no binding is visible,
+    # in which case restore is a no-op.
+    def save_loop_binding : LoopBinding?
+      return if @hide_loop_var
+      @scopes.reverse_each.with_index do |scope, rev_i|
+        i = @scopes.size - 1 - rev_i
+        next if @hide_locals && i < @hide_from && @scope_is_local[i]?
+        if value = scope["loop"]?
+          return LoopBinding.new(i, value)
+        end
+      end
+      nil
+    end
+
+    def restore_loop_binding(binding : LoopBinding?)
+      return if binding.nil?
+      @scopes[binding.scope_index]["loop"] = binding.value
     end
 
     def push_scope(local = false)

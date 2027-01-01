@@ -86,7 +86,7 @@ module KrikriJinja
       end
       sub = LoopCallable.new(sub_items,
         @body, ctx, @engine, @targets, @depth + 1, @sink, ctx.undefined)
-      old_loop = ctx["loop"]?
+      saved_loop = ctx.save_loop_binding
       sub_value = AnyValue.new(sub)
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
       ctx.push_scope
@@ -101,9 +101,7 @@ module KrikriJinja
         end
       ensure
         ctx.pop_scope
-        if old_loop
-          ctx.scopes[0]["loop"] = old_loop
-        end
+        ctx.restore_loop_binding(saved_loop)
       end
       AnyValue.new(Markup.new(""))
     end
@@ -1103,6 +1101,7 @@ module KrikriJinja
 
       if node.recursive
         parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopCallable))
+        saved_loop = @ctx.save_loop_binding
         loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
         loop_value = AnyValue.new(loop_obj)
         old_lil = @ctx.loop_is_local
@@ -1126,16 +1125,12 @@ module KrikriJinja
           @ctx.pop_scope
           @ctx.loop_is_local = old_lil
           @ctx.hide_loop_var = old_hide_loop
-          if parent_loop.nil?
-            @ctx.delete("loop")
-          else
-            @ctx.scopes[0]["loop"] = AnyValue.new(parent_loop.not_nil!)
-          end
+          @ctx.restore_loop_binding(saved_loop)
         end
         return
       end
 
-      parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopObject))
+      saved_loop = @ctx.save_loop_binding
       loop_obj = LoopObject.new(items, 0, depth: 1, undefined: @ctx.undefined)
       loop_value = AnyValue.new(loop_obj)
       old_lil = @ctx.loop_is_local
@@ -1162,11 +1157,7 @@ module KrikriJinja
         @ctx.pop_scope
         @ctx.loop_is_local = old_lil
         @ctx.hide_loop_var = old_hide_loop
-        if parent_loop.nil?
-          @ctx.delete("loop")
-        else
-          @ctx.scopes[0]["loop"] = AnyValue.new(parent_loop.not_nil!)
-        end
+        @ctx.restore_loop_binding(saved_loop)
       end
     end
 
