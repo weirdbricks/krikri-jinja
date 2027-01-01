@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # A typed float dict key (a YAML `5.7:` / `8.0:` var arrives encoded with
 # the host key marker) matches an equal numeric subscript by value, the

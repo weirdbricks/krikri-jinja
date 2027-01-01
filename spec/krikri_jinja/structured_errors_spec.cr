@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 private class NamedHost < KrikriJinja::HostObject
   def to_s(io : IO) : Nil

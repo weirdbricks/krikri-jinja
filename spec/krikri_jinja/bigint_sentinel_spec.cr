@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # The BIGINT_SENTINEL_PREFIX wire form: krikri stores an integer too wide
 # for Int64 (RSA modulus, EC coordinate, big certificate serial) as the

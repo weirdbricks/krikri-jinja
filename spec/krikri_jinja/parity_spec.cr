@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Helper: render with engine-level options.
 private def render_env(source : String, vars = {} of String => String,

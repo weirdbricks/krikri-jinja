@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Regression specs for issue #20: class/static `dict.fromkeys` dispatch on
 # the `dict` global, and str.format's `.attr` lookup using Python getattr

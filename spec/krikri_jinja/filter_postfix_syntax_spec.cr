@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Jinja2 parses filters and `is` tests above postfix attribute/subscript
 # access, so a `[...]` or `.attr` applied directly to a bare filter/test

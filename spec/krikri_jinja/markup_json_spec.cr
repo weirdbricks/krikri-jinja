@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe "Markup to_json_any" do
   it "converts a top-level Markup result to its underlying string" do

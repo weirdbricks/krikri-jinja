@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Self/mutual include and import cycles (and infinitely recursive macros)
 # must abort with a clean error matching real ansible's "Recursive loop

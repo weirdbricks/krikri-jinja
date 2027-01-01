@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe KrikriJinja do
   it "compares members of containers by identity first" do

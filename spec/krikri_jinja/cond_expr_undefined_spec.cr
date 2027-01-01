@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Real Jinja2's generated code binds `cond_expr_undefined = Undefined` in
 # every template module: an else-less inline conditional

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Regression specs for issue #21: %c support in Python %-formatting and
 # CPython's wording for conversion type errors. Expected texts were

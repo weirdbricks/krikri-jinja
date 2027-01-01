@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Real Jinja2 3.x do_groupby yields _GroupTuple namedtuples: json.dumps
 # (ansible debug:/tojson) serializes each group as a [grouper, list]

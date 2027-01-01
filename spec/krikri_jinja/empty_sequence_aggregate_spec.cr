@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # An aggregate over an empty sequence is an undefined carrying Jinja's own
 # reason, not a bare undefined. Verified empirically against Jinja2 3.1.6

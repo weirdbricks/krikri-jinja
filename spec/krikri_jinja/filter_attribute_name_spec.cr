@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Issue 57: a non-string `attribute=` argument goes through the shared
 # extraction (stringify) in every filter that reads one attribute of each

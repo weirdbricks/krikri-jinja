@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Jinja2 treats a `|` filter and a `{% set x | filter(...) %}` body filter
 # as calls, so `*seq` / `**mapping` unpack into them exactly like a bare

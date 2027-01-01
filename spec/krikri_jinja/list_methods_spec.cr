@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # Python list methods exposed through Jinja attribute access - real
 # ansible-core 2.19.11 wording probed 2026-10-10 (bilalcaliksan.zookeeper's

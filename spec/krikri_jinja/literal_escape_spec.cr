@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # The literal-escape hook (krikri #3855) is process-wide mutable state
 # like the default engine's registrations, so its specs serialize.

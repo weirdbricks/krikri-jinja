@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # CPython rejects unexpected keywords, extra positional arguments, and
 # missing required arguments before a built-in filter/test body runs.

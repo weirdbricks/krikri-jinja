@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 # TF-030: an integer subscript must not hit a string key "1" via the legacy
 # plain-string fallback that exists for host dicts whose YAML integer keys

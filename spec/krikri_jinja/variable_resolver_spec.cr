@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 private class CountingResolver < KrikriJinja::VariableResolver
   getter requested = [] of String

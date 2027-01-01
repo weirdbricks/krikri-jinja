@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 private def error_of(template : String) : String
   KrikriJinja.render(template)

@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe KrikriJinja::Engine do
   it "does not leak **kwargs into the parsed node across renders" do

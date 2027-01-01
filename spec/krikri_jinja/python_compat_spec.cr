@@ -1,5 +1,4 @@
 require "../spec_helper"
-require "../../src/krikri_jinja"
 
 describe "KrikriJinja Python compatibility helpers" do
   it "parses Python float strings with PEP 515 underscores" do
