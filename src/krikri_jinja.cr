@@ -100,7 +100,6 @@ module KrikriJinja
     # there, as Python's "%d" does.
     byte_string : String? = nil
     value : Float64
-    singular = false
     case raw = bytes
     when Int64
       byte_string = raw.to_s
