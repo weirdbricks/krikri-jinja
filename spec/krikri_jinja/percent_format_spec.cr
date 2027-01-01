@@ -37,7 +37,7 @@ describe KrikriJinja do
         "{{ '%c' % -1 }}"         => "%c arg not in range(0x110000)",
         "{{ '%c' % (10 ** 30) }}" => "%c arg not in range(0x110000)",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
   end
@@ -53,14 +53,14 @@ describe KrikriJinja do
 
     it "words %d/%i/%u errors with the conversion and operand type" do
       {
-        "{{ '%d' % '3' }}"    => "%d format: a real number is required, not str",
-        "{{ '%i' % '3' }}"    => "%i format: a real number is required, not str",
-        "{{ '%u' % '3' }}"    => "%u format: a real number is required, not str",
-        "{{ '%d' % none }}"   => "%d format: a real number is required, not NoneType",
-        "{{ '%d' % [1] }}"    => "%d format: a real number is required, not list",
-        "{{ '%u' % (1, 2) }}" => "%u format: a real number is required, not tuple",
+        "{{ '%d' % '3' }}"       => "%d format: a real number is required, not str",
+        "{{ '%i' % '3' }}"       => "%i format: a real number is required, not str",
+        "{{ '%u' % '3' }}"       => "%u format: a real number is required, not str",
+        "{{ '%d' % none }}"      => "%d format: a real number is required, not NoneType",
+        "{{ '%d' % [1] }}"       => "%d format: a real number is required, not list",
+        "{{ '%u' % ((1, 2),) }}" => "%u format: a real number is required, not tuple",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
 
@@ -71,7 +71,7 @@ describe KrikriJinja do
         "{{ '%X' % none }}" => "%X format: an integer is required, not NoneType",
         "{{ '%o' % [1] }}"  => "%o format: an integer is required, not list",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
 
@@ -81,7 +81,7 @@ describe KrikriJinja do
         "{{ '%e' % none }}" => "must be real number, not NoneType",
         "{{ '%g' % [1] }}"  => "must be real number, not list",
       }.each do |template, message|
-        assert_raises(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
+        assert_raises_message(KrikriJinja::TemplateError, message) { KrikriJinja.render(template) }
       end
     end
   end
@@ -92,7 +92,7 @@ describe KrikriJinja do
     # host override (AttributeMissWording / error rewriting), not in
     # KrikriJinja.type_label, which is pinned to plain Python names.
     it "names the list type" do
-      assert_raises(KrikriJinja::TemplateError, "endswith first arg must be str or a tuple of str, not list") do
+      assert_raises_message(KrikriJinja::TemplateError, "endswith first arg must be str or a tuple of str, not list") do
         KrikriJinja.render("{{ 'abc'.endswith(['c','x']) }}")
       end
     end

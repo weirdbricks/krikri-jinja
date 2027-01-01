@@ -20,19 +20,19 @@ describe KrikriJinja do
     end
 
     it "pop of a missing key with no default fails with Python's KeyError text" do
-      assert_raises(KrikriJinja::TemplateError, "'missing'") do
+      assert_raises_message(KrikriJinja::TemplateError, "'missing'") do
         KrikriJinja.render("{{ d.pop('missing') }}", {"d" => {"a" => 1}})
       end
     end
 
     it "pop with no arguments fails with Python's TypeError text" do
-      assert_raises(KrikriJinja::TemplateError, "pop expected at least 1 argument, got 0") do
+      assert_raises_message(KrikriJinja::TemplateError, "pop expected at least 1 argument, got 0") do
         KrikriJinja.render("{{ d.pop() }}", {"d" => {"a" => 1}})
       end
     end
 
     it "pop with more than two arguments fails with Python's TypeError text" do
-      assert_raises(KrikriJinja::TemplateError, "pop expected at most 2 arguments, got 3") do
+      assert_raises_message(KrikriJinja::TemplateError, "pop expected at most 2 arguments, got 3") do
         KrikriJinja.render("{{ d.pop('a', 'x', 'y') }}", {"d" => {"a" => 1}})
       end
     end
