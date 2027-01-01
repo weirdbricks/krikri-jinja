@@ -1607,7 +1607,17 @@ module KrikriJinja
       end
     end
 
-    private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
+    private def numeric_fallback(a : AnyV, b : AnyV, x : Int64?, y : Int64?, &)
+      if (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
+        yield (x ? x.to_f64 : a.as(Float64)), (y ? y.to_f64 : b.as(Float64))
+      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
+        yield s1.to_f64, (b.as?(Float64) || y.not_nil!.to_f64)
+      elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
+        yield (a.as?(Float64) || x.not_nil!.to_f64), s2.to_f64
+      end
+    end
+
+    private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       case {a, b}
       when {Float64, Float64}         then a + b
       when {Int64, Float64}           then a.to_f64 + b
@@ -1633,12 +1643,8 @@ module KrikriJinja
           else
             x + y
           end
-        elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
-          (x ? x.to_f64 : a.as(Float64)) + (y ? y.to_f64 : b.as(Float64))
-        elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
-          s1.to_f64 + (b.as?(Float64) || y.not_nil!.to_f64)
-        elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
-          s2.to_f64 + (a.as?(Float64) || x.not_nil!.to_f64)
+        elsif (v = numeric_fallback(a, b, x, y) { |l, r| l + r })
+          v
         else
           if a.is_a?(String) || a.is_a?(Markup)
             raise concat_error(a, b, "str", line)
@@ -1667,17 +1673,30 @@ module KrikriJinja
           ny = y >= 0 ? -y : (y == Int64::MIN ? 9223372036854775808i128 : -y)
           KrikriJinja.norm_decimal(KrikriJinja.big_add(x.to_s, ny.to_s))
         end
-      elsif (x || a.is_a?(Float64)) && (y || b.is_a?(Float64))
-        (x ? x.to_f64 : a.as(Float64)) - (y ? y.to_f64 : b.as(Float64))
       elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
         neg_s = s2.starts_with?('-') ? s2[1..] : "-#{s2}"
         KrikriJinja.norm_decimal(KrikriJinja.big_add(s1, neg_s))
-      elsif (s1 = KrikriJinja.big_decimal_string(a)) && (b.is_a?(Float64) || y)
-        s1.to_f64 - (b.as?(Float64) || y.not_nil!.to_f64)
-      elsif (s2 = KrikriJinja.big_decimal_string(b)) && (a.is_a?(Float64) || x)
-        (a.as?(Float64) || x.not_nil!.to_f64) - s2.to_f64
+      elsif (v = numeric_fallback(a, b, x, y) { |l, r| l - r })
+        v
       else
         raise operand_error(a, b, "-", line)
+      end
+    end
+
+    private def repeat_count(v : AnyV) : Int64?
+      case v
+      when Int64 then v
+      when Bool  then v ? 1i64 : 0i64
+      end
+    end
+
+    private def repeat_base(base : AnyV, count : Int64) : AnyV?
+      case base
+      when String     then repeat_string(base, count)
+      when Markup     then Markup.new(repeat_string(base.value, count))
+      when Array      then repeat_array(base, count)
+      when TupleValue then repeat_tuple(base, count)
+      when BytesValue then BytesValue.new(repeat_bytes(base.bytes, count))
       end
     end
 
@@ -1717,7 +1736,7 @@ module KrikriJinja
       result
     end
 
-    private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
+    private def multiply(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
       # big-int decimal strings are numbers, not strings: check before the
       # sequence-repeat cases so 9223372036854775808 * 2 multiplies
       if (sa = a.as?(BigIntValue))
@@ -1739,43 +1758,10 @@ module KrikriJinja
           return fa * sb.to_f64
         end
       end
-      case {a, b}
-      when {String, Int64}
-        repeat_string(a, b)
-      when {String, Bool}
-        repeat_string(a, b ? 1i64 : 0i64)
-      when {Int64, String}
-        repeat_string(b, a)
-      when {Bool, String}
-        repeat_string(b, a ? 1i64 : 0i64)
-      when {Markup, Int64} then Markup.new(repeat_string(a.value, b))
-      when {Markup, Bool}  then Markup.new(repeat_string(a.value, b ? 1i64 : 0i64))
-      when {Int64, Markup} then Markup.new(repeat_string(b.value, a))
-      when {Bool, Markup}  then Markup.new(repeat_string(b.value, a ? 1i64 : 0i64))
-      when {Array, Int64}
-        repeat_array(a, b)
-      when {Array, Bool}
-        repeat_array(a, b ? 1i64 : 0i64)
-      when {Int64, Array}
-        repeat_array(b, a)
-      when {Bool, Array}
-        repeat_array(b, a ? 1i64 : 0i64)
-      when {TupleValue, Int64}
-        repeat_tuple(a, b)
-      when {TupleValue, Bool}
-        repeat_tuple(a, b ? 1i64 : 0i64)
-      when {Int64, TupleValue}
-        repeat_tuple(b, a)
-      when {Bool, TupleValue}
-        repeat_tuple(b, a ? 1i64 : 0i64)
-      when {BytesValue, Int64}
-        BytesValue.new(repeat_bytes(a.bytes, b))
-      when {BytesValue, Bool}
-        BytesValue.new(repeat_bytes(a.bytes, b ? 1i64 : 0i64))
-      when {Int64, BytesValue}
-        BytesValue.new(repeat_bytes(b.bytes, a))
-      when {Bool, BytesValue}
-        BytesValue.new(repeat_bytes(b.bytes, a ? 1i64 : 0i64))
+      if (rc = repeat_count(a)) && (rep = repeat_base(b, rc))
+        rep
+      elsif (rc = repeat_count(b)) && (rep = repeat_base(a, rc))
+        rep
       else
         x = KrikriJinja.as_int(a)
         y = KrikriJinja.as_int(b)
