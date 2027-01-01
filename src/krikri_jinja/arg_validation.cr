@@ -137,13 +137,13 @@ module KrikriJinja
     end
 
     def self.validate_filter(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      if sig = FILTER_SIGS[short_name(name)]?
+      if sig = FILTER_SIGS[KrikriJinja.qualified_name_tail(name)]?
         validate(sig, args.size, kwargs.keys)
       end
     end
 
     def self.validate_test(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      if sig = TEST_SIGS[short_name(name)]?
+      if sig = TEST_SIGS[KrikriJinja.qualified_name_tail(name)]?
         validate(sig, args.size, kwargs.keys)
       end
     end
@@ -218,11 +218,6 @@ module KrikriJinja
       if message = error_for(sig, arg_count, kwargs_keys)
         raise TemplateError.new(message, 0, kind: ErrorKind::Type)
       end
-    end
-
-    private def self.short_name(name : String) : String
-      short = name.count('.') >= 2 ? name.rpartition('.')[2] : name
-      short.downcase
     end
   end
 end

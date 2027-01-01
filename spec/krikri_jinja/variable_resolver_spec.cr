@@ -67,6 +67,14 @@ describe "KrikriJinja fully-qualified feature names" do
   it "resolves a collection-qualified filter or test by its trailing name" do
     assert_equal("ABC True", KrikriJinja.render("{{ 'abc' | ansible.builtin.upper }} {{ 3 is ansible.builtin.odd }}"))
   end
+
+  it "matches a qualified or plain feature name case-insensitively" do
+    assert_equal("ABC True", KrikriJinja.render("{{ 'abc' | ansible.builtin.UPPER }} {{ 3 is ansible.builtin.ODD }}"))
+    assert_equal("ABC", KrikriJinja.render("{{ 'abc' | Upper }}"))
+    engine = KrikriJinja::Engine.new
+    engine.register_filter("Shouty") { |v, _a, _k, _c| KrikriJinja::AnyValue.new("#{KrikriJinja.stringify(v)}!") }
+    assert_equal("hi!", engine.render_parsed(KrikriJinja::Parser.parse("{{ 'hi' | ShOutY }}", engine.options)))
+  end
 end
 
 describe "KrikriJinja single-dot filter names" do

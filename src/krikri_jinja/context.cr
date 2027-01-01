@@ -253,17 +253,16 @@ module KrikriJinja
     # namespace.collection.name) resolves to the filter or test registered
     # under its trailing segment, the way Ansible resolves
     # `| ansible.builtin.ternary(...)` to `ternary`. A single dot is not a
-    # collection name (`x | first.to_s` stays unknown, as in jinja).
+    # collection name (`x | first.to_s` stays unknown, as in jinja). Names
+    # are matched downcased, the way `Engine#register_filter` and
+    # `Engine#register_test` store them, so `| ansible.builtin.Ternary`
+    # finds the filter registered as `ternary`.
     def filter(name : String) : FilterFn?
-      @rwlock.read { @filters[name]? || collection_member(name).try { |short| @filters[short]? } }
+      @rwlock.read { @filters[name.downcase]? || @filters[KrikriJinja.qualified_name_tail(name)]? }
     end
 
     def test(name : String) : TestFn?
-      @rwlock.read { @tests[name]? || collection_member(name).try { |short| @tests[short]? } }
-    end
-
-    private def collection_member(name : String) : String?
-      name.count('.') >= 2 ? name.rpartition('.')[2] : nil
+      @rwlock.read { @tests[name.downcase]? || @tests[KrikriJinja.qualified_name_tail(name)]? }
     end
 
     def []=(name : String, value : AnyValue)
