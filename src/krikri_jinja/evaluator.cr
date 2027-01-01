@@ -797,6 +797,36 @@ module KrikriJinja
       @out
     end
 
+    # The one place that swaps the evaluator's render state — output buffer,
+    # `{{ }}` chunk capture, literal-text marker and finalize suppression —
+    # for the duration of a block. A parameter left nil keeps its current
+    # value; passing chunks always starts a fresh capture with the
+    # literal-text marker reset. The block returns nothing; results travel
+    # through the caller's locals and buffer (a generic block return type
+    # here would cycle the render_node/render_trans instantiation graph).
+    private def with_render_state(
+      buf : ::IO? = nil,
+      chunks : Array(AnyValue)? = nil,
+      suppress_finalize : Bool? = nil,
+      & : -> Nil
+    ) : Nil
+      old_buf, old_chunks, old_literal, old_suppress = @out, @capture_chunks, @saw_literal_text, @suppress_finalize
+      @out = buf unless buf.nil?
+      if chunks
+        @capture_chunks = chunks
+        @saw_literal_text = false
+      end
+      @suppress_finalize = suppress_finalize unless suppress_finalize.nil?
+      begin
+        yield
+      ensure
+        @out = old_buf
+        @capture_chunks = old_chunks
+        @saw_literal_text = old_literal
+        @suppress_finalize = old_suppress
+      end
+    end
+
     private def stringify(v : AnyValue, escape : Bool = false) : String
       KrikriJinja.stringify(v, escape)
     end
@@ -873,38 +903,27 @@ module KrikriJinja
 
     # The rendered text together with the value `render_template_value` gives.
     def render_template_both(node : Nodes::TemplateNode) : Tuple(String, AnyValue)
-      old_chunks = @capture_chunks
-      old_literal = @saw_literal_text
       chunks = [] of AnyValue
-      @capture_chunks = chunks
-      @saw_literal_text = false
-      begin
+      text = ""
+      captured : AnyValue? = nil
+      with_render_state(chunks: chunks) do
         text = render_template(node)
-        literal = @saw_literal_text
-        {text, native_captured_value(chunks, literal) || AnyValue.new(text)}
-      ensure
-        @capture_chunks = old_chunks
-        @saw_literal_text = old_literal
+        captured = native_captured_value(chunks, @saw_literal_text)
+        nil
       end
+      {text, captured || AnyValue.new(text)}
     end
 
     private def render_nodes_captured(body : Array(Nodes::Node)) : Tuple(String, Array(AnyValue), Bool)
-      old_chunks = @capture_chunks
-      old_literal = @saw_literal_text
       chunks = [] of AnyValue
-      @capture_chunks = chunks
-      @saw_literal_text = false
       buf = IO::Memory.new
-      old_out = @out
-      @out = buf
-      begin
+      text = ""
+      literal = false
+      with_render_state(buf: buf, chunks: chunks) do
         render_nodes(body)
         text = buf.to_s
         literal = @saw_literal_text
-      ensure
-        @out = old_out
-        @capture_chunks = old_chunks
-        @saw_literal_text = old_literal
+        nil
       end
       {text, chunks, literal}
     end
@@ -945,12 +964,9 @@ module KrikriJinja
 
     def render_nodes_to_string(body : Array(Nodes::Node)) : String
       buf = IO::Memory.new
-      old = @out
-      @out = buf
-      begin
+      with_render_state(buf: buf) do
         render_nodes(body)
-      ensure
-        @out = old
+        nil
       end
       buf.to_s
     end
@@ -1305,15 +1321,9 @@ module KrikriJinja
     # message is what a translator returns, so it is finalized as one string.
     private def render_trans_message(body : Array(Nodes::Node)) : String
       buf = IO::Memory.new
-      old_out = @out
-      old_suppress = @suppress_finalize
-      @out = buf
-      @suppress_finalize = true
-      begin
+      with_render_state(buf: buf, suppress_finalize: true) do
         render_nodes(body)
-      ensure
-        @out = old_out
-        @suppress_finalize = old_suppress
+        nil
       end
       buf.to_s
     end
