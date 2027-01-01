@@ -4,16 +4,12 @@ module KrikriJinja
   alias FunctionFn = Proc(Array(AnyValue), Hash(String, AnyValue), Context, AnyValue)
   alias JsonFunctionFn = Proc(Array(JSON::Any), Hash(String, JSON::Any), JSON::Any)
 
-  class LoopObject
-    getter items : Array(AnyValue)
-    property index : Int32
-    getter depth : Int32
-    property parent : LoopObject?
+  # Shared implementation of the `loop` variable for both for-loop flavors:
+  # plain loops use `LoopObject`, recursive loops use `LoopCallable`. The
+  # includer declares the `@items`, `@index`, `@depth` and `@undefined`
+  # instance variables the methods below read.
+  module LoopBase
     property last_changed : AnyValue?
-    property undefined : Undefined
-
-    def initialize(@items, @index, @parent = nil, @depth = 1, @undefined : Undefined = Undefined.new)
-    end
 
     def length : Int64
       @items.size.to_i64
@@ -35,74 +31,36 @@ module KrikriJinja
       end
     end
 
-    def to_ctx_hash : Hash(String, AnyValue)
-      h = {
-        "index"     => AnyValue.new((@index + 1).to_i64),
-        "index0"    => AnyValue.new(@index.to_i64),
-        "revindex"  => AnyValue.new((@items.size - @index).to_i64),
-        "revindex0" => AnyValue.new((@items.size - @index - 1).to_i64),
-        "first"     => AnyValue.new(@index == 0),
-        "last"      => AnyValue.new(@index == @items.size - 1),
-        "length"    => AnyValue.new(length),
-        "depth"     => AnyValue.new(@depth.to_i64),
-        "depth0"    => AnyValue.new((@depth - 1).to_i64),
-      } of String => AnyValue
-      h["previtem"] = @index > 0 ? @items[@index - 1] : AnyValue.new(@undefined)
-      h["nextitem"] = @index < @items.size - 1 ? @items[@index + 1] : AnyValue.new(@undefined)
-      h
+    def context_repr : String
+      "<LoopContext #{@index + 1}/#{length}>"
+    end
+  end
+
+  class LoopObject
+    include LoopBase
+
+    getter items : Array(AnyValue)
+    property index : Int32
+    getter depth : Int32
+    property undefined : Undefined
+
+    def initialize(@items, @index, @depth = 1, @undefined : Undefined = Undefined.new)
     end
   end
 
   # Callable `loop` for recursive for-loops: {{ loop(item.children) }}
   class LoopCallable < Callable
+    include LoopBase
+
     getter items : Array(AnyValue)
     getter depth : Int32
-    property parent : LoopCallable?
     property index : Int32 = 0
-    property last_changed : AnyValue?
     property sink : ::IO
     property undefined : Undefined
 
     def initialize(@items, @body : Array(Nodes::Node), @ctx : Context, @engine : Engine,
-                   @targets : Array(TargetSpec), @parent = nil, @depth = 1, @sink : IO = IO::Memory.new,
+                   @targets : Array(TargetSpec), @depth = 1, @sink : IO = IO::Memory.new,
                    @undefined : Undefined = Undefined.new)
-    end
-
-    def length : Int64
-      @items.size.to_i64
-    end
-
-    def get(name : String) : AnyValue?
-      case name
-      when "index"     then AnyValue.new((@index + 1).to_i64)
-      when "index0"    then AnyValue.new(@index.to_i64)
-      when "revindex"  then AnyValue.new((@items.size - @index).to_i64)
-      when "revindex0" then AnyValue.new((@items.size - @index - 1).to_i64)
-      when "first"     then AnyValue.new(@index == 0)
-      when "last"      then AnyValue.new(@index == @items.size - 1)
-      when "length"    then AnyValue.new(length)
-      when "depth"     then AnyValue.new(@depth.to_i64)
-      when "depth0"    then AnyValue.new((@depth - 1).to_i64)
-      when "previtem"  then @index > 0 ? @items[@index - 1] : AnyValue.new(@undefined)
-      when "nextitem"  then @index < @items.size - 1 ? @items[@index + 1] : AnyValue.new(@undefined)
-      end
-    end
-
-    def to_ctx_hash : Hash(String, AnyValue)
-      h = {
-        "index"     => AnyValue.new((@index + 1).to_i64),
-        "index0"    => AnyValue.new(@index.to_i64),
-        "revindex"  => AnyValue.new((@items.size - @index).to_i64),
-        "revindex0" => AnyValue.new((@items.size - @index - 1).to_i64),
-        "first"     => AnyValue.new(@index == 0),
-        "last"      => AnyValue.new(@index == @items.size - 1),
-        "length"    => AnyValue.new(length),
-        "depth"     => AnyValue.new(@depth.to_i64),
-        "depth0"    => AnyValue.new((@depth - 1).to_i64),
-      } of String => AnyValue
-      h["previtem"] = @index > 0 ? @items[@index - 1] : AnyValue.new(@undefined)
-      h["nextitem"] = @index < @items.size - 1 ? @items[@index + 1] : AnyValue.new(@undefined)
-      h
     end
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
@@ -127,7 +85,7 @@ module KrikriJinja
         args
       end
       sub = LoopCallable.new(sub_items,
-        @body, ctx, @engine, @targets, self, @depth + 1, @sink, ctx.undefined)
+        @body, ctx, @engine, @targets, @depth + 1, @sink, ctx.undefined)
       old_loop = ctx["loop"]?
       sub_value = AnyValue.new(sub)
       sub_evaluator = Evaluator.new(ctx, @engine, @sink)
@@ -1130,7 +1088,7 @@ module KrikriJinja
 
       if node.recursive
         parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopCallable))
-        loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, parent_loop, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
+        loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
         loop_value = AnyValue.new(loop_obj)
         old_lil = @ctx.loop_is_local
         @ctx.loop_is_local = false
@@ -1163,7 +1121,7 @@ module KrikriJinja
       end
 
       parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopObject))
-      loop_obj = LoopObject.new(items, 0, parent: nil, depth: 1, undefined: @ctx.undefined)
+      loop_obj = LoopObject.new(items, 0, depth: 1, undefined: @ctx.undefined)
       loop_value = AnyValue.new(loop_obj)
       old_lil = @ctx.loop_is_local
       @ctx.loop_is_local = true

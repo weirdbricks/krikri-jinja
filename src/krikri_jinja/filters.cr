@@ -1661,23 +1661,7 @@ module KrikriJinja
     case raw = obj.raw
     when HostObject then raw.get_attr(name)
     when Hash       then PyMethods.lookup(obj, name) || raw[name]?
-    when LoopObject
-      case name
-      when "cycle"
-        loop_method(obj, name) do |args|
-          args[raw.index % args.size]
-        end
-      when "changed"
-        loop_method(obj, name) do |args|
-          current = args[0]?
-          changed = raw.last_changed.nil? || !KrikriJinja.values_equal(raw.last_changed.not_nil!, current || AnyValue.new(nil))
-          raw.last_changed = current
-          AnyValue.new(changed)
-        end
-      else
-        raw.get(name)
-      end
-    when LoopCallable
+    when LoopObject, LoopCallable
       case name
       when "cycle"
         loop_method(obj, name) do |args|
