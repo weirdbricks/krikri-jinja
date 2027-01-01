@@ -652,13 +652,18 @@ module KrikriJinja
       raise TemplateError.new("groupby requires an attribute", 0, kind: ErrorKind::Type)
     end
     key_for = ->(item : AnyValue) { item_attr(item, attr.not_nil!) || default_arg || missing_item_attr(item, attr.not_nil!, c.undefined) }
-    sorted_items = stable_sort(items) do |a, b|
-      compare_values(sort_key(key_for.call(a), case_sensitive), sort_key(key_for.call(b), case_sensitive))
+    # The key is resolved once per item (krikri #91) and the comparator
+    # reuses the stored comparison key; the group keeps the original key
+    # object, not the lowered comparison key, so `is sameas` still observes
+    # the grouper's identity.
+    keyed = items.map do |item|
+      key = key_for.call(item)
+      {sort_key(key, case_sensitive), key, item}
     end
+    sorted = stable_sort(keyed) { |a, b| compare_values(a[0], b[0]) }
     groups = [] of Tuple(AnyValue, String, Array(AnyValue))
     group_index = {} of String => Int32
-    sorted_items.each do |item|
-      key = key_for.call(item)
+    sorted.each do |_skey, key, item|
       gkey = !case_sensitive && key.raw.is_a?(String) ? key.raw.as(String).downcase : stringify(key)
       if (gi = group_index[gkey]?)
         groups[gi][2] << item
@@ -859,15 +864,13 @@ module KrikriJinja
     by_arg = args[1]? || kwargs["by"]?
     by = by_arg ? stringify(by_arg) : "key"
     reverse = bool_option(args[2]? || kwargs["reverse"]?)
+    index = by == "value" ? 1 : 0
     entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
-    sorted = stable_sort(entries, reverse: reverse) do |a, b|
-      ea = a.raw.as(TupleValue)
-      eb = b.raw.as(TupleValue)
-      ka = sort_key(ea.items[by == "value" ? 1 : 0], case_sensitive)
-      kb = sort_key(eb.items[by == "value" ? 1 : 0], case_sensitive)
-      compare_values(ka, kb)
-    end
-    AnyValue.new(sorted)
+    # Each entry's sort key is computed once (krikri #91) instead of inside
+    # every comparator call.
+    paired = entries.map { |e| {sort_key(e.raw.as(TupleValue).items[index], case_sensitive), e} }
+    sorted = stable_sort(paired, reverse: reverse) { |a, b| compare_values(a[0], b[0]) }
+    AnyValue.new(sorted.map(&.[1]))
   end
 
   # Implementations of the `filesizeformat` and `format` filters, colocated
