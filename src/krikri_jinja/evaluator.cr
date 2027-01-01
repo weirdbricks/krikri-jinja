@@ -493,7 +493,7 @@ module KrikriJinja
     end
 
     def evaluate_expression(source : String, variables : Hash(String, AnyV) = {} of String => AnyV) : AnyValue
-      evaluate_expression_value(source, variables)
+      evaluate_expression_value(source, KrikriJinja.context(variables))
     end
 
     def evaluate_expression(source : String, variables : Hash(String, AnyValue)) : AnyValue
@@ -518,6 +518,21 @@ module KrikriJinja
       ctx
     end
 
+    # The one place every Engine entry point builds its render context:
+    # `build_context` from the engine's own settings, then `variables`
+    # filled in. `variables` must already be boxed as AnyValue - the AnyV
+    # overloads normalize with `KrikriJinja.context` before calling in, so
+    # values are wrapped exactly once and the `render_parsed*` hashes are
+    # never re-wrapped.
+    private def with_render_context(variables : Hash(String, AnyValue),
+                                    undefined : Undefined = @undefined,
+                                    host_context : HostContext? = @host_context,
+                                    resolver : VariableResolver? = nil, &)
+      ctx = build_context(undefined, host_context, resolver)
+      variables.each { |key, value| ctx[key] = value }
+      yield ctx
+    end
+
     # One error-wrap policy for every host-facing entry point: a TemplateError
     # is re-raised untouched; any other exception (a lexer/parser crash, a
     # host-callback error, ...) is boxed into a TemplateError so it never
@@ -532,17 +547,16 @@ module KrikriJinja
       raise TemplateError.new(error.message || fallback, 0, kind: ErrorKind::Runtime, operation: operation)
     end
 
-    private def evaluate_expression_value(source : String, variables) : AnyValue
+    private def evaluate_expression_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
       wrap_errors("evaluate", "expression evaluation failed") do
-        ctx = build_context
-        variables.each { |key, value| ctx[key] = KrikriJinja.wrap_value(value) }
-        expression = parsed_expression(source)
-        Evaluator.new(ctx, self).eval(expression)
+        with_render_context(variables) do |ctx|
+          Evaluator.new(ctx, self).eval(parsed_expression(source))
+        end
       end
     end
 
     def render_string(source : String, variables : Hash(String, AnyV) = {} of String => AnyV) : String
-      render_variables(source, variables)
+      render_variables(source, KrikriJinja.context(variables))
     end
 
     def render_string(source : String, variables : Hash(String, AnyValue)) : String
@@ -557,22 +571,22 @@ module KrikriJinja
                         resolver : VariableResolver? = nil,
                         undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
       wrap_errors("evaluate", "expression evaluation failed") do
-        ctx = build_context(undefined, host_context, resolver)
-        variables.each { |key, value| ctx[key] = value }
-        result = Evaluator.new(ctx, self).eval(expression)
-        # A STRICT undefined reaching the top of an expression evaluation is
-        # a real task failure (ansible-core's StrictUndefined raises on
-        # render, and so does plain Jinja2 for the subscript-created
-        # out-of-range undefined) - not a lenient "undefined" result. The
-        # lenient undefined convention is unaffected: krikri's default
-        # lenient environment only ever sees strict undefineds created for
-        # specific hard failures (an out-of-range list/tuple subscript),
-        # and a consuming `| default(...)` catches the value before it can
-        # become the top-level result.
-        if (raw = result.raw).is_a?(Undefined) && raw.strict?
-          raise KrikriJinja.undefined_error(raw.as(Undefined), expression.line)
+        with_render_context(variables, undefined, host_context, resolver) do |ctx|
+          result = Evaluator.new(ctx, self).eval(expression)
+          # A STRICT undefined reaching the top of an expression evaluation is
+          # a real task failure (ansible-core's StrictUndefined raises on
+          # render, and so does plain Jinja2 for the subscript-created
+          # out-of-range undefined) - not a lenient "undefined" result. The
+          # lenient undefined convention is unaffected: krikri's default
+          # lenient environment only ever sees strict undefineds created for
+          # specific hard failures (an out-of-range list/tuple subscript),
+          # and a consuming `| default(...)` catches the value before it can
+          # become the top-level result.
+          if (raw = result.raw).is_a?(Undefined) && raw.strict?
+            raise KrikriJinja.undefined_error(raw.as(Undefined), expression.line)
+          end
+          result
         end
-        result
       end
     end
 
@@ -581,9 +595,9 @@ module KrikriJinja
     def render_parsed(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                       resolver : VariableResolver? = nil,
                       undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : String
-      ctx = build_context(undefined, host_context, resolver)
-      variables.each { |key, value| ctx[key] = value }
-      Evaluator.new(ctx, self).render_template(node)
+      with_render_context(variables, undefined, host_context, resolver) do |ctx|
+        Evaluator.new(ctx, self).render_template(node)
+      end
     end
 
     # Renders an already-parsed template and returns its NATIVE value when
@@ -595,9 +609,9 @@ module KrikriJinja
     def render_parsed_value(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                             resolver : VariableResolver? = nil,
                             undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : AnyValue
-      ctx = build_context(undefined, host_context, resolver)
-      variables.each { |key, value| ctx[key] = value }
-      Evaluator.new(ctx, self).render_template_value(node)
+      with_render_context(variables, undefined, host_context, resolver) do |ctx|
+        Evaluator.new(ctx, self).render_template_value(node)
+      end
     end
 
     # `render_parsed` and `render_parsed_value` in one render, plus what the
@@ -606,12 +620,14 @@ module KrikriJinja
     def render_parsed_result(node : Nodes::TemplateNode, variables : Hash(String, AnyValue) = {} of String => AnyValue,
                              resolver : VariableResolver? = nil,
                              undefined : Undefined = @undefined, host_context : HostContext? = @host_context) : RenderResult
-      ctx = build_context(undefined, host_context, resolver)
-      variables.each { |key, value| ctx[key] = value }
       counts = OutputCounts.new
-      ctx.output_counts = counts
-      text, value = Evaluator.new(ctx, self).render_template_both(node)
-      RenderResult.new(text, value, counts.output_nodes, counts.none_outputs, counts.result_nodes)
+      with_render_context(variables, undefined, host_context, resolver) do |ctx|
+        # Set before the evaluator runs so every output node of this render
+        # is counted (krikri #14).
+        ctx.output_counts = counts
+        text, value = Evaluator.new(ctx, self).render_template_both(node)
+        RenderResult.new(text, value, counts.output_nodes, counts.none_outputs, counts.result_nodes)
+      end
     end
 
     # `render_parsed_result` for a source string.
@@ -635,9 +651,9 @@ module KrikriJinja
 
     private def render_source_value(source : String, variables : Hash(String, AnyValue)) : AnyValue
       wrap_errors("render", "template render failed") do
-        ctx = build_context
-        variables.each { |key, value| ctx[key] = value }
-        Evaluator.new(ctx, self).render_template_value(parsed_template(source))
+        with_render_context(variables) do |ctx|
+          Evaluator.new(ctx, self).render_template_value(parsed_template(source))
+        end
       end
     end
 
@@ -652,12 +668,11 @@ module KrikriJinja
       source
     end
 
-    private def render_variables(source : String, variables)
+    private def render_variables(source : String, variables : Hash(String, AnyValue)) : String
       wrap_errors("render", "template render failed") do
-        ctx = build_context
-        variables.each { |k, v| ctx[k] = KrikriJinja.wrap_value(v) }
-        node = parsed_template(source)
-        Evaluator.new(ctx, self).render_template(node)
+        with_render_context(variables) do |ctx|
+          Evaluator.new(ctx, self).render_template(parsed_template(source))
+        end
       end
     end
 
@@ -665,29 +680,25 @@ module KrikriJinja
       parsed_template(load_source(name))
     end
 
-    # Returns the parsed template for `source`, reusing the parse tree
-    # across calls. Parsed nodes are shared, so evaluators must never
-    # mutate them (see the **kwargs fix in `eval_call`).
-    def parsed_template(source : String) : Nodes::TemplateNode
-      cached = @rwlock.read { @template_cache[source]? }
+    # The one cache lookup/parse/store body behind both parse trees:
+    # `cache` is the engine's own cache hash for that tree kind.
+    private def parse_cached(source : String, cache : Hash(String, T), & : String -> T) : T forall T
+      cached = @rwlock.read { cache[source]? }
       return cached if cached
-      node = Parser.parse(source, @options)
+      node = yield source
       @rwlock.write do
-        @template_cache.clear if @template_cache.size >= @@cache_limit
-        @template_cache[source] = node
+        cache.clear if cache.size >= @@cache_limit
+        cache[source] = node
       end
       node
     end
 
+    def parsed_template(source : String) : Nodes::TemplateNode
+      parse_cached(source, @template_cache) { |src| Parser.parse(src, @options) }
+    end
+
     def parsed_expression(source : String) : Nodes::ExprNode
-      cached = @rwlock.read { @expression_cache[source]? }
-      return cached if cached
-      node = Parser.parse_expression(source, @options)
-      @rwlock.write do
-        @expression_cache.clear if @expression_cache.size >= @@cache_limit
-        @expression_cache[source] = node
-      end
-      node
+      parse_cached(source, @expression_cache) { |src| Parser.parse_expression(src, @options) }
     end
   end
 
@@ -832,17 +843,28 @@ module KrikriJinja
       {text, captured || AnyValue.new(text)}
     end
 
-    private def render_nodes_captured(body : Array(Nodes::Node)) : Tuple(String, Array(AnyValue), Bool)
-      chunks = [] of AnyValue
+    # The one "render nodes into a fresh buffer" body: returns the buffer's
+    # text plus the literal-text marker as it stood after the render. With
+    # `chunks`, `{{ }}` values are captured into it (a set block's native
+    # typing); `suppress_finalize` defers finalize to the caller (the `trans`
+    # message wrapper). Macro/call bodies go through `render_nodes_to_string`
+    # and keep honoring finalize.
+    private def render_nodes_buffered(body : Array(Nodes::Node),
+                                      chunks : Array(AnyValue)? = nil,
+                                      suppress_finalize : Bool? = nil) : Tuple(String, Bool)
       buf = IO::Memory.new
-      text = ""
       literal = false
-      with_render_state(buf: buf, chunks: chunks) do
+      with_render_state(buf: buf, chunks: chunks, suppress_finalize: suppress_finalize) do
         render_nodes(body)
-        text = buf.to_s
         literal = @saw_literal_text
         nil
       end
+      {buf.to_s, literal}
+    end
+
+    private def render_nodes_captured(body : Array(Nodes::Node)) : Tuple(String, Array(AnyValue), Bool)
+      chunks = [] of AnyValue
+      text, literal = render_nodes_buffered(body, chunks: chunks)
       {text, chunks, literal}
     end
 
@@ -881,12 +903,7 @@ module KrikriJinja
     end
 
     def render_nodes_to_string(body : Array(Nodes::Node)) : String
-      buf = IO::Memory.new
-      with_render_state(buf: buf) do
-        render_nodes(body)
-        nil
-      end
-      buf.to_s
+      render_nodes_buffered(body)[0]
     end
 
     def render_nodes(body : Array(Nodes::Node))
@@ -1217,12 +1234,7 @@ module KrikriJinja
     # Substitutions are escaped as they render, but not finalized: the whole
     # message is what a translator returns, so it is finalized as one string.
     private def render_trans_message(body : Array(Nodes::Node)) : String
-      buf = IO::Memory.new
-      with_render_state(buf: buf, suppress_finalize: true) do
-        render_nodes(body)
-        nil
-      end
-      buf.to_s
+      render_nodes_buffered(body, suppress_finalize: true)[0]
     end
 
     private def trans_body(node : Nodes::TransNode) : Array(Nodes::Node)
@@ -1303,10 +1315,7 @@ module KrikriJinja
           @ctx.pop_scope
         end
       else
-        sub_ctx = Context.new(@ctx.globals, @ctx.loader, @ctx.autoescape, @ctx.undefined, @ctx.filters, @ctx.tests, @ctx.rwlock)
-        sub_ctx.host_context = @ctx.host_context
-        sub_ctx.call_depth = @ctx.call_depth
-        sub_ctx.output_counts = @ctx.output_counts
+        sub_ctx = @ctx.child_context
         sub_eval = Evaluator.new(sub_ctx, @engine)
         KrikriJinja.with_call_depth(@ctx, node.line) do
           sub_eval.render_template(sub_node)
@@ -1342,10 +1351,7 @@ module KrikriJinja
       if imports_in_progress.includes?(name)
         raise TemplateRecursionError.new(node.line)
       end
-      sub_ctx = Context.new(context_ctx.globals, context_ctx.loader, context_ctx.autoescape, context_ctx.undefined, context_ctx.filters, context_ctx.tests, context_ctx.rwlock)
-      sub_ctx.host_context = context_ctx.host_context
-      sub_ctx.call_depth = context_ctx.call_depth
-      sub_ctx.output_counts = context_ctx.output_counts
+      sub_ctx = context_ctx.child_context
       if node.context
         sub_ctx.resolver = context_ctx.resolver
         # {% import ... with context %}: the imported module resolves names
