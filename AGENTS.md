@@ -9,7 +9,7 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (688 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (695 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
