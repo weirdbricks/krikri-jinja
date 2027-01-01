@@ -113,6 +113,14 @@ module KrikriJinja
     value ? truthy?(value) : false
   end
 
+  # The `attribute=` argument of the filters that read one attribute of each
+  # item (min/max/sort/sum/unique/groupby/map): strings pass through, anything
+  # else is stringified, since the item lookups key off the string form and
+  # Jinja's getitem accepts any key.
+  private def self.attribute_name(arg : AnyValue?) : String?
+    arg.try { |a| a.raw.as?(String) || stringify(a) }
+  end
+
   register_filter("default") do |v, args, kwargs, _c|
     boolean_default = bool_option(kwargs["boolean"]? || args[1]?)
     if !v.raw.is_a?(Undefined) && !(boolean_default && !truthy?(v))
@@ -199,8 +207,7 @@ module KrikriJinja
 
   register_filter("unique") do |v, args, kwargs, c|
     case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
-    attr_arg = kwargs["attribute"]? || args[1]?
-    attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
+    attr = attribute_name(kwargs["attribute"]? || args[1]?)
     result = [] of AnyValue
     seen = {} of String => AnyValue
     others = [] of AnyValue
@@ -231,15 +238,13 @@ module KrikriJinja
     AnyValue.new(GeneratorValue.new(result))
   end
   register_filter("min") do |v, args, kwargs, c|
-    attr_arg = kwargs["attribute"]? || args[1]?
-    attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
+    attr = attribute_name(kwargs["attribute"]? || args[1]?)
     case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
   register_filter("max") do |v, args, kwargs, c|
-    attr_arg = kwargs["attribute"]? || args[1]?
-    attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
+    attr = attribute_name(kwargs["attribute"]? || args[1]?)
     case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
     extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
@@ -295,8 +300,7 @@ module KrikriJinja
   register_filter("sort") do |v, args, kwargs, c|
     reverse = bool_option(args[0]? || kwargs["reverse"]?)
     case_sensitive = bool_option(args[1]? || kwargs["case_sensitive"]?)
-    attr_arg = args[2]? || kwargs["attribute"]?
-    attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
+    attr = attribute_name(args[2]? || kwargs["attribute"]?)
     items = to_iterable(v)
     keys = items.map { |item| sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item, case_sensitive) }
     if keys.any? { |k| k.raw.is_a?(Undefined) }
@@ -320,8 +324,7 @@ module KrikriJinja
   end
 
   register_filter("sum") do |v, args, kwargs, c|
-    attr_arg = args[0]? || kwargs["attribute"]?
-    attr = attr_arg.try { |a| a.raw.is_a?(String) ? a.raw.as(String) : stringify(a) }
+    attr = attribute_name(args[0]? || kwargs["attribute"]?)
     items = to_iterable(v)
     if attr
       items = items.map { |i| item_attr(i, attr.not_nil!) || missing_item_attr(i, attr.not_nil!, c.undefined) }
@@ -594,8 +597,7 @@ module KrikriJinja
     end
   end
   register_filter("map") do |v, args, kwargs, c|
-    attr = kwargs["attribute"]?
-    attr_s = attr ? (attr.raw.is_a?(String) ? attr.raw.as(String) : stringify(attr)) : nil
+    attr_s = attribute_name(kwargs["attribute"]?)
     result = if attr_s
                default = kwargs["default"]? || AnyValue.new(nil)
                has_default = !default.raw.nil? && !default.raw.is_a?(Undefined)
@@ -641,8 +643,7 @@ module KrikriJinja
     AnyValue.new(GeneratorValue.new(attr_select(v, args, kwargs, c, keep: false)))
   end
   register_filter("groupby") do |v, args, kwargs, c|
-    attr_arg = args[0]? || kwargs["attribute"]?
-    attr = attr_arg ? attr_arg.raw.as?(String) : nil
+    attr = attribute_name(args[0]? || kwargs["attribute"]?)
     case_sensitive = bool_option(args[2]? || kwargs["case_sensitive"]?)
     default_arg = if args.size > 1
                     args[1]
@@ -1712,7 +1713,7 @@ module KrikriJinja
     position = ATTRIBUTE_FILTERS[name]
     given = kwargs["attribute"]? || position.try { |index| args[index]? }
     return value if given.nil? || given.raw.nil?
-    attribute = given.raw.as?(String) || stringify(given)
+    attribute = attribute_name(given)
     AnyValue.new(items.map { |item| item_attr(item, attribute) || AnyValue.new(nil) })
   end
 
