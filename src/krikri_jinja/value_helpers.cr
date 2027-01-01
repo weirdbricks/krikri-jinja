@@ -391,6 +391,26 @@ module KrikriJinja
     end
   end
 
+  # One entry of a two-element sequence (dict()/dict.update() pairs,
+  # urlencode entries).  *error* receives the failure kind (:undefined,
+  # :not_sequence, :too_few, :too_many), the item and the element count,
+  # and returns the TemplateError to raise.
+  def self.unpack_pair(item : AnyValue,
+                       &error : Symbol, AnyValue, Int32 -> TemplateError) : Array(AnyValue)
+    if item.raw.is_a?(Undefined)
+      raise error.call(:undefined, item, 0)
+    end
+    elems = begin
+      to_iterable(item)
+    rescue TemplateError
+      raise error.call(:not_sequence, item, 0)
+    end
+    case elems.size
+    when 2 then elems
+    else        raise error.call(elems.size < 2 ? :too_few : :too_many, item, elems.size)
+    end
+  end
+
   # Canonical Python str(float)/repr(float) spelling for hosts that format
   # floats outside the AnyValue world.
   def self.py_float_str(v : Float64) : String
