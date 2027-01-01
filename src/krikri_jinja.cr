@@ -451,7 +451,7 @@ module KrikriJinja
       # templates, tests and comparisons must see a real int, not text.
       if raw.starts_with?(BIGINT_SENTINEL_PREFIX) &&
          (digits = raw[BIGINT_SENTINEL_PREFIX.size..]) &&
-         digits.matches?(/\A-?(0|[1-9]\d*)\z/)
+         digits.matches?(BIGINT_DECIMAL_REGEX)
         AnyValue.new(BigIntValue.new(digits))
       else
         AnyValue.new(raw)

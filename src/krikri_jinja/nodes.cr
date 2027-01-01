@@ -290,6 +290,10 @@ module KrikriJinja
     end
   end
 
+  # Canonical decimal form of a big integer, shared by BigIntValue's
+  # validation and the wire-format decode in KrikriJinja.from_json_any.
+  BIGINT_DECIMAL_REGEX = /\A-?(0|[1-9]\d*)\z/
+
   class BigIntValue
     getter value : String
 
@@ -298,7 +302,7 @@ module KrikriJinja
     end
 
     def initialize(@value : String)
-      unless @value.matches?(/\A-?(0|[1-9]\d*)\z/)
+      unless @value.matches?(BIGINT_DECIMAL_REGEX)
         raise ArgumentError.new("invalid big integer: #{@value}")
       end
     end
