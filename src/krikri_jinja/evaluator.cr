@@ -2187,15 +2187,15 @@ module KrikriJinja
                when Markup
                  index_subscript(obj, key, raw.value.size.to_i64, strict_always: false) { |pos| AnyValue.new(Markup.new(raw.value[pos].to_s)) }
                when RangeValue
-                 k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
-                 return non_index_subscript(obj, key) unless k.is_a?(Int64)
+                 k = int_key(key)
+                 return non_index_subscript(obj, key) unless k
                  if val = raw.at(k)
                    AnyValue.new(val)
                  else
                    return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
-                 unless (key.raw.as?(Int64) || KrikriJinja.as_int(key.raw)).is_a?(Int64)
+                 unless int_key(key)
                    if name = key.raw.as?(String)
                      if found = raw.field(name)
                        return found
@@ -2205,16 +2205,15 @@ module KrikriJinja
                  end
                  index_subscript(obj, key, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
                when Nil
-                 if (nil_k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw))
+                 if (nil_k = int_key(key))
                    return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
-                 elsif key.raw.is_a?(String) || key.raw.is_a?(Markup)
-                   return @ctx.missing_attribute(obj, key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String))
+                 elsif (name = string_key(key))
+                   return @ctx.missing_attribute(obj, name)
                  else
                    return @ctx.missing_element(obj, stringify(key))
                  end
                else
-                 if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-                   name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+                 if (name = string_key(key))
                    return get_attr(obj, name) || @ctx.missing_attribute(obj, name)
                  end
                  return @ctx.missing_element(obj, stringify(key))
@@ -2229,14 +2228,26 @@ module KrikriJinja
     # context's missing-element undefined. *strict_always* is the
     # engine's `strict_subscripts` flag for that miss.
     private def index_subscript(obj : AnyValue, key : AnyValue, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
-      k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
-      return non_index_subscript(obj, key) unless k.is_a?(Int64)
+      k = int_key(key)
+      return non_index_subscript(obj, key) unless k
       idx = k
       if idx < -size || idx >= size
         return @ctx.missing_element(obj, idx.to_s, strict_always: strict_always)
       end
       pos = (idx < 0 ? size + idx : idx)
       (0 <= pos < size) ? fetch.call(pos.to_i32) : nil
+    end
+
+    private def int_key(key : AnyValue) : Int64?
+      key.raw.as?(Int64) || KrikriJinja.as_int(key.raw)
+    end
+
+    private def string_key(key : AnyValue) : String?
+      raw = key.raw
+      case raw
+      when Markup then raw.value
+      when String then raw
+      end
     end
 
     # Jinja2's `value['name']`: with no such item, the Python method or
@@ -2246,8 +2257,7 @@ module KrikriJinja
     end
 
     private def non_index_subscript(obj : AnyValue, key : AnyValue) : AnyValue
-      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+      if (name = string_key(key))
         return method_subscript(obj, key) || @ctx.missing_attribute(obj, name)
       end
       @ctx.missing_element(obj, stringify(key))
@@ -2256,8 +2266,7 @@ module KrikriJinja
     # The miss for a dict subscript that found no entry: a string key keeps
     # Jinja's missing-attribute wording, any other key is an element miss.
     private def dict_subscript_miss(obj : AnyValue, raw : Hash(String, AnyValue), key : AnyValue) : AnyValue
-      if key.raw.is_a?(String) || key.raw.is_a?(Markup)
-        name = key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String)
+      if (name = string_key(key))
         return @ctx.missing_attribute(obj, name)
       end
       @ctx.missing_element(obj, stringify(key))
@@ -2290,33 +2299,32 @@ module KrikriJinja
       end
 
       case raw = obj.raw
-      when String, Markup, Array, TupleValue, RangeValue, BytesValue
-        step = slice_int_arg(raw_step, expr.line) || 1i64
-        raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
-        start_i = slice_int_arg(raw_start, expr.line)
-        stop_i = slice_int_arg(raw_stop, expr.line)
-        case raw
-        when String
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
-        when Markup
-          idxs = slice_indices(raw.value.size, start_i, stop_i, step)
-          AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
-        when Array
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i] })
-        when TupleValue
-          idxs = slice_indices(raw.items.size, start_i, stop_i, step)
-          AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
-        when BytesValue
-          bytes = raw.bytes
-          idxs = slice_indices(bytes.size, start_i, stop_i, step)
-          result = Bytes.new(idxs.size, 0_u8)
-          idxs.each_with_index { |i, j| result[j] = bytes[i] }
-          AnyValue.new(BytesValue.new(result))
-        else
-          AnyValue.new(raw.as(RangeValue).slice(start_i, stop_i, step))
-        end
+      when String
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.size, start_i, stop_i, step)
+        AnyValue.new(idxs.map { |i| raw[i].to_s }.join)
+      when Markup
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.value.size, start_i, stop_i, step)
+        AnyValue.new(Markup.new(idxs.map { |i| raw.value[i].to_s }.join))
+      when Array
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.size, start_i, stop_i, step)
+        AnyValue.new(idxs.map { |i| raw[i] })
+      when TupleValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        idxs = slice_indices(raw.items.size, start_i, stop_i, step)
+        AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+      when BytesValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        bytes = raw.bytes
+        idxs = slice_indices(bytes.size, start_i, stop_i, step)
+        result = Bytes.new(idxs.size, 0_u8)
+        idxs.each_with_index { |i, j| result[j] = bytes[i] }
+        AnyValue.new(BytesValue.new(result))
+      when RangeValue
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
+        AnyValue.new(raw.slice(start_i, stop_i, step))
       else
         label = KrikriJinja.type_label(obj)
         if @ctx.undefined.strict?
@@ -2325,6 +2333,12 @@ module KrikriJinja
         end
         @ctx.undefined_any
       end
+    end
+
+    private def slice_bounds(raw_step : AnyV, raw_start : AnyV, raw_stop : AnyV, line : Int32) : Tuple(Int64, Int64?, Int64?)
+      step = slice_int_arg(raw_step, line) || 1i64
+      raise TemplateError.new("slice step cannot be zero", line) if step == 0
+      {step, slice_int_arg(raw_start, line), slice_int_arg(raw_stop, line)}
     end
 
     private def slice_int_arg(raw : AnyV, line : Int32) : Int64?
