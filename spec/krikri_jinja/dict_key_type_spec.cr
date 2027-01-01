@@ -7,7 +7,7 @@ require "../spec_helper"
 describe "dict key type fidelity" do
   it "does not let an integer key match the literal string key '1' (TF-030)" do
     assert_equal("", KrikriJinja.render("{{ {'1': 'str-key'}[1] }}"))
-    engine = KrikriJinja::Engine.new(undefined: KrikriJinja::StrictUndefined.new)
+    engine = strict_engine
     err = assert_raises(KrikriJinja::TemplateError) do
       engine.render_string("{{ {'1': 'str-key'}[1] }}", {} of String => KrikriJinja::AnyValue)
     end
@@ -40,7 +40,7 @@ describe "dict key type fidelity" do
     assert_equal("|miss|x", KrikriJinja.render("{{ d[10] }}|{{ d.get(10, 'miss') }}|{{ d[10] | default('x') }}",
       {"d" => host}))
     assert_equal("seven|ten", KrikriJinja.render("{{ d['7'] }}|{{ d['10'] }}", {"d" => host}))
-    strict = KrikriJinja::Engine.new(undefined: KrikriJinja::StrictUndefined.new)
+    strict = strict_engine
     err = assert_raises(KrikriJinja::TemplateError) do
       strict.render_string("{{ d[10] }}", {"d" => host})
     end

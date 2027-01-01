@@ -1,12 +1,5 @@
 require "../spec_helper"
 
-private def error_of(template : String) : String
-  KrikriJinja.render(template)
-  ""
-rescue error : KrikriJinja::TemplateError
-  error.message.to_s
-end
-
 private class HostMethodError < KrikriJinja::TemplateError
   def initialize
     super("no methods in JSON", 0)
@@ -37,7 +30,7 @@ describe "nested call blocks" do
     ["{% macro m() %}{% call m() %}{{ caller() }}{% endcall %}{% endmacro %}{{ m() }}",
      "{% macro m() %}{{ caller() }}{% call m() %}x{% endcall %}{% endmacro %}{% call m() %}y{% endcall %}",
      "{% macro c() %}{{ caller(caller) }}{% endmacro %}{% call(f) c() %}{{ f(f) }}{% endcall %}"].each do |template|
-      assert_includes(error_of(template), "maximum recursion depth exceeded")
+      assert_includes(error_of(template).raw_message, "maximum recursion depth exceeded")
     end
   end
 
@@ -50,13 +43,13 @@ end
 
 describe "macro arguments" do
   it "words argument errors like Jinja2" do
-    assert_includes(error_of("{% macro m() %}{% endmacro %}{{ m(1) }}"), "macro 'm' takes not more than 0 argument(s)")
-    assert_includes(error_of("{% macro m() %}{% endmacro %}{{ m(z=1) }}"), "macro 'm' takes no keyword argument 'z'")
-    assert_includes(error_of("{% macro m() %}{% endmacro %}{% call m() %}{% endcall %}"),
+    assert_includes(error_of("{% macro m() %}{% endmacro %}{{ m(1) }}").raw_message, "macro 'm' takes not more than 0 argument(s)")
+    assert_includes(error_of("{% macro m() %}{% endmacro %}{{ m(z=1) }}").raw_message, "macro 'm' takes no keyword argument 'z'")
+    assert_includes(error_of("{% macro m() %}{% endmacro %}{% call m() %}{% endcall %}").raw_message,
       "macro 'm' was invoked with two values for the special caller argument.")
-    assert_includes(error_of("{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{% endcall %}"),
+    assert_includes(error_of("{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{% endcall %}").raw_message,
       "macro None takes not more than 0 argument(s)")
-    assert_includes(error_of("{% macro m() %}{{ caller() }}{% endmacro %}{{ m() }}"), "No caller defined")
+    assert_includes(error_of("{% macro m() %}{{ caller() }}{% endmacro %}{{ m() }}").raw_message, "No caller defined")
   end
 
   it "exposes the documented attributes of an imported macro" do
@@ -92,8 +85,8 @@ describe "bound methods" do
   end
 
   it "refuses JSON with Python's message or the host's" do
-    assert_includes(error_of("{{ 'a'.upper|tojson }}"), "Object of type builtin_function_or_method is not JSON serializable")
-    assert_includes(error_of("{% for i in [1] %}{{ loop.cycle|tojson }}{% endfor %}"), "Object of type method is not JSON serializable")
+    assert_includes(error_of("{{ 'a'.upper|tojson }}").raw_message, "Object of type builtin_function_or_method is not JSON serializable")
+    assert_includes(error_of("{% for i in [1] %}{{ loop.cycle|tojson }}{% endfor %}").raw_message, "Object of type method is not JSON serializable")
     ["{{ 'a'.upper|tojson }}", "{{ [{'k': 'a'.upper}]|tojson }}"].each do |template|
       assert_raises(HostMethodError) { hooked_engine.render_string(template) }
     end
@@ -105,7 +98,7 @@ describe "bound methods" do
     assert_equal("True False True False False", KrikriJinja.render(
       "{% set l = [] %}{{ 'a'.upper == 'a'.upper }} {{ [].append == [].append }} {{ l.append == l.append }} " \
       "{{ 'a'.upper is sameas 'a'.upper }} {{ l.append is sameas l.append }}"))
-    assert_includes(error_of("{{ ['b'.upper, 'a'.upper]|sort }}"),
+    assert_includes(error_of("{{ ['b'.upper, 'a'.upper]|sort }}").raw_message,
       "'<' not supported between instances of 'builtin_function_or_method' and 'builtin_function_or_method'")
   end
 end

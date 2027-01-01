@@ -6,8 +6,7 @@ require "../spec_helper"
 # verified against Jinja2 3.1.6.
 
 private def render_bool_truthy_strict(source : String)
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV, KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
-  engine.render_string(source, {} of String => KrikriJinja::AnyValue)
+  strict_engine.render_string(source, {} of String => KrikriJinja::AnyValue)
 end
 
 describe "boolean filter options use Python truthiness" do

@@ -11,23 +11,23 @@ require "../spec_helper"
 describe KrikriJinja do
   describe "an else-less inline conditional under strict undefined" do
     it "renders as empty instead of raising" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_equal("--x--y", engine.render_string("--x{{ 'A' if false }}--y"))
       assert_equal("--xB--y", engine.render_string("--x{{ 'B' if true }}--y"))
     end
 
     it "is falsy and not defined" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_equal("FalseN", engine.render_string("{{ ('A' if false) is defined }}{% if ('A' if false) %}Y{% else %}N{% endif %}"))
     end
 
     it "feeds the default filter" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_equal("fallback", engine.render_string("{{ ('A' if false) | default('fallback') }}"))
     end
 
     it "raises on attribute access like Jinja2's base Undefined" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_raises(KrikriJinja::TemplateError) { engine.render_string("{{ ('A' if false).foo }}") }
     end
   end

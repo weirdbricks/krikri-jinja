@@ -36,7 +36,7 @@ describe KrikriJinja do
 
   describe "aggregates over an empty sequence under StrictUndefined" do
     it "raises Jinja's aggregated-item reason for min and max" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       {"min" => "No aggregated item, sequence was empty.",
        "max" => "No aggregated item, sequence was empty."}.each do |filter, message|
         ex = assert_raises(KrikriJinja::TemplateError) do
@@ -47,7 +47,7 @@ describe KrikriJinja do
     end
 
     it "raises Jinja's first/last-item reason for first and last" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       {"first" => "No first item, sequence was empty.",
        "last"  => "No last item, sequence was empty."}.each do |filter, message|
         ex = assert_raises(KrikriJinja::TemplateError) do
@@ -58,7 +58,7 @@ describe KrikriJinja do
     end
 
     it "treats an empty string like an empty sequence for first and last" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       ex = assert_raises(KrikriJinja::TemplateError) { engine.render_string("{{ '' | first }}") }
       assert_equal("No first item, sequence was empty.", ex.raw_message)
       ex = assert_raises(KrikriJinja::TemplateError) { engine.render_string("{{ '' | last }}") }
@@ -66,7 +66,7 @@ describe KrikriJinja do
     end
 
     it "is still caught by the default filter" do
-      engine = KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new)
+      engine = strict_engine
       assert_equal("D", engine.render_string("{{ [] | min | default('D') }}"))
       assert_equal("D", engine.render_string("{{ [] | first | default('D') }}"))
     end

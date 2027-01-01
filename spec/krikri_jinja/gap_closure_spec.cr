@@ -1,9 +1,7 @@
 require "../spec_helper"
 
 private def gap_strict_render(source : String, vars = {} of String => String) : String
-  engine = KrikriJinja::Engine.new(nil, {} of String => KrikriJinja::AnyV,
-    KrikriJinja::LexerOptions.new, false, KrikriJinja::StrictUndefined.new)
-  engine.render_string(source, KrikriJinja.context(vars))
+  strict_engine.render_string(source, KrikriJinja.context(vars))
 end
 
 private def gap_error(source : String, strict = false, vars = {} of String => String) : KrikriJinja::TemplateError

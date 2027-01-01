@@ -9,10 +9,6 @@ private def slice_chain_engine : KrikriJinja::Engine
   KrikriJinja::Engine.new(undefined: KrikriJinja::Undefined.new(chainable: true))
 end
 
-private def slice_strict_engine(chainable : Bool = false) : KrikriJinja::Engine
-  KrikriJinja::Engine.new(nil, undefined: KrikriJinja::StrictUndefined.new(chainable: chainable))
-end
-
 private def slice_error(source : String, engine : KrikriJinja::Engine? = nil) : KrikriJinja::TemplateError
   begin
     if engine
@@ -105,7 +101,7 @@ describe "slice semantics" do
   end
 
   it "keeps a strict chainable Undefined strict when sliced" do
-    engine = slice_strict_engine(chainable: true)
+    engine = strict_engine(chainable: true)
     assert_equal("D", engine.render_string("{{ missing[0:1] | default('D') }}", KrikriJinja.context({} of String => String)))
     assert_equal("False", engine.render_string("{{ missing[0:1] is defined }}", KrikriJinja.context({} of String => String)))
     assert_equal("True", engine.render_string("{{ missing[0:1] is undefined }}", KrikriJinja.context({} of String => String)))
@@ -116,7 +112,7 @@ describe "slice semantics" do
   end
 
   it "raises immediately for a non-chainable strict Undefined slice target" do
-    engine = slice_strict_engine
+    engine = strict_engine()
     ["{{ missing[0:1] }}", "{{ missing[0:1] | default('D') }}", "{{ missing[0:1] is defined }}"].each do |template|
       err = slice_error(template, engine)
       assert_equal("'missing' is undefined", err.raw_message, template)
@@ -143,7 +139,7 @@ describe "slice semantics" do
   end
 
   it "raises the undefined bound's error for a dict slice under strict undefined" do
-    err = slice_error("{{ {'a':1}[nope:] }}", slice_strict_engine)
+    err = slice_error("{{ {'a':1}[nope:] }}", strict_engine())
     assert_equal("'nope' is undefined", err.raw_message)
     assert_equal(KrikriJinja::ErrorKind::Undefined, err.kind)
     assert_equal("nope", err.undefined_name)
@@ -154,7 +150,7 @@ describe "slice semantics" do
     assert_equal("", KrikriJinja.render("{{ 5[nope:] }}"))
     assert_equal("", KrikriJinja.render("{{ none[nope:] }}"))
     ["{{ 5[nope:] }}", "{{ none[nope:] }}", "{{ 5[::0] }}", "{{ none[::0] }}"].each do |template|
-      err = slice_error(template, slice_strict_engine)
+      err = slice_error(template, strict_engine())
       assert_match(/object is not subscriptable/, err.raw_message, template)
       assert_equal(KrikriJinja::ErrorKind::Type, err.kind, template)
     end

@@ -29,15 +29,6 @@ private def raising_test(_v : KrikriJinja::AnyValue, _a : Array(KrikriJinja::Any
     operand_types: ["dict", "list"])
 end
 
-private def error_of(template : String, strict : Bool = false, variables = {} of String => KrikriJinja::AnyValue) : KrikriJinja::TemplateError
-  engine = KrikriJinja::Engine.new(nil,
-    undefined: strict ? KrikriJinja::StrictUndefined.new : KrikriJinja::Undefined.new)
-  engine.render_string(template, variables)
-  raise "expected TemplateError for #{template}"
-rescue err : KrikriJinja::TemplateError
-  err
-end
-
 describe "Python type labels" do
   it "names every value type without Crystal class names" do
     labels = {
