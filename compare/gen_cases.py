@@ -3665,6 +3665,48 @@ add("min max numeric attr", "{{ [[1, 9], [2, 8]] | min(attribute=1) }} {{ [[1, 9
 add("sum numeric attr", "{{ [[1, 9], [2, 8]] | sum(1) }}")
 add("unique numeric attr", "{{ [[1, 'a'], [1, 'b']] | unique(attribute=1) | list | length }}")
 
+# --- issue #88: non-ASCII templates scan by byte offsets ----------------------
+# The expression/literal scanners indexed the source by character, which is
+# quadratic on any template containing non-ASCII (Crystal's String#[] scans
+# char-index-to-byte-index linearly). They now scan by byte offset, the way
+# scan_tag_end already did, while error positions and strip-marker arithmetic
+# stay in character space. These cases pin identical output across the
+# byte/char boundary: multibyte literals (2- to 4-byte UTF-8), escapes around
+# multibyte characters, string literals containing tag closers, Unicode
+# identifiers and whitespace inside tags, comments with apostrophes, line
+# counting across multibyte literals, and error paths (both engines erroring
+# counts as compatible).
+add("byte scan multibyte literal", '{{ "café" }}')
+add("byte scan emoji literal", '{{ "🎉x" }}')
+add("byte scan cjk literal compare", '{% if x == "中文" %}Y{% endif %}', {"x": "中文"})
+add("byte scan multibyte compare", '{% if x == "café" %}Y{% endif %}', {"x": "café"})
+add("byte scan single-quote multibyte", "{% if x == 'hé' %}Y{% endif %}", {"x": "hé"})
+add("byte scan literal with closer", '{% set a = "café %}" %}{{ a }}')
+add("byte scan var literal with closer", '{{ "café }}" }}')
+add("byte scan escaped quote multibyte", r'{% set a = "say \"hé\"" %}{{ a }}')
+add("byte scan backslash multibyte", r'{% set a = "x\\é" %}{{ a }}')
+add("byte scan multiline multibyte literal", '{% set a = "hé\nb" %}{{ a }}')
+add("byte scan all-multibyte ident", '{{ éàü }}', {"éàü": "ok"})
+add("byte scan cjk ident", '{{ 变量 }}', {"变量": 1})
+add("byte scan nbsp around literal", '{{\u00a0"ab"\u00a0}}')
+add("byte scan nbsp around ident", '{{\u00a0värde\u00a0}}', {"värde": 7})
+add("byte scan em space ident", '{{\u2003x\u2003}}', {"x": 1})
+add("byte scan comment apostrophe multibyte", "{# Jinja currently doesn't have é #}Y")
+add("byte scan strip after multibyte", 'é {%- if true %}Y{% endif %}')
+add("byte scan right strip after literal", '{% set a = "é" -%}{{ a }}')
+add("byte scan trim multibyte", '{% if true %}\né{% endif %}', trim_blocks=True)
+add("byte scan dict multibyte", '{{ {"ké": "vé"}["ké"] }}')
+add("byte scan slice multibyte", '{{ "héllo"[1] }}')
+add("byte scan for list multibyte", '{% for i in ["á", "b"] %}{{ i }}{% endfor %}')
+add("byte scan long multibyte literal", '{{ "' + "éa" * 300 + '" }}')
+add("byte scan many tags multibyte", '{% for i in range(60) %}{% if i %}{{ i }}é{% endif %}{% endfor %}')
+add("byte scan multibyte text and value", 'héllo wörld {{ name }}', {"name": "ünïcödé"})
+add("byte scan radix before multibyte", '{{ 0x1é }}')
+add("byte scan digit before multibyte ident", '{{ 1é }}')
+add("byte scan unclosed string multibyte", '{{ "abcé }}')
+add("byte scan unterminated tag multibyte", '{{ "café')
+add("byte scan unexpected char multibyte", '{{ é $ }}')
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

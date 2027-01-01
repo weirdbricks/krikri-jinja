@@ -20406,5 +20406,174 @@
   "name": "unique numeric attr",
   "template": "{{ [[1, 'a'], [1, 'b']] | unique(attribute=1) | list | length }}",
   "data": {}
+ },
+ {
+  "name": "byte scan multibyte literal",
+  "template": "{{ \"caf\u00e9\" }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan emoji literal",
+  "template": "{{ \"\ud83c\udf89x\" }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan cjk literal compare",
+  "template": "{% if x == \"\u4e2d\u6587\" %}Y{% endif %}",
+  "data": {
+   "x": "\u4e2d\u6587"
+  }
+ },
+ {
+  "name": "byte scan multibyte compare",
+  "template": "{% if x == \"caf\u00e9\" %}Y{% endif %}",
+  "data": {
+   "x": "caf\u00e9"
+  }
+ },
+ {
+  "name": "byte scan single-quote multibyte",
+  "template": "{% if x == 'h\u00e9' %}Y{% endif %}",
+  "data": {
+   "x": "h\u00e9"
+  }
+ },
+ {
+  "name": "byte scan literal with closer",
+  "template": "{% set a = \"caf\u00e9 %}\" %}{{ a }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan var literal with closer",
+  "template": "{{ \"caf\u00e9 }}\" }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan escaped quote multibyte",
+  "template": "{% set a = \"say \\\"h\u00e9\\\"\" %}{{ a }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan backslash multibyte",
+  "template": "{% set a = \"x\\\\\u00e9\" %}{{ a }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan multiline multibyte literal",
+  "template": "{% set a = \"h\u00e9\nb\" %}{{ a }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan all-multibyte ident",
+  "template": "{{ \u00e9\u00e0\u00fc }}",
+  "data": {
+   "\u00e9\u00e0\u00fc": "ok"
+  }
+ },
+ {
+  "name": "byte scan cjk ident",
+  "template": "{{ \u53d8\u91cf }}",
+  "data": {
+   "\u53d8\u91cf": 1
+  }
+ },
+ {
+  "name": "byte scan nbsp around literal",
+  "template": "{{\u00a0\"ab\"\u00a0}}",
+  "data": {}
+ },
+ {
+  "name": "byte scan nbsp around ident",
+  "template": "{{\u00a0v\u00e4rde\u00a0}}",
+  "data": {
+   "v\u00e4rde": 7
+  }
+ },
+ {
+  "name": "byte scan em space ident",
+  "template": "{{\u2003x\u2003}}",
+  "data": {
+   "x": 1
+  }
+ },
+ {
+  "name": "byte scan comment apostrophe multibyte",
+  "template": "{# Jinja currently doesn't have \u00e9 #}Y",
+  "data": {}
+ },
+ {
+  "name": "byte scan strip after multibyte",
+  "template": "\u00e9 {%- if true %}Y{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "byte scan right strip after literal",
+  "template": "{% set a = \"\u00e9\" -%}{{ a }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan trim multibyte",
+  "template": "{% if true %}\n\u00e9{% endif %}",
+  "data": {},
+  "env": {
+   "trim_blocks": true
+  }
+ },
+ {
+  "name": "byte scan dict multibyte",
+  "template": "{{ {\"k\u00e9\": \"v\u00e9\"}[\"k\u00e9\"] }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan slice multibyte",
+  "template": "{{ \"h\u00e9llo\"[1] }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan for list multibyte",
+  "template": "{% for i in [\"\u00e1\", \"b\"] %}{{ i }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "byte scan long multibyte literal",
+  "template": "{{ \"\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\u00e9a\" }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan many tags multibyte",
+  "template": "{% for i in range(60) %}{% if i %}{{ i }}\u00e9{% endif %}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "byte scan multibyte text and value",
+  "template": "h\u00e9llo w\u00f6rld {{ name }}",
+  "data": {
+   "name": "\u00fcn\u00efc\u00f6d\u00e9"
+  }
+ },
+ {
+  "name": "byte scan radix before multibyte",
+  "template": "{{ 0x1\u00e9 }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan digit before multibyte ident",
+  "template": "{{ 1\u00e9 }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan unclosed string multibyte",
+  "template": "{{ \"abc\u00e9 }}",
+  "data": {}
+ },
+ {
+  "name": "byte scan unterminated tag multibyte",
+  "template": "{{ \"caf\u00e9",
+  "data": {}
+ },
+ {
+  "name": "byte scan unexpected char multibyte",
+  "template": "{{ \u00e9 $ }}",
+  "data": {}
  }
 ]
