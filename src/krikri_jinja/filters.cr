@@ -1496,21 +1496,18 @@ module KrikriJinja
   end
 
   private def self.urlencode_pair!(item : AnyValue) : Array(AnyValue)
-    pair = urlencode_pair_elements(item)
-    if pair.size < 2
-      raise TemplateError.new("not enough values to unpack (expected 2, got #{pair.size})", 0, kind: ErrorKind::Runtime)
-    elsif pair.size > 2
-      raise TemplateError.new("too many values to unpack (expected 2)", 0, kind: ErrorKind::Runtime)
-    end
-    pair
-  end
-
-  private def self.urlencode_pair_elements(item : AnyValue) : Array(AnyValue)
-    case raw = item.raw
-    when Undefined
-      raise TemplateError.new(KrikriJinja.undefined_message(raw), 0, kind: ErrorKind::Undefined)
-    else
-      to_iterable(item, unpack: true)
+    unpack_pair(item) do |kind, entry, size|
+      case kind
+      when :undefined
+        TemplateError.new(KrikriJinja.undefined_message(entry.raw.as(Undefined)), 0, kind: ErrorKind::Undefined)
+      when :not_sequence
+        label = KrikriJinja.type_label(entry)
+        TemplateError.new("cannot unpack non-iterable #{label} object", 0, kind: ErrorKind::Type, operand_types: [label])
+      when :too_few
+        TemplateError.new("not enough values to unpack (expected 2, got #{size})", 0, kind: ErrorKind::Runtime)
+      else
+        TemplateError.new("too many values to unpack (expected 2)", 0, kind: ErrorKind::Runtime)
+      end
     end
   end
 

@@ -124,15 +124,16 @@ module KrikriJinja
     when Undefined
       raise KrikriJinja.undefined_error(raw)
     else
-      items = KrikriJinja.to_iterable(arg)
-      items.each_with_index do |pair, i|
-        if (praw = pair.raw).is_a?(Undefined)
-          raise KrikriJinja.undefined_error(praw)
-        end
-        elems = KrikriJinja.to_iterable(pair,
-          not_iterable: "cannot convert dictionary update sequence element ##{i} to a sequence")
-        unless elems.size == 2
-          raise TemplateError.new("dictionary update sequence element ##{i} has length #{elems.size}; 2 is required", 0, kind: ErrorKind::Runtime)
+      KrikriJinja.to_iterable(arg).each_with_index do |pair, i|
+        elems = KrikriJinja.unpack_pair(pair) do |kind, item, size|
+          case kind
+          when :undefined
+            KrikriJinja.undefined_error(item.raw.as(Undefined))
+          when :not_sequence
+            TemplateError.new("cannot convert dictionary update sequence element ##{i} to a sequence", 0, kind: ErrorKind::Type)
+          else
+            TemplateError.new("dictionary update sequence element ##{i} has length #{size}; 2 is required", 0, kind: ErrorKind::Runtime)
+          end
         end
         pairs << {KrikriJinja.dict_key_literal(elems[0]), elems[1]}
       end

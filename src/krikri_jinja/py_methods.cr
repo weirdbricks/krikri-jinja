@@ -991,14 +991,15 @@ module KrikriJinja
           mapping.each { |key, value| raw[key] = value }
         else
           iterable(other).each_with_index do |pair, i|
-            case pair.raw
-            when Array, TupleValue, String, Markup, Hash, GeneratorValue
-              items = KrikriJinja.to_iterable(pair)
-            else
-              fail("cannot convert dictionary update sequence element ##{i} to a sequence")
+            elems = KrikriJinja.unpack_pair(pair) do |kind, _item, size|
+              case kind
+              when :undefined, :not_sequence
+                fail("cannot convert dictionary update sequence element ##{i} to a sequence")
+              else
+                fail("dictionary update sequence element ##{i} has length #{size}; 2 is required")
+              end
             end
-            fail("dictionary update sequence element ##{i} has length #{items.size}; 2 is required") unless items.size == 2
-            raw[KrikriJinja.dict_assign_key(raw, hashable!(items[0]))] = items[1]
+            raw[KrikriJinja.dict_assign_key(raw, hashable!(elems[0]))] = elems[1]
           end
         end
       end
