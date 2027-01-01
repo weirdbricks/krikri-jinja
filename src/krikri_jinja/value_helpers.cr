@@ -630,10 +630,24 @@ module KrikriJinja
       (x <=> y) || 0
     elsif x.is_a?(Float64) && y.is_a?(Float64)
       (x <=> y) || 0
-    elsif x.is_a?(Int64) && y.is_a?(Float64)
-      (x.to_f64 <=> y) || 0
-    elsif x.is_a?(Float64) && y.is_a?(Int64)
-      (x <=> y.to_f64) || 0
+    elsif (x.is_a?(Int64) && y.is_a?(Float64)) || (x.is_a?(Float64) && y.is_a?(Int64))
+      if x.is_a?(Int64)
+        xi, yf = x, y.as(Float64)
+      else
+        xi, yf = y.as(Int64), x.as(Float64)
+      end
+      # python int/float ordering is exact; large integral floats are not
+      # exactly representable, so order through the float's exact value
+      order = if yf == yf.trunc && yf.abs >= 9007199254740992.0
+                begin
+                  (xi <=> yf.to_i64) || 0
+                rescue OverflowError
+                  yf > 0 ? -1 : 1
+                end
+              else
+                (xi.to_f64 <=> yf) || 0
+              end
+      x.is_a?(Int64) ? order : -order
     elsif x.is_a?(String) && y.is_a?(String)
       (x <=> y) || 0
     elsif x.is_a?(Markup) && y.is_a?(String)
