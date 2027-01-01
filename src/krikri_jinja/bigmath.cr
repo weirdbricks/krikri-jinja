@@ -34,7 +34,7 @@ module KrikriJinja
         j -= 1
       end
       mag = sum.reverse.join
-      mag = mag.sub(/\A0+(?=\d)/, "")
+      mag = mag.sub(/\A0+(\d)/) { $1 }
       na ? "-#{mag}" : mag
     else
       neg = big_cmp(da, db) < 0
@@ -57,7 +57,7 @@ module KrikriJinja
         i -= 1
         j -= 1
       end
-      mag = diff.reverse.join.sub(/\A0+(?=\d)/, "")
+      mag = diff.reverse.join.sub(/\A0+(\d)/) { $1 }
       mag = "0" if mag.empty?
       (neg ^ na) ? "-#{mag}" : mag
     end
@@ -124,7 +124,7 @@ module KrikriJinja
       i -= 1
       j -= 1
     end
-    mag = diff.reverse.join.sub(/\A0+(?=\d)/, "")
+    mag = diff.reverse.join.sub(/\A0+(\d)/) { $1 }
     mag.empty? ? "0" : mag
   end
 
