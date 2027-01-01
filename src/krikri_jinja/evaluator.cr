@@ -1152,7 +1152,7 @@ module KrikriJinja
         if fname = node.filter_name
           f = @ctx.filter(fname) ||
               raise KrikriJinja.unknown_name_error("filter", fname, node.line)
-          args, kwargs = eval_call_arguments(node.filter_args, node.filter_kwargs)
+          args, kwargs = eval_call_arguments(node.filter_args.not_nil!, node.filter_kwargs.not_nil!)
           rendered = stringify(f.call(AnyValue.new(Markup.new(rendered)), args, kwargs, @ctx))
           @ctx[node.targets.first] = KrikriJinja.markup_wrap(@ctx.autoescape, rendered)
         elsif native = native_captured_value(chunks, saw_literal)
@@ -1199,7 +1199,9 @@ module KrikriJinja
 
     private def render_call(node : Nodes::CallNode)
       @ctx.output_counts.try(&.note_result_node)
-      caller_value = node.body.try { |body| AnyValue.new(CallerCallable.new(body, @ctx, node.call_params, @engine)) }
+      caller_value = node.body.try do |body|
+        AnyValue.new(CallerCallable.new(body, @ctx, node.call_params || [] of Tuple(String, ExprNode?), @engine))
+      end
       call = Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line)
       @out << stringify(eval_call(call, caller_value))
     end

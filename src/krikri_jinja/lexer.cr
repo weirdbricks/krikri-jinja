@@ -184,9 +184,7 @@ module KrikriJinja
     def initialize(source : String, @options : LexerOptions = LexerOptions.new)
       src : String = source
       # jinja normalizes \r\n and \r to \n when reading the source.
-      if src.includes?('\r')
-        src = src.gsub("\r\n", "\n").gsub('\r', '\n')
-      end
+      src = src.gsub(/\r\n?/, "\n") if src.includes?('\r')
       # keep_trailing_newline: by default one trailing newline is removed,
       # matching the documented environment default.
       if !@options.keep_trailing_newline && src.ends_with?('\n')
@@ -299,14 +297,20 @@ module KrikriJinja
       depth = 0
       byte_start = src.char_index_to_byte_index(start)
       return {nil, false, false} unless byte_start.is_a?(Int32)
+      # The closer-found result at byte index `i`: the content end, dropping a
+      # `-` strip marker that sits directly before the closer, plus the strip
+      # and KEEP marker flags.
+      found = ->(i : Int32) {
+        rs = i > byte_start && p[i - 1] == '-'.ord
+        rp = !rs && i > byte_start && p[i - 1] == '+'.ord
+        char_i = src.byte_index_to_char_index(i).not_nil!
+        {rs ? char_i - 1 : char_i, rs, rp}
+      }
       if comment
         i = byte_start
         while i < src_size
           if bytes_match?(p, src_size, i, d, dsize)
-            rs = i > byte_start && p[i - 1] == '-'.ord
-            rp = !rs && i > byte_start && p[i - 1] == '+'.ord
-            char_i = src.byte_index_to_char_index(i).not_nil!
-            return {rs ? char_i - 1 : char_i, rs, rp}
+            return found.call(i)
           end
           i += 1
         end
@@ -332,18 +336,12 @@ module KrikriJinja
             i += 1
           else
             if bytes_match?(p, src_size, i, d, dsize)
-              rs = i > byte_start && p[i - 1] == '-'.ord
-              rp = !rs && i > byte_start && p[i - 1] == '+'.ord
-              char_i = src.byte_index_to_char_index(i).not_nil!
-              return {rs ? char_i - 1 : char_i, rs, rp}
+              return found.call(i)
             end
             i += 1
           end
         elsif bytes_match?(p, src_size, i, d, dsize)
-          rs = i > byte_start && p[i - 1] == '-'.ord
-          rp = !rs && i > byte_start && p[i - 1] == '+'.ord
-          char_i = src.byte_index_to_char_index(i).not_nil!
-          return {rs ? char_i - 1 : char_i, rs, rp}
+          return found.call(i)
         else
           i += 1
         end
@@ -682,7 +680,7 @@ module KrikriJinja
         case ch
         when '(', ')', '[', ']', '{', '}', ',', ':', '.', '%', '~'
           balance_bracket(brackets, ch, line)
-          toks << Token.new(TokenType::Op, ch.to_s, line)
+          toks << Token.new(TokenType::Op, op_string(ch), line)
           i += 1
           prev_was_dot = ch == '.'
         when '+', '-', '*', '/', '>', '<', '=', '!', '|'
@@ -690,10 +688,16 @@ module KrikriJinja
           i = read_operator(src, i, toks, line)
           prev_was_dot = false
         when '"', '\''
-          unexpected_char(ch, char_offset(src, offset, i), line) unless string_closed?(src, i)
-          start = i
-          i = verbatim_strings ? read_verbatim_string(src, i, toks, line) : read_string(src, i, toks, line)
-          line += src.byte_slice(start, i - start).count('\n')
+          if close = Lexer.scan_quoted_string(src, i)
+            raw = src.byte_slice(i + 1, close - i - 1)
+            value = verbatim_strings ? raw : KrikriJinja.decode_literal(raw, strict: true, line: line)
+            end_i = close + 1
+            line += src.byte_slice(i, end_i - i).count('\n')
+            toks << Token.new(TokenType::String, value, line)
+            i = end_i
+          else
+            unexpected_char(ch, char_offset(src, offset, i), line)
+          end
           prev_was_dot = false
         when .number?
           i = read_number(src, i, toks, line, after_dot: prev_was_dot)
@@ -710,7 +714,7 @@ module KrikriJinja
       return if brackets.empty? || !closer
       closer.each_char do |char|
         balance_bracket(brackets, char, line)
-        toks << Token.new(TokenType::Op, char.to_s, line)
+        toks << Token.new(TokenType::Op, op_string(char), line)
       end
     end
 
@@ -744,8 +748,32 @@ module KrikriJinja
       raise KrikriJinja.syntax_error("unexpected char #{shown} at #{at}", line)
     end
 
-    private def string_closed?(src : String, start : Int32) : Bool
-      !Lexer.scan_quoted_string(src, start).nil?
+    # The interned string for a single-character operator token: Char#to_s
+    # would allocate a fresh String per token.
+    private def op_string(ch : Char) : String
+      case ch
+      when '(' then "("
+      when ')' then ")"
+      when '[' then "["
+      when ']' then "]"
+      when '{' then "{"
+      when '}' then "}"
+      when ',' then ","
+      when ':' then ":"
+      when '.' then "."
+      when '%' then "%"
+      when '~' then "~"
+      when '+' then "+"
+      when '-' then "-"
+      when '*' then "*"
+      when '/' then "/"
+      when '>' then ">"
+      when '<' then "<"
+      when '=' then "="
+      when '!' then "!"
+      when '|' then "|"
+      else          ch.to_s
+      end
     end
 
     private def read_operator(src, i, toks, line) : Int32
@@ -766,31 +794,9 @@ module KrikriJinja
       elsif a == '<'.ord && b == '='.ord
         toks << Token.new(TokenType::Op, "<=", line); i + 2
       else
-        toks << Token.new(TokenType::Op, a.unsafe_chr.to_s, line)
+        toks << Token.new(TokenType::Op, op_string(a.unsafe_chr), line)
         i + 1
       end
-    end
-
-    # A backslash still pairs with the next byte, so an escaped quote does
-    # not end the literal, but both bytes are kept as written.
-    private def read_verbatim_string(src, i, toks, line) : Int32
-      close = Lexer.scan_quoted_string(src, i)
-      if close
-        toks << Token.new(TokenType::String, src.byte_slice(i + 1, close - i - 1), line)
-        close + 1
-      else
-        toks << Token.new(TokenType::String, src.byte_slice(i + 1, src.bytesize - i - 1), line)
-        src.bytesize
-      end
-    end
-
-    private def read_string(src, i, toks, line) : Int32
-      start = i + 1
-      close = Lexer.scan_quoted_string(src, i)
-      raw = close ? src.byte_slice(start, close - start) : src.byte_slice(start, src.bytesize - start)
-      toks << Token.new(TokenType::String,
-        KrikriJinja.decode_literal(raw, strict: true, line: line), line)
-      close ? close + 1 : src.bytesize
     end
 
     private def read_number(src, i, toks, line, after_dot = false) : Int32
@@ -800,46 +806,30 @@ module KrikriJinja
       # After a `.` operator the literal is always an integer subscript
       # target, never a float - `a.0.0` is two subscripts, not `a.0.0`
       # the float. The hex/octal/binary forms stay valid there.
-      if p[i] == '0'.ord && i + 2 < n
-        radix = char_at_byte(src, i + 1)
-        if radix_digit?(radix, char_at_byte(src, i + 2))
-          kind = radix.downcase.to_s
-          i += 2
-          allowed = case kind
-                    when "x" then "0123456789abcdefABCDEF"
-                    when "o" then "01234567"
-                    else          "01"
-                    end
-          while i < n
-            ch = char_at_byte(src, i)
-            break unless allowed.includes?(ch)
-            i += ch.bytesize
-          end
-          # Pass the raw text through untouched: converting here with
-          # to_i64 would raise a bare ArgumentError on literals wider than
-          # Int64. The parser funnels every int literal through
-          # BigIntValue.parse / parse_radix instead.
-          toks << Token.new(TokenType::Int, src.byte_slice(start, i - start), line)
-          return i
+      if p[i] == '0'.ord && i + 2 < n && (info = KrikriJinja.radix_info(char_at_byte(src, i + 1))) &&
+         info[1].includes?(char_at_byte(src, i + 2))
+        digits = info[1]
+        i += 2
+        while i < n
+          ch = char_at_byte(src, i)
+          break unless digits.includes?(ch)
+          i += ch.bytesize
         end
+        # Pass the raw text through untouched: converting here with
+        # to_i64 would raise a bare ArgumentError on literals wider than
+        # Int64. The parser funnels every int literal through
+        # BigIntValue.parse / parse_radix instead.
+        toks << Token.new(TokenType::Int, src.byte_slice(start, i - start), line)
+        return i
       end
       while i < n
         ch = char_at_byte(src, i)
         break unless ch.number? || ch == '_'
         i += ch.bytesize
       end
-      if !after_dot && i < n && (p[i] == 'e'.ord || p[i] == 'E'.ord)
-        j = i + 1
-        j += 1 if j < n && (p[j] == '+'.ord || p[j] == '-'.ord)
-        if j < n && char_at_byte(src, j).number?
-          while j < n
-            ch = char_at_byte(src, j)
-            break unless ch.number?
-            j += ch.bytesize
-          end
-          toks << Token.new(TokenType::Float, src.byte_slice(start, j - start), line)
-          return j
-        end
+      if !after_dot && (exp = exponent_end(src, i))
+        toks << Token.new(TokenType::Float, src.byte_slice(start, exp - start), line)
+        return exp
       end
       if !after_dot && i < n && p[i] == '.'.ord && i + 1 < n && char_at_byte(src, i + 1).number?
         i += 1
@@ -849,18 +839,7 @@ module KrikriJinja
           i += ch.bytesize
         end
         # scientific notation: 1e3, 2.5E-2
-        if i < n && (p[i] == 'e'.ord || p[i] == 'E'.ord)
-          j = i + 1
-          j += 1 if j < n && (p[j] == '+'.ord || p[j] == '-'.ord)
-          if j < n && char_at_byte(src, j).number?
-            while j < n
-              ch = char_at_byte(src, j)
-              break unless ch.number?
-              j += ch.bytesize
-            end
-            i = j
-          end
-        end
+        i = exponent_end(src, i) || i
         toks << Token.new(TokenType::Float, src.byte_slice(start, i - start), line)
       else
         i = integer_end(src, start)
@@ -869,13 +848,21 @@ module KrikriJinja
       i
     end
 
-    private def radix_digit?(radix : Char, digit : Char) : Bool
-      case radix.downcase
-      when 'x' then digit.hex?
-      when 'o' then '0' <= digit <= '7'
-      when 'b' then digit == '0' || digit == '1'
-      else          false
+    # End of a valid exponent (`e12`, `E+3`, `e-3`) starting at byte `i`,
+    # or nil when no exponent follows.
+    private def exponent_end(src : String, i : Int32) : Int32?
+      p = src.to_unsafe
+      n = src.bytesize
+      return unless i < n && (p[i] == 'e'.ord || p[i] == 'E'.ord)
+      j = i + 1
+      j += 1 if j < n && (p[j] == '+'.ord || p[j] == '-'.ord)
+      return unless j < n && char_at_byte(src, j).number?
+      while j < n
+        ch = char_at_byte(src, j)
+        break unless ch.number?
+        j += ch.bytesize
       end
+      j
     end
 
     # Jinja2's integer literal is `[1-9](_?\d)*|0(_?0)*`: what follows starts

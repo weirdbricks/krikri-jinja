@@ -29,11 +29,7 @@ module KrikriJinja
     end
 
     private def store(target : TargetSpec) : Nil
-      if children = target.children
-        children.each { |child| store(child) }
-      else
-        store(target.name)
-      end
+      target.leaf_names.each { |leaf| store(leaf) }
     end
 
     private def node(n : Nodes::Node) : Nil
@@ -72,8 +68,8 @@ module KrikriJinja
     private def set_node(n : Nodes::SetNode) : Nil
       if body = n.body
         nodes(body)
-        n.filter_args.each { |a| expr(a) }
-        n.filter_kwargs.each { |(_, v)| expr(v) }
+        exprs(n.filter_args)
+        pairs(n.filter_kwargs)
       else
         expr(n.expr)
       end
@@ -91,19 +87,20 @@ module KrikriJinja
 
     private def call_node(n : Nodes::CallNode) : Nil
       expr(n.macro_expr)
-      n.args.each { |a| expr(a) }
-      n.kwargs.each { |(_, v)| expr(v) }
-      nodes(n.body) unless n.call_params.includes?(@name)
+      exprs(n.args)
+      pairs(n.kwargs)
+      params = n.call_params
+      nodes(n.body) unless params && params.includes?(@name)
     end
 
     private def with_node(n : Nodes::WithNode) : Nil
-      n.bindings.each { |(_, value)| expr(value) }
+      pairs(n.bindings)
       n.bindings.each { |(bound, _)| store(bound) }
       nodes(n.body)
     end
 
     private def trans_node(n : Nodes::TransNode) : Nil
-      n.args.each { |(_, value)| expr(value) }
+      pairs(n.args)
       nodes(n.body)
       nodes(n.plural)
     end
@@ -113,11 +110,13 @@ module KrikriJinja
       n.names.each { |(_, bound)| store(bound) }
     end
 
-    private def exprs(list : Array(ExprNode)) : Nil
+    private def exprs(list : Array(ExprNode)?) : Nil
+      return unless list
       list.each { |e| expr(e) }
     end
 
-    private def pairs(list : Array(Tuple(String, ExprNode))) : Nil
+    private def pairs(list : Array(Tuple(String, ExprNode))?) : Nil
+      return unless list
       list.each { |(_, e)| expr(e) }
     end
 
