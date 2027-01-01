@@ -13,7 +13,7 @@ just test             # unit/integration suite (646 tests, in spec/), parallel a
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
-./compare/run.sh      # differential test vs real Jinja2 (2,957 cases); exits nonzero on divergence
+./compare/run.sh      # differential test vs real Jinja2 (2,966 cases); exits nonzero on divergence
 ```
 
 - The suite runs on **minitest.cr**, not Crystal's built-in Spec (migrated 2026-09-27). `just test` builds with `-Dpreview_mt` and runs `CRYSTAL_WORKERS=4 ... --parallel 4`; see the `justfile` for the raw commands if you need to run outside `just`.
