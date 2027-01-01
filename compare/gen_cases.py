@@ -165,6 +165,9 @@ add("is not", "{{ 1 is not odd }} {{ none is not defined }}")
 add("in test", "{{ 1 is in [1,2] }} {{ 'a' is in 'abc' }}")
 add("upper lower tests", "{{ 'AA' is upper }} {{ 'aa' is lower }} {{ 'AA' is lower }}")
 add("escaped test", "{{ x is escaped }}", {"x": None})
+add("test paren args", "{{ 9 is divisibleby(3) }} {{ 4 is divisibleby(2) }}")
+add("test star args", "{{ 9 is divisibleby(*[3]) }} {{ 10 is divisibleby(*[2]) }}")
+add("test arg after kwarg", "{{ 1 is eq(1, x=2, 3) }}")
 
 # --- statements ----------------------------------------------------------
 add("if elif else", "{% if x == 1 %}one{% elif x == 2 %}two{% else %}many{% endif %}", {"x": 2})

@@ -369,8 +369,7 @@ module KrikriJinja
     private def parse_param_list : Array(Tuple(String, ExprNode?))
       expect_op("(")
       params = [] of Tuple(String, ExprNode?)
-      loop do
-        break if accept_op(")")
+      parse_comma_list(")") do
         tok = current
         pname = expect_name
         default = nil
@@ -380,11 +379,6 @@ module KrikriJinja
           fail("non-default argument follows default argument", tok.line)
         end
         params << {pname, default}
-        unless expect_separator(")")
-          expect_op(")")
-          break
-        end
-        break if accept_op(")")
       end
       params
     end
@@ -888,23 +882,7 @@ module KrikriJinja
         args << parse_postfix_no_filter
       end
       if accept_op("(")
-        loop do
-          break if accept_op(")")
-          if current.type == TokenType::Ident && peek(1).type == TokenType::Op &&
-             peek(1).value == "="
-            k = current.value
-            advance
-            advance
-            kwargs << {k, parse_expression}
-          else
-            args << parse_expression
-          end
-          unless expect_separator(")")
-            expect_op(")")
-            break
-          end
-          break if accept_op(")")
-        end
+        parse_comma_list(")") { parse_call_arg(args, kwargs) }
       end
       node = Nodes::TestNode.new(name, args, kwargs, left, negated, left.line)
       @features << node
@@ -1177,32 +1155,53 @@ module KrikriJinja
     private def parse_call_args_until_close : Tuple(Array(ExprNode), Array(Tuple(String, ExprNode)))
       args = [] of ExprNode
       kwargs = [] of Tuple(String, ExprNode)
+      parse_comma_list(")") { parse_call_arg(args, kwargs) }
+      {args, kwargs}
+    end
+
+    # One item of a call or test argument list: `*expr`/`**expr` unpacking, a
+    # `name=expr` keyword, or a positional expression. Calls and tests share
+    # the item grammar - positional-after-keyword guard included - because
+    # real Jinja2 binds both with it (live-verified: `f(1, k=2, 3)` and
+    # `1 is eq(1, k=2, 3)` fail alike with "invalid syntax for function call
+    # expression", and `is divisibleby(*[3])` unpacks like a filter's).
+    private def parse_call_arg(args : Array(ExprNode), kwargs : Array(Tuple(String, ExprNode))) : Nil
+      if current.type == TokenType::Op && current.value == "*"
+        advance
+        args << Nodes::UnaryOpNode.new("*", parse_expression, current.line)
+      elsif current.type == TokenType::Op && current.value == "**"
+        advance
+        args << Nodes::UnaryOpNode.new("**", parse_expression, current.line)
+      elsif current.type == TokenType::Ident && peek(1).type == TokenType::Op && peek(1).value == "=" &&
+            !{"true", "false", "True", "False", "none", "None"}.includes?(current.value)
+        k = current.value
+        advance
+        advance
+        kwargs << {k, parse_expression}
+      elsif !kwargs.empty?
+        fail("invalid syntax for function call expression", current.line)
+      else
+        args << parse_expression
+      end
+    end
+
+    # The shared "comma-separated list up to a closer" loop: the block parses
+    # each item, a trailing comma before the closer is allowed, and a missing
+    # separator or closer is reported through `expect_separator`/`expect_op`
+    # in Jinja2's wording. Parenthesized tuples in `parse_primary` keep their
+    # own comma-first loop: real Jinja2 reports a missing separator there at
+    # the closer (`{{ (1 2) }}` -> "expected token ')', got 'integer'", unlike
+    # `{{ [1 2] }}` -> "expected token ',', got 'integer'").
+    private def parse_comma_list(closer : String, &) : Nil
       loop do
-        break if accept_op(")")
-        if current.type == TokenType::Op && current.value == "*"
-          advance
-          args << Nodes::UnaryOpNode.new("*", parse_expression, current.line)
-        elsif current.type == TokenType::Op && current.value == "**"
-          advance
-          args << Nodes::UnaryOpNode.new("**", parse_expression, current.line)
-        elsif current.type == TokenType::Ident && peek(1).type == TokenType::Op && peek(1).value == "=" &&
-              !{"true", "false", "True", "False", "none", "None"}.includes?(current.value)
-          k = current.value
-          advance
-          advance
-          kwargs << {k, parse_expression}
-        elsif !kwargs.empty?
-          fail("invalid syntax for function call expression", current.line)
-        else
-          args << parse_expression
-        end
-        unless expect_separator(")")
-          expect_op(")")
+        break if accept_op(closer)
+        yield
+        unless expect_separator(closer)
+          expect_op(closer)
           break
         end
-        break if accept_op(")")
+        break if accept_op(closer)
       end
-      {args, kwargs}
     end
 
     # Int literal tokens carry their raw text: decimal digits, or a
@@ -1285,32 +1284,18 @@ module KrikriJinja
         when "["
           advance
           items = [] of ExprNode
-          loop do
-            break if accept_op("]")
-            items << parse_expression
-            unless expect_separator("]")
-              expect_op("]")
-              break
-            end
-            break if accept_op("]")
-          end
+          parse_comma_list("]") { items << parse_expression }
           Nodes::ListExprNode.new(items, line)
         when "{"
           advance
           keys = [] of ExprNode
           values = [] of ExprNode
-          loop do
-            break if accept_op("}")
+          parse_comma_list("}") do
             k = parse_expression
             expect_op(":")
             v = parse_expression
             keys << k
             values << v
-            unless expect_separator("}")
-              expect_op("}")
-              break
-            end
-            break if accept_op("}")
           end
           Nodes::DictExprNode.new(keys, values, line)
         else
