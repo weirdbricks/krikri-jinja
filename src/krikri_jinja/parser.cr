@@ -859,15 +859,6 @@ module KrikriJinja
           op = "not in"
           advance
           advance
-        elsif tok.type == TokenType::Ident && tok.value == "is"
-          advance
-          left = parse_test(left)
-          # filters may follow a test: `x is odd | string`
-          while current.type == TokenType::Op && current.value == "|"
-            advance
-            left = parse_filter_call(left)
-          end
-          next
         else
           break
         end
@@ -1134,16 +1125,6 @@ module KrikriJinja
         end
       end
       expr
-    end
-
-    private def parse_filter_call(left : ExprNode) : ExprNode
-      name = expect_name
-      args = [] of ExprNode
-      kwargs = [] of Tuple(String, ExprNode)
-      if accept_op("(")
-        args, kwargs = parse_call_args_until_close
-      end
-      filter_node(name, args, kwargs, left, left.line)
     end
 
     private def filter_node(name : String, args : Array(ExprNode), kwargs : Array(Tuple(String, ExprNode)),
