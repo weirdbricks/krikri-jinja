@@ -897,30 +897,9 @@ module KrikriJinja
   end
   register_filter("filesizeformat") do |v, args, kwargs, _c|
     binary = bool_option(kwargs["binary"]? || args[0]?)
-    bytes = v.raw.as?(Int64) || v.raw.as?(Float64) ||
-            (v.raw.is_a?(Bool) ? (v.raw.as(Bool) ? 1i64 : 0i64) : nil) ||
-            v.raw.as?(BigIntValue)
-    unless bytes
-      if (str = v.raw.as?(String)) || (str = v.raw.as?(Markup).try(&.value))
-        stripped = str.strip
-        if big_int_string?(stripped)
-          bytes = BigIntValue.parse(stripped)
-        elsif (f = stripped.to_f64?)
-          # Keep the float intact: Jinja2 tests `bytes == 1` and divides the
-          # float through the unit loop rather than truncating it to an int.
-          bytes = f
-        else
-          raise TemplateError.new("could not convert string to float: #{KrikriJinja.py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
-        end
-      end
-    end
-    unless bytes
-      raise TemplateError.new("float() argument must be a string or a real number, not '#{KrikriJinja.type_label(v)}'",
-        0, kind: ErrorKind::Type)
-    end
     base = binary ? 1024i64 : 1000i64
     prefixes = binary ? ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"] : ["kB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
-    AnyValue.new(KrikriJinja.filesizeformat(bytes, base, prefixes, binary))
+    AnyValue.new(KrikriJinja.filesizeformat(v.raw, base, prefixes, binary))
   end
   register_filter("format") do |v, args, kwargs, _c|
     # Jinja2's do_format: mixing the two forms is its own FilterArgumentError,

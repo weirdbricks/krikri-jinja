@@ -141,7 +141,7 @@ module KrikriJinja
         raise TemplateError.new("could not convert string to float: #{py_repr_string(stripped)}", 0, kind: ErrorKind::Runtime)
       end
     else
-      raise TemplateError.new("filesizeformat expects a number", 0)
+      raise TemplateError.new("float() argument must be a string or a real number, not '#{type_label(raw)}'", 0, kind: ErrorKind::Type)
     end
 
     return "1 Byte" if singular
