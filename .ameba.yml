@@ -20,12 +20,13 @@ Naming/BlockParameterName:
 Lint/NotNil:
   Enabled: false
 
-# The parser and evaluator are flat dispatch tables: one `case` arm per token or
+# The lexer and evaluator are flat dispatch tables: one `case` arm per token or
 # node kind, so a normal threshold flags the grammar itself. 40 leaves room for
-# ordinary code; the seven existing dispatchers that exceed it (lexer tokenizing,
-# parser `multiply`, filter `string_method`/`get_attr`, value equality/ordering)
-# each carry an inline `# ameba:disable Metrics/CyclomaticComplexity`, and new
-# code is still measured. One `while true` in the evaluator keeps an inline
+# ordinary code; the nine existing sites that exceed it (lexer `scan_template`
+# and `read_number`, evaluator `add`, `multiply` and `eval_getitem`, filter
+# `get_attr`, string-escape decoding, value equality/ordering) each carry an
+# inline `# ameba:disable Metrics/CyclomaticComplexity`, and new code is
+# still measured. One `while true` in the evaluator keeps an inline
 # `Style/WhileTrue` exception for the same reason: `loop do` would scope its
 # loop-local `parent` away.
 Metrics/CyclomaticComplexity:

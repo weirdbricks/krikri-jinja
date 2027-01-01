@@ -9,11 +9,11 @@ The primary consumer is the krikri-playbook project.
 ## Commands
 
 ```bash
-just test             # unit/integration suite (340 tests, in spec/), parallel across 4 cores
+just test             # unit/integration suite (646 tests, in spec/), parallel across 4 cores
 just test-serial       # same suite, single-threaded (bisect: real bug vs. parallel-run race)
 just lint             # build ameba and lint the whole repo (must stay clean)
 just format           # crystal tool format over src/, spec/, bench/, compare/
-./compare/run.sh      # differential test vs real Jinja2 (2052 cases); exits nonzero on divergence
+./compare/run.sh      # differential test vs real Jinja2 (2,957 cases); exits nonzero on divergence
 ```
 
 - The suite runs on **minitest.cr**, not Crystal's built-in Spec (migrated 2026-09-27). `just test` builds with `-Dpreview_mt` and runs `CRYSTAL_WORKERS=4 ... --parallel 4`; see the `justfile` for the raw commands if you need to run outside `just`.
@@ -21,7 +21,7 @@ just format           # crystal tool format over src/, spec/, bench/, compare/
 - `./compare/run.sh` requires **python3 with the `jinja2` package installed** and regenerates `compare/cases.json` from `compare/gen_cases.py` on every run (so `cases.json` shows up as modified whenever `gen_cases.py` changes — that's expected, commit both together or as appropriate).
 - The harness writes intermediate JSONL to `/tmp/krikri-jinja-{py,cr}.jsonl`.
 - No CI config; enforcement is the local pre-commit hook. **ameba must always be clean and the compiler warning-free (deprecations included), no exceptions.** The tracked `.githooks/pre-commit` runs `lib/ameba/bin/ameba` over the whole repo plus a `crystal build --no-codegen --warnings all --exclude-warnings lib --error-on-warnings` type check of the spec entry points and `compare/render.cr`; enable it once per clone with `git config core.hooksPath .githooks`. Commits that touch no Crystal, shard or `.ameba.yml` files skip it. Both checks read the **working tree**, not the staged snapshot, so unstaged WIP blocks an unrelated commit and a fix made after staging must be re-staged. `shards install` only fetches ameba's source stub, so `just lint` builds `lib/ameba/bin/ameba` first; ameba 1.7.0 itself needs Crystal `~> 1.19`, even though the shard's own floor is `>= 1.10.0`.
-- `.ameba.yml` relaxes a few rules on purpose: short block parameter names, `.not_nil!`, `else nil` and parentheses around conditions are house style; `Metrics/CyclomaticComplexity` keeps a ceiling of 40 with seven inline `ameba:disable` exceptions on the flat dispatch tables; `Naming/QueryBoolMethods` is excluded for the five files whose Bool `property`/`getter` accessors are published API; one `while true` carries an inline exception because `loop do` would scope its loop-local `parent` away. Every entry carries its reason — add exceptions there with a comment (prefer the inline form) rather than rewriting working code, and keep `Lint/Formatting` clean by running `just format`.
+- `.ameba.yml` relaxes a few rules on purpose: short block parameter names, `.not_nil!`, `else nil` and parentheses around conditions are house style; `Metrics/CyclomaticComplexity` keeps a ceiling of 40 with nine inline `ameba:disable` exceptions on the flat dispatch tables; `Naming/QueryBoolMethods` is excluded for the five files whose Bool `property`/`getter` accessors are published API; one `while true` carries an inline exception because `loop do` would scope its loop-local `parent` away. Every entry carries its reason — add exceptions there with a comment (prefer the inline form) rather than rewriting working code, and keep `Lint/Formatting` clean by running `just format`.
 
 ## Architecture / Data Flow
 
@@ -31,7 +31,7 @@ Straightforward pipeline in `src/`:
 2. `parser.cr` — recursive-descent parser producing `nodes.cr` AST.
 3. `evaluator.cr` — walks the AST and writes output to an `IO`. Also holds runtime classes: `LoopObject` / `LoopCallable` (the `loop` variable, incl. recursive `{{ loop(children) }}`), `MacroCallable`, `Markup` (autoescape-exempt strings).
 4. `context.cr` — scoped variable lookup (stack of scopes + globals); missing names resolve to `Undefined`.
-5. `filters.cr` / `tests.cr` — built-in filters (~45) and tests (~35) as `Hash(String, ...)`; custom ones are registered by mutating `BUILTIN_FILTERS` / `BUILTIN_TESTS`.
+5. `filters.cr` / `tests.cr` — built-in filters (54) and tests (39) as `Hash(String, ...)`; custom ones are registered by mutating `BUILTIN_FILTERS` / `BUILTIN_TESTS`.
 6. `globals.cr` — `range`, `dict`, `namespace`, `cycler`, `lipsum`.
 
 Entry points: `KrikriJinja.render(source, vars)` for one-shot rendering, or `KrikriJinja::Engine.new(loader)` with `DictLoader` / `FileSystemLoader` for `extends`/`include`/`import`.
@@ -40,7 +40,7 @@ Entry points: `KrikriJinja.render(source, vars)` for one-shot rendering, or `Kri
 
 - **`AnyValue`** (in `nodes.cr`) is a JSON::Any-style wrapper around `AnyV` so arrays/hashes can be recursive — Crystal can't express that type alias. Nearly everything at render time is `AnyValue`; unwrap with `.raw`, re-wrap with `AnyValue.new(...)` or `AnyValue.wrap_deep` / `KrikriJinja.wrap_value` (deep-converts plain Crystal values) / `KrikriJinja.from_json_any`.
 - **Python semantics are simulated**: `Undefined` stringifies to `""` but `nil` stringifies to `"None"`; `True`/`False`/`None` capitalization; Python floor-division/modulo sign behavior; `True == 1`; tuple values are a distinct `TupleValue` class (repr uses `(...)`) because `dictsort`/`items` must render with parentheses. Truthiness lives in `value_helpers.cr` (`truthy?`, `stringify`, `format_float` — matches Python float repr, e.g. integral floats get `.0`).
-- `Undefined` is nil-based (no `StrictUndefined`); `value_helpers.undefined?` treats both `nil` and `Undefined` as undefined.
+- `Undefined` is a first-class class (not nil-based), with a `StrictUndefined` subclass selectable per engine via `Engine.new(..., undefined:)` plus `KrikriJinja.ansible_strict_undefined` (Ansible's chaining variant); `value_helpers.undefined?` matches `Undefined` instances (strict included) — `nil` is a real value that stringifies as `"None"`.
 
 ### Python-matching helpers in `src/krikri_jinja.cr`
 
@@ -62,7 +62,7 @@ Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.
 
 ## Known Gaps (don't file as bugs)
 
-Not implemented, intentionally: translation backends for `{% trans %}`/i18n (the tags parse and render their own text), `StrictUndefined` semantics, `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
+Not implemented, intentionally: translation backends for `{% trans %}`/i18n (the tags parse and render their own text), `truncate` `nowrap`, `groupby` secondary-sort guarantees, `wordwrap` `break_long_words` tuning, custom filter/test classes beyond hash registration.
 
 `{% spaceless %}` and `{% debug %}` exist but are second-class in the harness. No Jinja2 release ships `spaceless` (it is Django's tag), so `compare/render.py` shims the documented rule to keep trim-marker/autoescape interaction under diff; `debug` is Jinja2's optional `jinja2.ext.debug` extension and has no differential case because its dump is inherently non-reproducible (object addresses, builtin inventory). Both are covered by `spec/krikri_jinja/spaceless_debug_spec.cr`; keep the dump deterministic (`src/krikri_jinja/debug_dump.cr`) rather than chasing byte parity.
 

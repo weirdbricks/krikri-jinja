@@ -48,7 +48,7 @@ bench:
     @echo "== bench_value_helpers"
     crystal run --error-on-warnings {{regex_policy}} bench/bench_value_helpers.cr
 
-# Differential test vs real Jinja2 (2000+ cases); exits nonzero on divergence.
+# Differential test vs real Jinja2 (2,957 cases); exits nonzero on divergence.
 compare:
     ./compare/run.sh
 
