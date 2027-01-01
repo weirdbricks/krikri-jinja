@@ -139,10 +139,22 @@ module KrikriJinja
     @accesses_caller : Bool
     @arguments : AnyValue
 
-    def initialize(@name, @params, @body, @closure, @engine : Engine? = nil)
-      @catch_kwargs = catches?("kwargs")
-      @catch_varargs = catches?("varargs")
-      @accesses_caller = NameUsage.reads?("caller", @body)
+    # A {% macro %}'s catch_kwargs/catch_varargs/caller flags are computed
+    # once at parse time (MacroNode), so re-rendering the definition (a loop
+    # body, a frame rebind, an import) does not rescan its body.
+    def initialize(node : Nodes::MacroNode, @closure : Context, @engine : Engine? = nil)
+      @name = node.name
+      @params = node.params
+      @body = node.body
+      @catch_kwargs = node.catch_kwargs
+      @catch_varargs = node.catch_varargs
+      @accesses_caller = node.accesses_caller
+      @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
+    end
+
+    # An anonymous call-block body has no MacroNode; CallerCallable scans
+    # its body once per construction and passes the flags in.
+    protected def initialize(@name : String, @params : Array(Tuple(String, ExprNode?)), @body : Array(Nodes::Node), @closure : Context, @engine : Engine?, @catch_kwargs : Bool, @catch_varargs : Bool, @accesses_caller : Bool)
       @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
     end
 
@@ -157,10 +169,6 @@ module KrikriJinja
 
     def accesses_caller? : Bool
       @accesses_caller
-    end
-
-    private def catches?(name : String) : Bool
-      !param?(name) && NameUsage.reads?(name, @body)
     end
 
     private def param?(name : String) : Bool
@@ -277,7 +285,10 @@ module KrikriJinja
     def initialize(body : Array(Nodes::Node), ctx : Context,
                    params : Array(Tuple(String, ExprNode?)) = [] of Tuple(String, ExprNode?),
                    engine : Engine? = nil)
-      super("None", params, body, ctx, engine)
+      super("None", params, body, ctx, engine,
+        !params.any? { |(pname, _)| pname == "kwargs" } && NameUsage.reads?("kwargs", body),
+        !params.any? { |(pname, _)| pname == "varargs" } && NameUsage.reads?("varargs", body),
+        NameUsage.reads?("caller", body))
       @scope_depth = ctx.scopes.size
     end
 
@@ -972,9 +983,9 @@ module KrikriJinja
         render_block_chain(chain, 0)
       when Nodes::MacroNode
         if @macro_frames.empty?
-          @ctx[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
+          @ctx[node.name] = AnyValue.new(MacroCallable.new(node, @ctx, @engine))
         else
-          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node.name, node.params, node.body, @ctx, @engine))
+          @macro_frames.last[node.name] = AnyValue.new(MacroCallable.new(node, @ctx, @engine))
         end
       when Nodes::CallNode
         render_call(node)
@@ -1394,7 +1405,7 @@ module KrikriJinja
       body.each do |n|
         case n
         when Nodes::MacroNode
-          ctx[n.name] = AnyValue.new(MacroCallable.new(n.name, n.params, n.body, ctx, @engine))
+          ctx[n.name] = AnyValue.new(MacroCallable.new(n, ctx, @engine))
         when Nodes::SetNode
           if spec = n.target_spec
             KrikriJinja.assign_one(ctx, spec, Evaluator.new(ctx, @engine).eval(n.expr))
