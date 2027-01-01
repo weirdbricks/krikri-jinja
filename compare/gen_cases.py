@@ -3596,6 +3596,16 @@ add("loop callable nested in plain loop",
     "{% for i in [1] %}{% for n in nodes recursive %}{{ n.v }}{{ loop(n.kids) }}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
     {"nodes": [{"v": 1, "kids": [{"v": 2, "kids": []}]}]})
 
+# --- issue 57: non-string attribute= arguments -----------------------------------
+add("groupby numeric attr", "{% for g in items | groupby(1) %}{{ g.grouper }}:{{ g.list | length }};{% endfor %}",
+    {"items": [["a", 1], ["b", 2], ["a", 3]]})
+add("groupby int attr from variable", "{% for g in items | groupby(k) %}{{ g.grouper }};{% endfor %}",
+    {"items": [["a", 1], ["b", 2], ["a", 1]], "k": 0})
+add("groupby numeric attr default", "{{ [5, 6] | groupby(0, default='x') | map(attribute='grouper') | join(',') }}")
+add("min max numeric attr", "{{ [[1, 9], [2, 8]] | min(attribute=1) }} {{ [[1, 9], [2, 8]] | max(attribute=1) }}")
+add("sum numeric attr", "{{ [[1, 9], [2, 8]] | sum(1) }}")
+add("unique numeric attr", "{{ [[1, 'a'], [1, 'b']] | unique(attribute=1) | list | length }}")
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")

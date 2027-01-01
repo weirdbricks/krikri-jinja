@@ -20213,5 +20213,66 @@
     }
    ]
   }
+ },
+ {
+  "name": "groupby numeric attr",
+  "template": "{% for g in items | groupby(1) %}{{ g.grouper }}:{{ g.list | length }};{% endfor %}",
+  "data": {
+   "items": [
+    [
+     "a",
+     1
+    ],
+    [
+     "b",
+     2
+    ],
+    [
+     "a",
+     3
+    ]
+   ]
+  }
+ },
+ {
+  "name": "groupby int attr from variable",
+  "template": "{% for g in items | groupby(k) %}{{ g.grouper }};{% endfor %}",
+  "data": {
+   "items": [
+    [
+     "a",
+     1
+    ],
+    [
+     "b",
+     2
+    ],
+    [
+     "a",
+     1
+    ]
+   ],
+   "k": 0
+  }
+ },
+ {
+  "name": "groupby numeric attr default",
+  "template": "{{ [5, 6] | groupby(0, default='x') | map(attribute='grouper') | join(',') }}",
+  "data": {}
+ },
+ {
+  "name": "min max numeric attr",
+  "template": "{{ [[1, 9], [2, 8]] | min(attribute=1) }} {{ [[1, 9], [2, 8]] | max(attribute=1) }}",
+  "data": {}
+ },
+ {
+  "name": "sum numeric attr",
+  "template": "{{ [[1, 9], [2, 8]] | sum(1) }}",
+  "data": {}
+ },
+ {
+  "name": "unique numeric attr",
+  "template": "{{ [[1, 'a'], [1, 'b']] | unique(attribute=1) | list | length }}",
+  "data": {}
  }
 ]
