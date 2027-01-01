@@ -15,6 +15,31 @@ module KrikriJinja
     BUILTIN_FILTERS[name] = block
   end
 
+  # Option binding for the built-in filter bodies: the value of one named
+  # option, taken from the positional slot ArgValidation::FILTER_SIGS gives
+  # it (its index in the signature's pos_names) or from its keyword, so the
+  # bodies never restate the slot mapping as a hand-written args[i].
+  # *keyword_first* keeps the reading order of the few bodies that consulted
+  # the keyword before the positional slot; both orders answer the same on
+  # every call that binds cleanly, since ArgValidation rejects a value given
+  # both ways before any body runs.
+  private def self.bind(name : String, option : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue), keyword_first : Bool = false) : AnyValue?
+    index = ArgValidation::FILTER_SIGS[name]?.try(&.pos_names.index(option))
+    positional = index ? args[index]? : nil
+    keyword = kwargs[option]?
+    keyword_first ? keyword || positional : positional || keyword
+  end
+
+  # The positional-slot and keyword values for one option as a pair. Bodies
+  # whose `||` chain treats a falsy raw as absent need the pair to keep that
+  # chain's asymmetry: join renders a `false` separator keyword as "False"
+  # but a `false` positional as absent, and trim type-checks only the
+  # positional slot. Every other site uses bind.
+  private def self.bind_pair(name : String, option : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Tuple(AnyValue?, AnyValue?)
+    index = ArgValidation::FILTER_SIGS[name]?.try(&.pos_names.index(option))
+    {index ? args[index]? : nil, kwargs[option]?}
+  end
+
   register_filter("upper") do |v, _a, _k, _c|
     markup_wrap(v.raw.is_a?(Markup), stringify(v).upcase)
   end
@@ -33,10 +58,11 @@ module KrikriJinja
     AnyValue.new(s.join)
   end
   register_filter("trim") do |v, args, kwargs, _c|
-    if (c0 = args[0]?) && !c0.raw.is_a?(String) && !c0.raw.nil?
+    chars_pos, chars_kw = bind_pair("trim", "chars", args, kwargs)
+    if (c0 = chars_pos) && !c0.raw.is_a?(String) && !c0.raw.nil?
       raise TemplateError.new("strip arg must be None or str", 0, kind: ErrorKind::Type)
     end
-    chars = args[0]?.try(&.raw.as?(String)) || kwargs["chars"]?.try(&.raw.as?(String)) || " \t\r\n"
+    chars = (chars_pos || chars_kw).try(&.raw.as?(String)) || " \t\r\n"
     r = stringify(v).strip(chars)
     markup_wrap(v.raw.is_a?(Markup), r)
   end
@@ -71,8 +97,8 @@ module KrikriJinja
       # Python's do_int(value, default=0, base=10) returns the default
       # VERBATIM, whatever its type: `'x' | int(default='nope')` is the
       # string, not 0.
-      default = kwargs["default"]? || args[0]? || AnyValue.new(0i64)
-      base = (kwargs["base"]? || args[1]? || AnyValue.new(10i64)).raw.as?(Int64) || 10i64
+      default = bind("int", "default", args, kwargs, keyword_first: true) || AnyValue.new(0i64)
+      base = (bind("int", "base", args, kwargs, keyword_first: true) || AnyValue.new(10i64)).raw.as?(Int64) || 10i64
       parsed = to_int(raw, base)
       parsed ? AnyValue.new(parsed) : default
     end
@@ -88,7 +114,7 @@ module KrikriJinja
     if (big = v.raw.as?(BigIntValue)) && big.value.to_f64?.nil?
       raise TemplateError.new("int too large to convert to float", 0)
     end
-    default = kwargs["default"]? || args[0]? || AnyValue.new(0.0)
+    default = bind("float", "default", args, kwargs, keyword_first: true) || AnyValue.new(0.0)
     if parsed = to_float(v.raw)
       AnyValue.new(parsed)
     else
@@ -97,8 +123,9 @@ module KrikriJinja
   end
   register_filter("list") { |v, _a, _k, _c| AnyValue.new(to_iterable(v)) }
   register_filter("join") do |v, args, kwargs, c|
-    sep = (args[0]?.try(&.raw) || kwargs["d"]?.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
-    attr = (args[1]? || kwargs["attribute"]?).try(&.raw.as?(String))
+    d_pos, d_kw = bind_pair("join", "d", args, kwargs)
+    sep = (d_pos.try(&.raw) || d_kw.try(&.raw)).try { |r| stringify(AnyValue.new(r)) } || ""
+    attr = bind("join", "attribute", args, kwargs).try(&.raw.as?(String))
     parts = to_iterable(v).map do |item|
       item = c.adopt(item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) if attr && !item.raw.nil?
       stringify(item)
@@ -138,11 +165,11 @@ module KrikriJinja
   end
 
   register_filter("default") do |v, args, kwargs, _c|
-    boolean_default = bool_option(kwargs["boolean"]? || args[1]?)
+    boolean_default = bool_option(bind("default", "boolean", args, kwargs, keyword_first: true))
     if !v.raw.is_a?(Undefined) && !(boolean_default && !truthy?(v))
       v
     else
-      args[0]? || kwargs["default_value"]? || AnyValue.new("")
+      bind("default", "default_value", args, kwargs) || AnyValue.new("")
     end
   end
   register_filter("d") { |v, args, kwargs, c| c.filter("default").not_nil!.call(v, args, kwargs, c) }
@@ -222,8 +249,8 @@ module KrikriJinja
   end
 
   register_filter("unique") do |v, args, kwargs, c|
-    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
-    attr = attribute_name(kwargs["attribute"]? || args[1]?)
+    case_sensitive = bool_option(bind("unique", "case_sensitive", args, kwargs))
+    attr = attribute_name(bind("unique", "attribute", args, kwargs, keyword_first: true))
     result = [] of AnyValue
     seen = {} of String => AnyValue
     others = [] of AnyValue
@@ -254,14 +281,14 @@ module KrikriJinja
     AnyValue.new(GeneratorValue.new(result))
   end
   register_filter("min") do |v, args, kwargs, c|
-    attr = attribute_name(kwargs["attribute"]? || args[1]?)
-    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
+    attr = attribute_name(bind("min", "attribute", args, kwargs, keyword_first: true))
+    case_sensitive = bool_option(bind("min", "case_sensitive", args, kwargs))
     extreme(to_iterable(v), attr, case_sensitive, false, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
   register_filter("max") do |v, args, kwargs, c|
-    attr = attribute_name(kwargs["attribute"]? || args[1]?)
-    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
+    attr = attribute_name(bind("max", "attribute", args, kwargs, keyword_first: true))
+    case_sensitive = bool_option(bind("max", "case_sensitive", args, kwargs))
     extreme(to_iterable(v), attr, case_sensitive, true, c.undefined) ||
       empty_sequence_undefined(c, "No aggregated item, sequence was empty.")
   end
@@ -307,9 +334,9 @@ module KrikriJinja
   end
 
   register_filter("sort") do |v, args, kwargs, c|
-    reverse = bool_option(args[0]? || kwargs["reverse"]?)
-    case_sensitive = bool_option(args[1]? || kwargs["case_sensitive"]?)
-    attr = attribute_name(args[2]? || kwargs["attribute"]?)
+    reverse = bool_option(bind("sort", "reverse", args, kwargs))
+    case_sensitive = bool_option(bind("sort", "case_sensitive", args, kwargs))
+    attr = attribute_name(bind("sort", "attribute", args, kwargs))
     items = to_iterable(v)
     keys = items.map { |item| sort_key(attr ? (item_attr(item, attr) || missing_item_attr(item, attr, c.undefined)) : item, case_sensitive) }
     if keys.any? { |k| k.raw.is_a?(Undefined) }
@@ -329,12 +356,12 @@ module KrikriJinja
   end
 
   register_filter("sum") do |v, args, kwargs, c|
-    attr = attribute_name(args[0]? || kwargs["attribute"]?)
+    attr = attribute_name(bind("sum", "attribute", args, kwargs))
     items = to_iterable(v)
     if attr
       items = items.map { |i| item_attr(i, attr.not_nil!) || missing_item_attr(i, attr.not_nil!, c.undefined) }
     end
-    start = (kwargs["start"]? || args[1]? || AnyValue.new(0i64)).raw
+    start = (bind("sum", "start", args, kwargs, keyword_first: true) || AnyValue.new(0i64)).raw
     if start.is_a?(String) || start.is_a?(Markup)
       raise TemplateError.new("sum() can't sum strings [use ''.join(seq) instead]", 0, kind: ErrorKind::Type)
     end
@@ -359,7 +386,7 @@ module KrikriJinja
     end
   end
   register_filter("round") do |v, args, kwargs, _c|
-    p_raw = args[0]?.try(&.raw) || kwargs["precision"]?.try(&.raw)
+    p_raw = bind("round", "precision", args, kwargs).try(&.raw)
     precision = if p_raw.nil?
                   0i64
                 elsif n = KrikriJinja.as_int(p_raw)
@@ -371,7 +398,7 @@ module KrikriJinja
                 else
                   raise KrikriJinja.index_error(AnyValue.new(p_raw.as(AnyV)))
                 end
-    method_arg = args[1]? || kwargs["method"]?
+    method_arg = bind("round", "method", args, kwargs)
     method = method_arg ? stringify(method_arg) : "common"
     unless {"common", "ceil", "floor"}.includes?(method)
       raise TemplateError.new("method must be common, ceil or floor", 0)
@@ -414,14 +441,14 @@ module KrikriJinja
   end
   register_filter("replace") do |v, args, kwargs, _c|
     s = stringify(v)
-    old_arg = args[0]? || kwargs["old"]?
+    old_arg = bind("replace", "old", args, kwargs)
     raise TemplateError.new("do_replace() missing 1 required positional argument: 'old'", 0, kind: ErrorKind::Type) unless old_arg
-    new_arg = args[1]? || kwargs["new"]?
+    new_arg = bind("replace", "new", args, kwargs)
     raise TemplateError.new("do_replace() missing 1 required positional argument: 'new'", 0, kind: ErrorKind::Type) unless new_arg
     old = stringify(old_arg)
     new = stringify(new_arg)
     count = Int64::MAX
-    if count_arg = args[2]? || kwargs["count"]?
+    if count_arg = bind("replace", "count", args, kwargs)
       raw_count = count_arg.raw
       if raw_count.nil?
         count = Int64::MAX
@@ -453,23 +480,12 @@ module KrikriJinja
   end
 
   register_filter("truncate") do |v, args, kwargs, _c|
-    length_raw = if a0 = args[0]?
-                   a0.raw
-                 elsif kl = kwargs["length"]?
-                   kl.raw
-                 else
-                   255i64
-                 end
-    end_raw = if a2 = args[2]?
-                a2.raw
-              elsif ke = kwargs["end"]?
-                ke.raw
-              else
-                nil
-              end
+    length_arg = bind("truncate", "length", args, kwargs)
+    length_raw = length_arg ? length_arg.raw : 255i64
+    end_raw = bind("truncate", "end", args, kwargs).try(&.raw)
     end_str = end_raw.as?(String) || "..."
     end_len = end_raw.nil? ? 3i64 : truncate_len(AnyValue.new(end_raw))
-    leeway = (args[3]?.try(&.raw.as?(Int64)) || kwargs["leeway"]?.try(&.raw.as?(Int64)) || 5i64)
+    leeway = (bind("truncate", "leeway", args, kwargs).try(&.raw.as?(Int64)) || 5i64)
     case length_raw
     when Int64
       raise TemplateError.new("expected length >= #{end_len}, got #{length_raw}", 0) if length_raw < end_len
@@ -491,7 +507,7 @@ module KrikriJinja
            end
     vlen = truncate_len(v)
     s = body || stringify(v)
-    killwords = bool_option(args[1]? || kwargs["killwords"]?)
+    killwords = bool_option(bind("truncate", "killwords", args, kwargs))
     result = if vlen <= length_raw.as(Int64 | Float64).to_i64 + leeway
                v.raw.is_a?(Markup) || body.nil? ? v.raw : s
              else
@@ -523,14 +539,14 @@ module KrikriJinja
         kind: ErrorKind::Type, operand_types: [label, "str"])
     end
     markup = v.raw.is_a?(Markup)
-    width_arg = args[0]? || kwargs["width"]?
+    width_arg = bind("indent", "width", args, kwargs)
     unit = if w = width_arg
              indent_unit(w) { |bad| TemplateError.new("can't multiply sequence by non-int of type '#{KrikriJinja.type_label(bad)}'", 0, kind: ErrorKind::Type) }
            else
              "    "
            end
-    first = bool_option(args[1]? || kwargs["first"]? || kwargs["indentfirst"]?)
-    blank = bool_option(args[2]? || kwargs["blank"]?)
+    first = bool_option(bind("indent", "first", args, kwargs) || kwargs["indentfirst"]?)
+    blank = bool_option(bind("indent", "blank", args, kwargs))
     if unit.empty?
       next (markup ? v : AnyValue.new(stringify(v)))
     end
@@ -639,13 +655,11 @@ module KrikriJinja
     AnyValue.new(GeneratorValue.new(attr_select(v, args, kwargs, c, keep: false)))
   end
   register_filter("groupby") do |v, args, kwargs, c|
-    attr = attribute_name(args[0]? || kwargs["attribute"]?)
-    case_sensitive = bool_option(args[2]? || kwargs["case_sensitive"]?)
-    default_arg = if args.size > 1
-                    args[1]
-                  elsif kwargs.has_key?("default")
-                    kwargs["default"]
-                  end
+    attr = attribute_name(bind("groupby", "attribute", args, kwargs))
+    case_sensitive = bool_option(bind("groupby", "case_sensitive", args, kwargs))
+    # An explicit default=None stays bound (unlike map's, which drops it):
+    # a missing attribute groups under None instead of the undefined hint.
+    default_arg = bind("groupby", "default", args, kwargs)
     items = to_iterable(v)
     if attr.nil?
       next AnyValue.new([] of AnyValue) if items.empty?
@@ -674,9 +688,9 @@ module KrikriJinja
     AnyValue.new(grouped)
   end
   register_filter("batch") do |v, args, kwargs, _c|
-    size_raw = args[0]? || kwargs["linecount"]?
+    size_raw = bind("batch", "linecount", args, kwargs)
     size = size_raw.try(&.raw.as?(Int64)) || raise TemplateError.new("batch requires a size", 0, kind: ErrorKind::Type)
-    fill_with = args[1]? || kwargs["fill_with"]?
+    fill_with = bind("batch", "fill_with", args, kwargs)
     fill_with = nil if fill_with.try(&.raw.nil?)
     items = to_iterable(v)
     out_arr = [] of AnyValue
@@ -691,14 +705,14 @@ module KrikriJinja
   register_filter("slice") do |v, args, kwargs, _c|
     # ArgValidation guarantees sync_do_slice()'s required 'slices' argument is
     # present on every call path (direct filter calls and map's inner dispatch)
-    a0 = (args[0]? || kwargs["slices"]?).not_nil!
+    a0 = bind("slice", "slices", args, kwargs).not_nil!
     count = a0.raw.as?(Int64)
     # python defers count problems until the generator is consumed
     unless count
       begin
         count = length_of(a0)
       rescue
-        fill_with = args[1]? || kwargs["fill_with"]?
+        fill_with = bind("slice", "fill_with", args, kwargs)
         fill_with = nil if fill_with.try(&.raw.nil?)
         next fill_with ? AnyValue.new([] of AnyValue) : AnyValue.new(GeneratorValue.new([] of AnyValue, "slice: count must be an integer"))
       end
@@ -712,7 +726,7 @@ module KrikriJinja
       # the deferred error stays lazy past the filter-call boundary (krikri #32)
       next AnyValue.new(GeneratorValue.new([] of AnyValue, "integer division or modulo by zero"))
     end
-    fill_with = args[1]? || kwargs["fill_with"]?
+    fill_with = bind("slice", "fill_with", args, kwargs)
     fill_with = nil if fill_with.try(&.raw.nil?)
     begin
       items = to_iterable(v)
@@ -740,7 +754,7 @@ module KrikriJinja
     AnyValue.new(GeneratorValue.new(out_arr))
   end
   register_filter("attr") do |v, args, kwargs, c|
-    name_arg = args[0]? || kwargs["name"]?
+    name_arg = bind("attr", "name", args, kwargs)
     name = name_arg ? name_arg.raw.as?(String) : nil
     raise TemplateError.new("attr requires a name", 0, kind: ErrorKind::Type) unless name
     case raw = v.raw
@@ -757,13 +771,13 @@ module KrikriJinja
     end
   end
   register_filter("tojson") do |v, args, kwargs, _c|
-    indent_arg = args[0]? || kwargs["indent"]?
+    indent_arg = bind("tojson", "indent", args, kwargs)
     AnyValue.new(Markup.new(to_json_value(v, indent_arg)))
   end
   register_filter("xmlattr") do |v, args, kwargs, c|
     raw = v.raw
     raise TemplateError.new("xmlattr expects a mapping", 0, kind: ErrorKind::Type) unless raw.is_a?(Hash)
-    autospace = bool_option(args[0]? || kwargs["autospace"]?, true)
+    autospace = bool_option(bind("xmlattr", "autospace", args, kwargs), true)
     pieces = [] of String
     raw.each do |k, x|
       key_val = KrikriJinja.decode_key(k)
@@ -783,7 +797,7 @@ module KrikriJinja
     else
       raise TemplateError.new("'#{KrikriJinja.type_label(v)}' object has no attribute 'splitlines'", 0, kind: ErrorKind::Type)
     end
-    width_arg = args[0]? || kwargs["width"]?
+    width_arg = bind("wordwrap", "width", args, kwargs)
     width_invalid : AnyValue? = nil
     width = if w = width_arg
               KrikriJinja.as_int(w.raw) ||
@@ -794,8 +808,8 @@ module KrikriJinja
             else
               79i64
             end
-    break_long = bool_option(args[1]? || kwargs["break_long_words"]?, true)
-    wrap_arg = args[2]? || kwargs["wrapstring"]?
+    break_long = bool_option(bind("wordwrap", "break_long_words", args, kwargs), true)
+    wrap_arg = bind("wordwrap", "wrapstring", args, kwargs)
     wrapstring = if wr = wrap_arg
                    if wr.raw.nil?
                      "\n"
@@ -808,7 +822,7 @@ module KrikriJinja
     # break_on_hyphens is accepted (documented argument); hyphen splitting is
     # not implemented (known gap).
     raise TemplateError.new("invalid width #{width} (must be > 0)", 0, kind: ErrorKind::Runtime) unless width > 0
-    break_on_hyphens = bool_option(args[3]? || kwargs["break_on_hyphens"]?, true)
+    break_on_hyphens = bool_option(bind("wordwrap", "break_on_hyphens", args, kwargs), true)
     result = stringify(v).split('\n').map do |line|
       chunks = wordwrap_chunks(line, break_on_hyphens)
       if !chunks.empty? && (bad = width_invalid)
@@ -855,10 +869,10 @@ module KrikriJinja
     raw = v.raw
     raise KrikriJinja.undefined_error(raw) if raw.is_a?(Undefined)
     raise TemplateError.new("'#{KrikriJinja.type_label(v)}' object has no attribute 'items'", 0) unless raw.is_a?(Hash)
-    case_sensitive = bool_option(args[0]? || kwargs["case_sensitive"]?)
-    by_arg = args[1]? || kwargs["by"]?
+    case_sensitive = bool_option(bind("dictsort", "case_sensitive", args, kwargs))
+    by_arg = bind("dictsort", "by", args, kwargs)
     by = by_arg ? stringify(by_arg) : "key"
-    reverse = bool_option(args[2]? || kwargs["reverse"]?)
+    reverse = bool_option(bind("dictsort", "reverse", args, kwargs))
     entries = raw.map { |k, x| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), x])) }
     sorted = stable_sort(entries, reverse: reverse) do |a, b|
       ea = a.raw.as(TupleValue)
@@ -1183,7 +1197,7 @@ module KrikriJinja
   end
 
   register_filter("filesizeformat") do |v, args, kwargs, _c|
-    binary = bool_option(kwargs["binary"]? || args[0]?)
+    binary = bool_option(bind("filesizeformat", "binary", args, kwargs, keyword_first: true))
     base = binary ? 1024i64 : 1000i64
     prefixes = binary ? ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB"] : ["kB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
     AnyValue.new(KrikriJinja.filesizeformat(v.raw, base, prefixes, binary))
@@ -1204,10 +1218,12 @@ module KrikriJinja
     markup_wrap(markup, formatted)
   end
   register_filter("center") do |v, args, kwargs, _c|
-    width_raw = args[0]?.try(&.raw) || kwargs["width"]?.try(&.raw) || 80i64
-    width_value = args[0]? || kwargs["width"]?
+    # A falsy raw (false/none) falls through to the 80 default: a `false`
+    # positional is treated as absent, as before.
+    width_arg = bind("center", "width", args, kwargs)
+    width_raw = width_arg.try(&.raw) || 80i64
     width = KrikriJinja.as_int(width_raw) ||
-            raise(KrikriJinja.index_error(width_value || AnyValue.new(width_raw)))
+            raise(KrikriJinja.index_error(width_arg || AnyValue.new(width_raw)))
     s = stringify(v)
     pad = width - s.size
     result = if pad <= 0
@@ -1221,11 +1237,11 @@ module KrikriJinja
   register_filter("pprint") { |v, _a, _k, _c| AnyValue.new(pprint_value(v)) }
   register_filter("urlize") do |v, args, kwargs, c|
     text = stringify(v)
-    trim_arg = args[0]? || kwargs["trim_url_limit"]?
-    nofollow = bool_option(args[1]? || kwargs["nofollow"]?)
-    target_arg = args[2]? || kwargs["target"]?
+    trim_arg = bind("urlize", "trim_url_limit", args, kwargs)
+    nofollow = bool_option(bind("urlize", "nofollow", args, kwargs))
+    target_arg = bind("urlize", "target", args, kwargs)
     target = target_arg.try(&.raw.as?(String))
-    rel_arg = args[3]? || kwargs["rel"]?
+    rel_arg = bind("urlize", "rel", args, kwargs)
     rel_explicit = if ra = rel_arg
                      if ra.raw.nil?
                        nil
@@ -1233,7 +1249,7 @@ module KrikriJinja
                        ra.raw.as?(String) || raise TemplateError.new("urlize rel must be a string", 0, kind: ErrorKind::Type)
                      end
                    end
-    extra_arg = args[4]? || kwargs["extra_schemes"]?
+    extra_arg = bind("urlize", "extra_schemes", args, kwargs)
     extra_schemes = [] of String
     if es = extra_arg
       unless es.raw.nil?
