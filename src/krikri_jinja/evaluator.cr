@@ -1179,7 +1179,7 @@ module KrikriJinja
       @ctx.output_counts.try(&.note_result_node)
       rendered = KrikriJinja.capturing_output(@ctx) { render_nodes_to_string(node.body) }
       @ctx.push_scope
-      @ctx["__filter_block__"] = AnyValue.new(Markup.new(rendered))
+      @ctx[Parser::FILTER_BLOCK_SENTINEL] = AnyValue.new(Markup.new(rendered))
       begin
         @out << stringify(eval(node.filter))
       ensure

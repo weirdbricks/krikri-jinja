@@ -4,6 +4,12 @@ module KrikriJinja
   # Written against the Jinja2 Template Designer Documentation (the public
   # spec of what templates must mean), not against any implementation.
   class Parser
+    # Placeholder names shared with the evaluator: the set-block form stores a
+    # ConstNode under this value, and the filter-block form binds its rendered
+    # body to a context variable with this name.
+    SET_BLOCK_SENTINEL    = "__set_block__"
+    FILTER_BLOCK_SENTINEL = "__filter_block__"
+
     @tokens : Array(Token)
     @pos = 0
     # The open block tags, with the tags each is currently looking for.
@@ -281,7 +287,7 @@ module KrikriJinja
         expect_block_end
         body, _tag, _ = parse_until(["endset"], "set")
         keep_hard(mark)
-        value = Nodes::ConstNode.new("__set_block__", line)
+        value = Nodes::ConstNode.new(SET_BLOCK_SENTINEL, line)
         node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
         node.body = body
         node.filter_name = filter_name
@@ -292,7 +298,7 @@ module KrikriJinja
         # block form: {% set x %}...{% endset %}
         body, _tag, _ = parse_until(["endset"], "set")
         keep_hard(mark)
-        value = Nodes::ConstNode.new("__set_block__", line)
+        value = Nodes::ConstNode.new(SET_BLOCK_SENTINEL, line)
         node = Nodes::SetNode.new(targets_block(first_name), value, nil, line)
         node.body = body
         node
@@ -1326,7 +1332,7 @@ module KrikriJinja
     private def parse_filter_expr(target : ExprNode? = nil) : ExprNode
       # For {% filter name(args) %} - build a FilterNode around a placeholder
       line = current.line
-      expr = target || Nodes::NameNode.new("__filter_block__", line).as(ExprNode)
+      expr = target || Nodes::NameNode.new(FILTER_BLOCK_SENTINEL, line).as(ExprNode)
       parse_filter(expr, line)
     end
 
