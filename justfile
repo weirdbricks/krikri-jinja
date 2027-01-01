@@ -54,9 +54,11 @@ compare:
 
 # ameba lints the whole repo; `just lint` builds the binary first because
 # `shards install` only fetches ameba's source stub (its own shard.yml has no
-# postinstall), so lib/ameba/bin/ameba does not exist after installing.
+# postinstall), so lib/ameba/bin/ameba does not exist after installing. The
+# build needs the same PCRE2 policy as the library: ameba's own source uses a
+# lookahead regex the default engine rejects.
 lint:
-    crystal build lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
+    crystal build {{regex_policy}} lib/ameba/bin/ameba.cr -o lib/ameba/bin/ameba
     lib/ameba/bin/ameba
 
 format:
