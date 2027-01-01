@@ -140,6 +140,9 @@ describe "structured runtime errors" do
       "{{ 1 | last }}"               => "'int' object is not reversible",
       "{% for x in 1 %}{% endfor %}" => "'int' object is not iterable",
       "{{ range('a') }}"             => "'str' object cannot be interpreted as an integer",
+      "{{ 1.5 | round('x') }}"       => "'str' object cannot be interpreted as an integer",
+      "{{ 'ab' | center('x') }}"     => "'str' object cannot be interpreted as an integer",
+      "{{ 5 | random('x') }}"        => "'str' object cannot be interpreted as an integer",
       "{{ dict(1) }}"                => "'int' object is not iterable",
     }.each do |template, message|
       err = error_of(template)

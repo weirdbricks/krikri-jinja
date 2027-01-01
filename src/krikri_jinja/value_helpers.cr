@@ -55,6 +55,20 @@ module KrikriJinja
     end
   end
 
+  def self.as_int(v : AnyV) : Int64?
+    case v
+    when Int64 then v
+    when Bool  then v ? 1i64 : 0i64
+    else            nil
+    end
+  end
+
+  def self.index_error(v : AnyValue) : TemplateError
+    label = type_label(v)
+    TemplateError.new("'#{label}' object cannot be interpreted as an integer", 0,
+      kind: ErrorKind::Type, operand_types: [label])
+  end
+
   def self.crystal_type_label(value) : String
     case value
     when Nil                                           then "NoneType"

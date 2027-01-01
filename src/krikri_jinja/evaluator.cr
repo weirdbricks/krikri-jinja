@@ -1595,14 +1595,6 @@ module KrikriJinja
       end
     end
 
-    private def as_int(v : AnyV) : Int64?
-      case v
-      when Int64 then v
-      when Bool  then v ? 1i64 : 0i64
-      else            nil
-      end
-    end
-
     private def add(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV # ameba:disable Metrics/CyclomaticComplexity
       case {a, b}
       when {Float64, Float64}         then a + b
@@ -1621,8 +1613,8 @@ module KrikriJinja
       when {TupleValue, TupleValue}   then TupleValue.new(a.items + b.items)
       when {BytesValue, BytesValue}   then BytesValue.new(concat_bytes(a.bytes, b.bytes))
       else
-        x = as_int(a)
-        y = as_int(b)
+        x = KrikriJinja.as_int(a)
+        y = KrikriJinja.as_int(b)
         if x && y
           if (x > 0 && y > 0 && x > Int64::MAX - y) || (x < 0 && y < 0 && x < Int64::MIN - y)
             KrikriJinja.norm_decimal(KrikriJinja.big_add(x.to_s, y.to_s))
@@ -1656,8 +1648,8 @@ module KrikriJinja
     end
 
     private def subtract(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
-      x = as_int(a)
-      y = as_int(b)
+      x = KrikriJinja.as_int(a)
+      y = KrikriJinja.as_int(b)
       if x && y
         begin
           x - y
@@ -1719,7 +1711,7 @@ module KrikriJinja
       # big-int decimal strings are numbers, not strings: check before the
       # sequence-repeat cases so 9223372036854775808 * 2 multiplies
       if (sa = a.as?(BigIntValue))
-        if (yb = as_int(b))
+        if (yb = KrikriJinja.as_int(b))
           return KrikriJinja.norm_decimal(KrikriJinja.big_mul(sa.value, yb.to_s))
         end
         if (sb = b.as?(BigIntValue))
@@ -1730,7 +1722,7 @@ module KrikriJinja
         end
       end
       if (sb = b.as?(BigIntValue))
-        if (xa = as_int(a))
+        if (xa = KrikriJinja.as_int(a))
           return KrikriJinja.norm_decimal(KrikriJinja.big_mul(xa.to_s, sb.value))
         end
         if (fa = a.as?(Float64))
@@ -1775,8 +1767,8 @@ module KrikriJinja
       when {Bool, BytesValue}
         BytesValue.new(repeat_bytes(b.bytes, a ? 1i64 : 0i64))
       else
-        x = as_int(a)
-        y = as_int(b)
+        x = KrikriJinja.as_int(a)
+        y = KrikriJinja.as_int(b)
         if x && y
           begin
             x * y
@@ -1809,7 +1801,7 @@ module KrikriJinja
     end
 
     private def numish(v : AnyV) : Float64?
-      v.as?(Float64) || as_int(v).try(&.to_f64) || v.as?(BigIntValue).try(&.to_f64)
+      v.as?(Float64) || KrikriJinja.as_int(v).try(&.to_f64) || v.as?(BigIntValue).try(&.to_f64)
     end
 
     # CPython's ZeroDivisionError wording depends on the operand types:
@@ -1830,7 +1822,7 @@ module KrikriJinja
     end
 
     private def floor_divide(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
-      if (x = as_int(a)) && (y = as_int(b))
+      if (x = KrikriJinja.as_int(a)) && (y = KrikriJinja.as_int(b))
         raise TemplateError.new("integer division or modulo by zero", 0) if y == 0
         x // y
       elsif (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
@@ -1851,7 +1843,7 @@ module KrikriJinja
     end
 
     private def modulo(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
-      if (x = as_int(a)) && (y = as_int(b))
+      if (x = KrikriJinja.as_int(a)) && (y = KrikriJinja.as_int(b))
         return KrikriJinja.py_mod_int(x, y)
       end
       if (s1 = KrikriJinja.big_decimal_string(a)) && (s2 = KrikriJinja.big_decimal_string(b))
@@ -1864,7 +1856,7 @@ module KrikriJinja
     end
 
     private def power(a : AnyV, b : AnyV, line : Int32 = 0) : AnyV
-      if (x = as_int(a)) && (y = as_int(b))
+      if (x = KrikriJinja.as_int(a)) && (y = KrikriJinja.as_int(b))
         if y >= 0
           raise TemplateError.new("integer power result too large", 0) if y > 1 && x.to_s.size * y > 40_000
           begin
@@ -1877,11 +1869,11 @@ module KrikriJinja
           return x.to_f64 ** y
         end
       end
-      if (s1 = KrikriJinja.big_decimal_string(a)) && (yb = as_int(b)) && yb >= 0
+      if (s1 = KrikriJinja.big_decimal_string(a)) && (yb = KrikriJinja.as_int(b)) && yb >= 0
         raise TemplateError.new("integer power result too large", 0) if yb > 1 && s1.lstrip('-').size * yb > 40_000
         return KrikriJinja.norm_decimal(KrikriJinja.big_pow_str(s1, yb))
       end
-      if (x = as_int(a)) && (big_exp = b.as?(BigIntValue))
+      if (x = KrikriJinja.as_int(a)) && (big_exp = b.as?(BigIntValue))
         raise TemplateError.new("0.0 cannot be raised to a negative power", 0) if x == 0 && big_exp.negative?
         return x if x == 0 || x == 1
         return (big_exp.digits[-1] - '0') % 2 == 0 ? 1i64 : -1i64 if x == -1
@@ -2202,7 +2194,7 @@ module KrikriJinja
                when Markup
                  index_subscript(obj, key, raw.value.size.to_i64, strict_always: false) { |pos| AnyValue.new(Markup.new(raw.value[pos].to_s)) }
                when RangeValue
-                 k = key.raw.as?(Int64) || as_int(key.raw) || nil
+                 k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
                  return non_index_subscript(obj, key) unless k.is_a?(Int64)
                  if val = raw.at(k)
                    AnyValue.new(val)
@@ -2210,7 +2202,7 @@ module KrikriJinja
                    return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
-                 unless (key.raw.as?(Int64) || as_int(key.raw)).is_a?(Int64)
+                 unless (key.raw.as?(Int64) || KrikriJinja.as_int(key.raw)).is_a?(Int64)
                    if name = key.raw.as?(String)
                      if found = raw.field(name)
                        return found
@@ -2220,7 +2212,7 @@ module KrikriJinja
                  end
                  index_subscript(obj, key, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
                when Nil
-                 if (nil_k = key.raw.as?(Int64) || as_int(key.raw))
+                 if (nil_k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw))
                    return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
                  elsif key.raw.is_a?(String) || key.raw.is_a?(Markup)
                    return @ctx.missing_attribute(obj, key.raw.is_a?(Markup) ? key.raw.as(Markup).value : key.raw.as(String))
@@ -2244,7 +2236,7 @@ module KrikriJinja
     # context's missing-element undefined. *strict_always* is the
     # engine's `strict_subscripts` flag for that miss.
     private def index_subscript(obj : AnyValue, key : AnyValue, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
-      k = key.raw.as?(Int64) || as_int(key.raw) || nil
+      k = key.raw.as?(Int64) || KrikriJinja.as_int(key.raw) || nil
       return non_index_subscript(obj, key) unless k.is_a?(Int64)
       idx = k
       if idx < -size || idx >= size
