@@ -19,9 +19,7 @@ module KrikriJinja
   register_test("even") { |v, _a, _k, _c| mod_2(v) == 0 }
   register_test("odd") { |v, _a, _k, _c| mod_2(v) == 1 }
   register_test("divisibleby") do |v, args, kwargs, _c|
-    other = args[0]? || kwargs["num"]?
-    raise TemplateError.new("test_divisibleby() missing 1 required positional argument: 'num'", 0, kind: ErrorKind::Type) unless other
-    num_mod(v, other) == 0
+    num_mod(v, (args[0]? || kwargs["num"]?).not_nil!) == 0
   end
   register_test("string") { |v, _a, _k, _c| v.raw.is_a?(String) || v.raw.is_a?(Markup) }
   register_test("number") { |v, _a, _k, _c| v.raw.is_a?(Int64) || v.raw.is_a?(BigIntValue) || v.raw.is_a?(Float64) || v.raw.is_a?(Bool) }
@@ -33,8 +31,7 @@ module KrikriJinja
   register_test("iterable") { |v, _a, _k, _c| v.raw.is_a?(Array) || v.raw.is_a?(String) || v.raw.is_a?(Markup) || v.raw.is_a?(Hash) || v.raw.is_a?(TupleValue) || v.raw.is_a?(BytesValue) || v.raw.is_a?(GeneratorValue) || v.raw.is_a?(RangeValue) || v.raw.is_a?(Undefined) }
   register_test("callable") { |v, _a, _k, _c| v.raw.is_a?(Callable) || v.raw.is_a?(Undefined) }
   register_test("sameas") do |v, args, kwargs, _c|
-    other = args[0]? || kwargs["other"]?
-    raise TemplateError.new("test_sameas() missing 1 required positional argument: 'other'", 0, kind: ErrorKind::Type) unless other
+    other = (args[0]? || kwargs["other"]?).not_nil!
     same_as?(v.raw, other.raw)
   end
   register_test("true") { |v, _a, _k, _c| v.raw == true }
@@ -46,8 +43,7 @@ module KrikriJinja
   register_tests(["gt", "greaterthan", ">"]) { |v, args, _k, _c| compare_values(v, args[0]) > 0 }
   register_tests(["ge", ">="]) { |v, args, _k, _c| compare_values(v, args[0]) >= 0 }
   register_test("in") do |v, args, kwargs, _c|
-    seq = args[0]? || kwargs["seq"]?
-    raise TemplateError.new("test_in() missing 1 required positional argument: 'seq'", 0, kind: ErrorKind::Type) unless seq
+    seq = (args[0]? || kwargs["seq"]?).not_nil!
     contains?(seq, v)
   end
   register_test("lower") { |v, _a, _k, _c| py_is_lower?(KrikriJinja.stringify(v)) }
