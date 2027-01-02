@@ -57,7 +57,7 @@ Two complementary layers:
    - `render.py` renders with real Jinja2 using the *same environment defaults* (`trim_blocks=false`, `keep_trailing_newline=false`, default `Undefined`).
    - `render.cr` renders the same cases with this engine (compared files passed as argv, JSONL in/out).
    - `compare.py` diffs: both-error counts as compatible (different exception vocabularies between engines); one-ok-one-error or any output byte difference is a divergence. Cases carrying an `expected_divergence` note are reported as known trade-offs and do not fail the run (the recorded baseline, krikri #32).
-   - `cases.json` case shape: `{"name", "template", "data", optional "templates" (DictLoader map), optional "env" overrides, optional "expected_divergence" (known-divergence marker; see the README's differential-testing section)}`.
+   - `cases.json` case shape: `{"name", "template", "data", optional "templates" (DictLoader map), optional "env" overrides, optional "expected_divergence" (known-divergence marker; see the README's differential-testing section), optional "fresh_engine" (opt out of Environment/Engine reuse, reserved for future stateful cases; krikri #120)}`. Both `render.py` and `render.cr` group cases by their exact `(env, templates)` configuration and reuse one Environment/Engine per group (data conversion and render contexts stay per case).
 
 Workflow for behavior changes: add a case to `gen_cases.py`, run `./compare/run.sh`, fix the engine until every case passes, and keep the spec suite green too. Past divergences fixed this way are listed in the README — check it to avoid re-deriving known traps (e.g. filters bind tighter than unary minus, `map('name')` dispatch, `slice` pads to longest column).
 
