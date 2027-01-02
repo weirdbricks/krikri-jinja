@@ -363,6 +363,28 @@
   "data": {}
  },
  {
+  "name": "first last dict",
+  "template": "{{ d | first }} {{ d | last }}",
+  "data": {
+   "d": {
+    "b": 1,
+    "a": 2
+   }
+  }
+ },
+ {
+  "name": "first last dict empty",
+  "template": "{{ d | first | default('D') }} {{ d | last | default('L') }}",
+  "data": {
+   "d": {}
+  }
+ },
+ {
+  "name": "first last bytes",
+  "template": "{{ 'abc'.encode() | first }} {{ 'abc'.encode() | last }} {{ ''.encode() | first | default('E') }}",
+  "data": {}
+ },
+ {
   "name": "length",
   "template": "{{ 'abcd' | length }} {{ [1,2] | length }} {{ {'a': 1} | length }}",
   "data": {}
