@@ -72,6 +72,56 @@ describe "KrikriJinja.evaluate_expression_result" do
   end
 end
 
+# The module-level expression APIs run on the shared default engine whenever
+# no derivation is needed - no loader, no host context, and the requested
+# strictness already matches the engine - so the default engine's
+# parsed-expression cache is reused across calls instead of being rebuilt on
+# every call (krikri #108). A registered filter receives a Context whose
+# `undefined` is the *owning engine's* shared instance (Context holds the
+# engine's undefined/filters/tests/globals by reference), so the identity of
+# that instance pins which engine actually ran the expression.
+describe "KrikriJinja module-level expression engine selection" do
+  it "runs the default-strictness calls on the default engine itself" do
+    with_default_engine do
+      engine = KrikriJinja.default_engine
+      seen = [] of KrikriJinja::Undefined
+      engine.register_filter("engine_probe") do |_value, _args, _kwargs, ctx|
+        seen << ctx.undefined
+        KrikriJinja::AnyValue.new("ok")
+      end
+
+      KrikriJinja.evaluate_expression("'x' | engine_probe")
+      KrikriJinja.evaluate_expression_result("'x' | engine_probe")
+      KrikriJinja.evaluate_expression_value("'x' | engine_probe")
+
+      # All three entry points went through the fast path: each ran on the
+      # default engine itself, so each saw the engine's own Undefined instance.
+      assert_equal(3, seen.size)
+      seen.each { |observed| assert_same(observed, engine.undefined) }
+    end
+  end
+
+  it "derives a strict engine when strict is requested but the default engine is lenient" do
+    with_default_engine do
+      engine = KrikriJinja.default_engine
+      seen = [] of KrikriJinja::Undefined
+      engine.register_filter("engine_probe") do |_value, _args, _kwargs, ctx|
+        seen << ctx.undefined
+        KrikriJinja::AnyValue.new("ok")
+      end
+
+      assert_equal(false, engine.undefined.strict?)
+      KrikriJinja.evaluate_expression("'x' | engine_probe", strict: true)
+
+      # strict=true needs StrictUndefined, which the lenient default engine does
+      # not carry, so the call must derive: a different, strict Undefined.
+      assert_equal(1, seen.size)
+      refute_same(seen.first, engine.undefined)
+      assert_equal(true, seen.first.strict?)
+    end
+  end
+end
+
 class SpecHostContext < KrikriJinja::HostContext
   getter prefix : String
 
