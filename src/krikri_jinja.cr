@@ -289,14 +289,26 @@ module KrikriJinja
     default_engine.known_test?(name)
   end
 
-  # Like `derive_engine`, but picks StrictUndefined per `strict` and is used
-  # by the module-level expression APIs. A loader-based call still derives
-  # from the default engine, so registrations stay visible either way.
+  # The engine a module-level expression call runs on. Like `derive_engine`,
+  # it picks StrictUndefined per `strict`, and a loader-based call still
+  # derives from the default engine so registrations stay visible either way.
+  # When the caller brings no loader and no host context *and* the default
+  # engine already carries the requested strictness, the default engine is
+  # returned as-is, so its parsed-expression cache is reused across calls
+  # instead of being rebuilt on every call (krikri #108). A call that does
+  # need derivation gets a fresh engine that re-owns its mutable caches
+  # (krikri #90/#92/#93); because each such module-level call derives a new
+  # engine - and a new cache - a host that evaluates the same expressions
+  # repeatedly should retain and reuse one derived engine (via `derive_engine`
+  # or a private `Engine`) instead of re-deriving per call, and must not share
+  # a derived engine's mutable cache across hosts.
   private def self.default_expression_engine(strict : Bool, loader : Loader?, host_context : HostContext?) : Engine
+    base = default_engine
+    return base if loader.nil? && host_context.nil? && strict == base.undefined.strict?
     engine = if loader
                derive_engine(loader, undefined: strict ? StrictUndefined.new : Undefined.new)
              else
-               default_engine.with_undefined(strict ? StrictUndefined.new : Undefined.new)
+               base.with_undefined(strict ? StrictUndefined.new : Undefined.new)
              end
     host_context ? engine.with_host_context(host_context) : engine
   end
