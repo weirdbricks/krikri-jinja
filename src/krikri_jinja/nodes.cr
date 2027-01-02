@@ -307,7 +307,7 @@ module KrikriJinja
     # the caller-facing entry point.
     def leaf_names(names = [] of String) : Array(String)
       if kids = @children
-        kids.each { |kid| kid.leaf_names(names) }
+        kids.each(&.leaf_names(names))
       else
         names << @name
       end
@@ -318,7 +318,7 @@ module KrikriJinja
     # of `leaf_names` (krikri #96/L13).
     def contains_leaf?(name : String) : Bool
       if kids = @children
-        kids.any? { |kid| kid.contains_leaf?(name) }
+        kids.any?(&.contains_leaf?(name))
       else
         @name == name
       end
