@@ -37,6 +37,9 @@ def lit():
 def var():
     return random.choice(["v", "n", "s", "lst", "d", "missing", "t"])
 
+def operand(depth):
+    return atom(depth + 1) if random.random() < 0.4 else var()
+
 def atom(depth):
     r = random.random()
     if r < 0.4: return lit()
@@ -46,10 +49,10 @@ def atom(depth):
     if r < 0.86:
         f, na = random.choice(FILTERS)
         args = ",".join(lit() for _ in range(na))
-        return (atom(depth + 1) if random.random() < 0.4 else var()) + f"|{f}({args})" if args else (atom(depth + 1) if random.random() < 0.4 else var()) + f"|{f}"
+        return operand(depth) + (f"|{f}({args})" if args else f"|{f}")
     if r < 0.93:
         t = random.choice(TESTS)
-        return (atom(depth + 1) if random.random() < 0.4 else var()) + f" is {t}"
+        return operand(depth) + f" is {t}"
     return f"{var()}.{random.choice(['upper', 'lower', 'title', 'strip'])}()"
 
 def expr(depth=0):

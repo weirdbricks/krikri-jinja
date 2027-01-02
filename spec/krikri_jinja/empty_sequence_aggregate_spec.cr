@@ -8,6 +8,15 @@ require "../spec_helper"
 #   last      -> No last item, sequence was empty.
 # A non-strict engine still renders it as "" and `| default` still catches
 # it, exactly like real Jinja's default Undefined.
+
+# Shared by the strict-undefined reason examples below: renders
+# `{{ template }}` on a fresh strict engine and returns the raised
+# TemplateError's raw_message (error_of fails the example when nothing is
+# raised), so each table-driven loop stays one assert per row.
+private def strict_empty_reason(template : String) : String
+  error_of("{{ #{template} }}", strict: true).raw_message
+end
+
 describe KrikriJinja do
   describe "aggregates over an empty sequence under the default (non-strict) undefined" do
     it "renders as empty" do
@@ -62,37 +71,25 @@ describe KrikriJinja do
 
   describe "aggregates over an empty sequence under StrictUndefined" do
     it "raises Jinja's aggregated-item reason for min and max" do
-      engine = strict_engine
       {"min" => "No aggregated item, sequence was empty.",
        "max" => "No aggregated item, sequence was empty."}.each do |filter, message|
-        ex = assert_raises(KrikriJinja::TemplateError) do
-          engine.render_string("{{ [] | #{filter} }}")
-        end
-        assert_equal(message, ex.raw_message)
+        assert_equal(message, strict_empty_reason("[] | #{filter}"))
       end
     end
 
     it "raises Jinja's first/last-item reason for first and last" do
-      engine = strict_engine
       {"first" => "No first item, sequence was empty.",
        "last"  => "No last item, sequence was empty."}.each do |filter, message|
-        ex = assert_raises(KrikriJinja::TemplateError) do
-          engine.render_string("{{ [] | #{filter} }}")
-        end
-        assert_equal(message, ex.raw_message)
+        assert_equal(message, strict_empty_reason("[] | #{filter}"))
       end
     end
 
     it "raises Jinja's first/last-item reason for empty dicts and bytes" do
-      engine = strict_engine
       {"{} | first"          => "No first item, sequence was empty.",
        "{} | last"           => "No last item, sequence was empty.",
        "''.encode() | first" => "No first item, sequence was empty.",
        "''.encode() | last"  => "No last item, sequence was empty."}.each do |template, message|
-        ex = assert_raises(KrikriJinja::TemplateError) do
-          engine.render_string("{{ #{template} }}")
-        end
-        assert_equal(message, ex.raw_message)
+        assert_equal(message, strict_empty_reason(template))
       end
     end
 
