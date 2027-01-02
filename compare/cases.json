@@ -20384,5 +20384,36 @@
     }
    ]
   }
+ },
+ {
+  "name": "outer scan many tags multibyte",
+  "template": "{% for i in range(200) %}\u00e9{% if i %}{{ i }}\u00e9{% endif %}{% endfor %}\u00fc",
+  "data": {}
+ },
+ {
+  "name": "outer scan strip unicode ws",
+  "template": "{% if true -%}\u0085\u00a0\u1680\u2000\u2007\u200a\u2028\u2029\u202f\u205f\u3000 \tx{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "outer scan strip mongolian vs",
+  "template": "{% if true -%}\u180e\u00a0x{% endif %}",
+  "data": {},
+  "expected_divergence": "pcre2 whitespace parity: engine strips U+180E after a right-strip marker (PCRE2 Unicode \\s set); Jinja2's re \\s does not include it"
+ },
+ {
+  "name": "outer scan strip unicode ws nl",
+  "template": "{% if true -%}\u00a0\n\u2000x\n{% endif %}",
+  "data": {}
+ },
+ {
+  "name": "outer scan raw endraw multibyte",
+  "template": "\u00e9{% raw %}h\u00e9llo\n{% endraw %}\u00fc{% raw -%}\u00a0x{% endraw -%}z",
+  "data": {}
+ },
+ {
+  "name": "outer scan comment multibyte",
+  "template": "\u00e9{# { % if x } #}\u00fc{{ 1 }}",
+  "data": {}
  }
 ]

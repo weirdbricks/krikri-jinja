@@ -204,10 +204,31 @@ module KrikriJinja
       true
     end
 
+    # Byte offset of the first occurrence of `delim` at or after byte offset
+    # `from`, or nil. Byte-oriented like find_next_tag (krikri #106): the raw
+    # directive scan uses it instead of String#index, whose char-index start
+    # makes every probe walk the template from the head again.
+    def self.byte_index_of(src : String, from : Int32, delim : String) : Int32?
+      return from if delim.empty?
+      p = src.to_unsafe
+      n = src.bytesize
+      d = delim.to_unsafe
+      dsize = delim.bytesize
+      return unless from >= 0 && from <= n - dsize
+      i = from
+      while i <= n - dsize
+        return i if bytes_match?(p, n, i, d, dsize)
+        i += 1
+      end
+      nil
+    end
+
     # Single forward byte scan for the earliest of the three tag openers.
-    # Returns the char index of the opener and which opener matched, or nil
-    # when none remains. Replaces three separate String#index scans plus an
-    # array allocation per tag.
+    # `pos` is a byte offset into `src`; returns the byte offset of the
+    # opener and which opener matched, or nil when none remains. Byte-based
+    # throughout (krikri #106): no char<->byte conversion per tag, so the
+    # outer scan stays linear on non-ASCII templates. Replaces three
+    # separate String#index scans plus an array allocation per tag.
     def self.find_next_tag(src : String, pos : Int32, opts : LexerOptions) : {Int32, String}?
       vb = opts.var_start
       bb = opts.block_start
@@ -223,16 +244,15 @@ module KrikriJinja
       csize = cb.bytesize
       p = src.to_unsafe
       src_size = src.bytesize
-      i = src.char_index_to_byte_index(pos)
-      return unless i.is_a?(Int32)
+      i = pos
       while i < src_size
         b = p[i]
         if b == vp[0] && bytes_match?(p, src_size, i, vp, vsize)
-          return {src.byte_index_to_char_index(i).not_nil!, vb}
+          return {i, vb}
         elsif b == bp[0] && bytes_match?(p, src_size, i, bp, bsize)
-          return {src.byte_index_to_char_index(i).not_nil!, bb}
+          return {i, bb}
         elsif b == cp[0] && bytes_match?(p, src_size, i, cp, csize)
-          return {src.byte_index_to_char_index(i).not_nil!, cb}
+          return {i, cb}
         end
         i += 1
       end
@@ -275,11 +295,13 @@ module KrikriJinja
       nil
     end
 
-    # Finds the tag closer starting at `start`, skipping quoted strings and
-    # balancing braces when the closer itself starts with "}".
-    # Returns the tag's content end, whether it closed with a `-` strip
-    # marker, and whether it closed with a `+` KEEP marker (Jinja2's
-    # whitespace-control form that suppresses trim_blocks for that tag).
+    # Finds the tag closer starting at byte offset `start`, skipping quoted
+    # strings and balancing braces when the closer itself starts with "}".
+    # All offsets are bytes (krikri #106), including the returned content
+    # end: no char<->byte conversion per tag. Returns the tag's content end,
+    # whether it closed with a `-` strip marker, and whether it closed with a
+    # `+` KEEP marker (Jinja2's whitespace-control form that suppresses
+    # trim_blocks for that tag).
     #
     # `comment` marks a COMMENT body, which Jinja2 never scans for string
     # literals or balanced braces: its comment rule is
@@ -295,19 +317,16 @@ module KrikriJinja
       dsize = delim_end.bytesize
       d0 = dsize > 0 ? d[0] : 0u8
       depth = 0
-      byte_start = src.char_index_to_byte_index(start)
-      return {nil, false, false} unless byte_start.is_a?(Int32)
       # The closer-found result at byte index `i`: the content end, dropping a
-      # `-` strip marker that sits directly before the closer, plus the strip
-      # and KEEP marker flags.
+      # `-` strip marker that sits directly before the closer (one byte), plus
+      # the strip and KEEP marker flags.
       found = ->(i : Int32) {
-        rs = i > byte_start && p[i - 1] == '-'.ord
-        rp = !rs && i > byte_start && p[i - 1] == '+'.ord
-        char_i = src.byte_index_to_char_index(i).not_nil!
-        {rs ? char_i - 1 : char_i, rs, rp}
+        rs = i > start && p[i - 1] == '-'.ord
+        rp = !rs && i > start && p[i - 1] == '+'.ord
+        {rs ? i - 1 : i, rs, rp}
       }
       if comment
-        i = byte_start
+        i = start
         while i < src_size
           if bytes_match?(p, src_size, i, d, dsize)
             return found.call(i)
@@ -316,7 +335,7 @@ module KrikriJinja
         end
         return {nil, false, false}
       end
-      i = byte_start
+      i = start
       balance = d0 == '}'.ord
       while i < src_size
         c = p[i]
@@ -349,31 +368,54 @@ module KrikriJinja
       {nil, false, false}
     end
 
-    # PCRE2's `\s` under Unicode mode (probed on this build) matches exactly
-    # these codepoints: the ASCII control whitespace, plus U+0085, U+00A0,
-    # U+1680, U+180E, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F and
-    # U+3000. `Char#whitespace?` is *not* equivalent - it omits U+0085 and
-    # U+180E - so the set is spelled out to keep strip-marker whitespace
-    # identical to `/\A\s+/`.
-    private def pcre2_space?(ch : Char) : Bool
-      case ch.ord
-      when 0x09..0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x180E,
-           0x2000..0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000
-        true
-      else
-        false
+    # Byte width of the PCRE2-`\s` character starting at byte offset `i`, or
+    # 0 when no whitespace starts there. PCRE2's `\s` under Unicode mode
+    # (probed on this build) matches exactly these codepoints: the ASCII
+    # control whitespace, plus U+0085, U+00A0, U+1680, U+180E,
+    # U+2000..U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+    # `Char#whitespace?` is *not* equivalent - it omits U+0085 and
+    # U+180E - so the set is spelled out as UTF-8 byte sequences to keep
+    # strip-marker whitespace identical to `/\A\s+/` while the scan stays
+    # byte-oriented (krikri #106), linear on non-ASCII templates.
+    private def ws_byte_width(p : UInt8*, n : Int32, i : Int32) : Int32
+      b = p[i]
+      if (b >= 0x09_u8 && b <= 0x0D_u8) || b == 0x20_u8
+        return 1
+      elsif b == 0xC2_u8
+        return 2 if i + 1 < n && (p[i + 1] == 0x85_u8 || p[i + 1] == 0xA0_u8)
+      elsif b == 0xE1_u8
+        return 3 if i + 2 < n && ((p[i + 1] == 0x9A_u8 && p[i + 2] == 0x80_u8) ||
+                    (p[i + 1] == 0xA0_u8 && p[i + 2] == 0x8E_u8))
+      elsif b == 0xE2_u8 && i + 2 < n
+        b1 = p[i + 1]
+        b2 = p[i + 2]
+        if b1 == 0x80_u8
+          return 3 if (0x80_u8..0x8A_u8).includes?(b2) ||
+                      b2 == 0xA8_u8 || b2 == 0xA9_u8 || b2 == 0xAF_u8
+        elsif b1 == 0x81_u8 && b2 == 0x9F_u8
+          return 3
+        end
+      elsif b == 0xE3_u8
+        return 3 if i + 2 < n && p[i + 1] == 0x80_u8 && p[i + 2] == 0x80_u8
       end
+      0
     end
 
-    # Advances `pos` past the run of PCRE2-`\s` whitespace at the head of
-    # `src`, scanning in place. Replaces `src[pos..].match(/\A\s+/)`, whose
-    # slice copied the whole remainder of the template on every strip marker.
+    # Advances the byte offset `pos` past the run of PCRE2-`\s` whitespace
+    # at the head of `src`, scanning bytes in place (krikri #106: the
+    # char-index `src[pos]` walk was quadratic on non-ASCII templates).
+    # Replaces `src[pos..].match(/\A\s+/)`, whose slice copied the whole
+    # remainder of the template on every strip marker.
     private def skip_ws(src : String, pos : Int32) : Int32
-      while pos < src.size
-        break unless pcre2_space?(src[pos])
-        pos += 1
+      p = src.to_unsafe
+      n = src.bytesize
+      i = pos
+      while i < n
+        w = ws_byte_width(p, n, i)
+        break if w == 0
+        i += w
       end
-      pos
+      i
     end
 
     def tokens : Array(Token)
@@ -401,6 +443,8 @@ module KrikriJinja
     private def scan_template(out_tokens : Array(Token)) : Nil # ameba:disable Metrics/CyclomaticComplexity
       line = 1
       src = @source
+      # Byte offset into `src` (krikri #106): every scan in this loop is
+      # byte-oriented, so no char<->byte conversion happens per tag.
       pos = 0
       opts = @options
       # Source offset just past the most recently emitted Text token, or nil
@@ -415,17 +459,17 @@ module KrikriJinja
       # body's own trailing newline, joining all iterations onto one line.
       prev_text_end : Int32? = nil
 
-      while pos < src.size
+      while pos < src.bytesize
         found = Lexer.find_next_tag(src, pos, opts)
         if found.nil?
-          text = src[pos..]
+          text = src.byte_slice(pos, src.bytesize - pos)
           out_tokens << Token.new(TokenType::Text, text, line) unless text.empty?
           break
         end
         next_delim, opening = found
 
         if next_delim > pos
-          text = src[pos...next_delim]
+          text = src.byte_slice(pos, next_delim - pos)
           out_tokens << Token.new(TokenType::Text, text, line)
           prev_text_end = next_delim
           line += text.count('\n')
@@ -437,14 +481,16 @@ module KrikriJinja
                     else                       opts.comment_end
                     end
 
-        content_start = next_delim + 2
+        content_start = next_delim + opening.bytesize
         # whitespace control marker directly after the opener: "{%-", "{{-"
         # and "+{%"-style plus markers that disable whitespace control
         left_strip = false
         plus_left = false
-        case src[content_start]?
-        when '-' then left_strip = true
-        when '+' then plus_left = true
+        if content_start < src.bytesize
+          case src.to_unsafe[content_start]
+          when '-'.ord then left_strip = true
+          when '+'.ord then plus_left = true
+          end
         end
         content_start += 1 if left_strip || plus_left
 
@@ -455,7 +501,7 @@ module KrikriJinja
         unless close_idx
           if opening == opts.comment_start
             # Jinja2 drops a comment opener that ends the template.
-            raise KrikriJinja.syntax_error("Missing end of comment tag", line) if content_start < src.size
+            raise KrikriJinja.syntax_error("Missing end of comment tag", line) if content_start < src.bytesize
             strip_text_before(out_tokens) if left_strip && prev_text_end == next_delim
             break
           end
@@ -464,12 +510,12 @@ module KrikriJinja
           var = opening == opts.var_start
           out_tokens << Token.new(var ? TokenType::VarStart : TokenType::BlockStart, opening, line)
           tokenize_expression(out_tokens, src, line, 0,
-            var && opts.verbatim_expression_strings, start: src.char_index_to_byte_index(content_start).not_nil!)
+            var && opts.verbatim_expression_strings, start: content_start)
           break
         end
 
         text_count_before = out_tokens.size
-        content = src[content_start...close_idx]
+        content = src.byte_slice(content_start, close_idx - content_start)
         # A trailing `+` KEEP marker sits between the tag body and its closer.
         content = content.rchop if plus_right && content.ends_with?('+')
         case opening
@@ -482,44 +528,44 @@ module KrikriJinja
           if stripped.starts_with?("raw") && stripped.gsub(/[-\s]/, "") == "raw"
             # {% raw %} ... {% endraw %}: emit everything up to endraw as text
             # Jinja2 drops an opening raw tag that ends the template.
-            if close_idx + delim_end.size + (right_strip ? 1 : 0) >= src.size
+            if close_idx + delim_end.bytesize + (right_strip ? 1 : 0) >= src.bytesize
               strip_text_before(out_tokens) if left_strip && prev_text_end == next_delim
               break
             end
-            end_idx = src.index(opts.block_start, close_idx + delim_end.size)
-            unless end_idx
-              raise KrikriJinja.syntax_error("Missing end of raw directive", line)
-            end
             # find the {% endraw %} block: scan block tags until one whose
             # content (ignoring - markers) is exactly "endraw"
-            end_idx = nil
+            end_idx : Int32? = nil
             end_inner = 0
             end_left_strip = false
             end_right_strip = false
-            search_from = close_idx + delim_end.size + (right_strip ? 1 : 0)
-            while idx2 = src.index(opts.block_start, search_from)
-              c2 = idx2 + opts.block_start.size
-              l2 = src[c2]? == '-'
+            search_from = close_idx + delim_end.bytesize + (right_strip ? 1 : 0)
+            raw_p = src.to_unsafe
+            raw_n = src.bytesize
+            while idx2 = Lexer.byte_index_of(src, search_from, opts.block_start)
+              c2 = idx2 + opts.block_start.bytesize
+              l2 = c2 < raw_n && raw_p[c2] == '-'.ord
               c2 += 1 if l2
-              if i2 = src.index(opts.block_end, c2)
-                r2 = c2 < i2 && src[i2 - 1]? == '-'
+              if i2 = Lexer.byte_index_of(src, c2, opts.block_end)
+                r2 = c2 < i2 && raw_p[i2 - 1] == '-'.ord
                 i2_eff = r2 ? i2 - 1 : i2
-                if src[c2...i2_eff].strip.gsub(/[-\s]/, "") == "endraw"
+                if src.byte_slice(c2, i2_eff - c2).strip.gsub(/[-\s]/, "") == "endraw"
                   end_idx = idx2
                   end_inner = i2_eff
                   end_left_strip = l2
                   end_right_strip = r2
                   break
                 end
-                search_from = idx2 + opts.block_start.size
+                search_from = idx2 + opts.block_start.bytesize
               else
                 break
               end
             end
-            raise KrikriJinja.syntax_error("Missing end of raw directive", line) unless end_idx
-            open_text_start = close_idx + delim_end.size + (right_strip ? 1 : 0)
-            end_text_start = end_inner + opts.block_end.size + (end_right_strip ? 1 : 0)
-            raw_text = src[open_text_start...end_idx]
+            unless end_idx
+              raise KrikriJinja.syntax_error("Missing end of raw directive", line)
+            end
+            open_text_start = close_idx + delim_end.bytesize + (right_strip ? 1 : 0)
+            end_text_start = end_inner + opts.block_end.bytesize + (end_right_strip ? 1 : 0)
+            raw_text = src.byte_slice(open_text_start, end_idx - open_text_start)
             # Raw-specific rules: `{% raw -%}` strips leading raw whitespace
             # and `{%- endraw %}` strips trailing raw whitespace.
             raw_text = raw_text.sub(/\A\s+/, "") if right_strip
@@ -548,7 +594,7 @@ module KrikriJinja
           # comment: drop entirely
         end
 
-        after = right_strip ? close_idx + 1 + delim_end.size : close_idx + delim_end.size
+        after = right_strip ? close_idx + 1 + delim_end.bytesize : close_idx + delim_end.bytesize
         block_like = opening == opts.block_start || opening == opts.comment_start
         tail = tag_tail(out_tokens, src, next_delim, after, line, text_count_before,
           trim_ok: block_like && !plus_right, lstrip_ok: block_like && !plus_left,
@@ -578,15 +624,17 @@ module KrikriJinja
                          after : Int32, line : Int32, text_count_before : Int32,
                          trim_ok : Bool, lstrip_ok : Bool, left_strip : Bool,
                          prev_text_end : Int32?, strip_after : Bool) : NamedTuple(line: Int32, after: Int32)
-      line += src[next_delim...after].count('\n')
+      line += src.byte_slice(next_delim, after - next_delim).count('\n')
 
       # trim_blocks: a block tag eats the newline that immediately follows
       # it (var and comment tags do not; comments included per jinja).
       if @options.trim_blocks && trim_ok
-        if src[after]? == '\n'
+        n = src.bytesize
+        p = src.to_unsafe
+        if after < n && p[after] == '\n'.ord
           after += 1
           line += 1
-        elsif src[after, 2]? == "\r\n"
+        elsif after + 1 < n && p[after] == '\r'.ord && p[after + 1] == '\n'.ord
           after += 2
           line += 1
         end
@@ -621,7 +669,7 @@ module KrikriJinja
       if strip_after
         ws_end = skip_ws(src, after)
         if ws_end > after
-          line += src[after...ws_end].count('\n')
+          line += src.byte_slice(after, ws_end - after).count('\n')
           after = ws_end
         end
       end
@@ -635,13 +683,14 @@ module KrikriJinja
       out_tokens[-1] = Token.new(TokenType::Text, last.value.rstrip, last.line)
     end
 
-    # Appends the tokens of `src` from char `start`; `src` is found at char
-    # `offset` of the template, so `src[i]` is reported at `offset + i`.
+    # Appends the tokens of `src` from byte `start`; `src` is found at byte
+    # `offset` of the template, so a raise at byte `i` of `src` is reported
+    # at the char offset of `offset + i` in the whole template.
     # `closer` is the tag's end delimiter when it was found. A `bare`
     # expression has none, but `}}` still ends it, as in Jinja2. The scan
     # runs on byte offsets of `src` (linear on non-ASCII templates); the
-    # char-space `offset` only leaks back out through the raising
-    # `unexpected_char` path.
+    # byte-space `offset` only leaves the scan through the raising
+    # `unexpected_char` path, which converts it back to a char offset.
     private def tokenize_expression(toks : Array(Token), src : String, base_line : Int32, offset : Int32,
                                     verbatim_strings : Bool = false, closer : String? = nil, bare : Bool = false,
                                     start : Int32 = 0) : Nil
@@ -684,7 +733,7 @@ module KrikriJinja
           i += 1
           prev_was_dot = ch == '.'
         when '+', '-', '*', '/', '>', '<', '=', '!', '|'
-          unexpected_char(ch, char_offset(src, offset, i), line) if ch == '!' && !(i + 1 < n && p[i + 1] == '='.ord)
+          unexpected_char(ch, char_offset(offset, i), line) if ch == '!' && !(i + 1 < n && p[i + 1] == '='.ord)
           i = read_operator(src, i, toks, line)
           prev_was_dot = false
         when '"', '\''
@@ -696,7 +745,7 @@ module KrikriJinja
             toks << Token.new(TokenType::String, value, line)
             i = end_i
           else
-            unexpected_char(ch, char_offset(src, offset, i), line)
+            unexpected_char(ch, char_offset(offset, i), line)
           end
           prev_was_dot = false
         when .number?
@@ -706,7 +755,7 @@ module KrikriJinja
           i = read_ident(src, i, toks, line)
           prev_was_dot = false
         else
-          unexpected_char(ch, char_offset(src, offset, i), line)
+          unexpected_char(ch, char_offset(offset, i), line)
         end
       end
 
@@ -721,8 +770,9 @@ module KrikriJinja
     # Jinja2 reports error positions as char offsets in the whole template;
     # the scanners walk byte offsets, so convert on the raising error path
     # only - the conversion is linear, but an error ends the scan at once.
-    private def char_offset(src : String, offset : Int32, b : Int32) : Int32
-      offset + src.byte_index_to_char_index(b).not_nil!
+    # `offset` is the byte offset in the template where `src` starts.
+    private def char_offset(offset : Int32, b : Int32) : Int32
+      @source.byte_index_to_char_index(offset + b).not_nil!
     end
 
     private def balance_bracket(brackets : Array(Char), ch : Char, line : Int32) : Nil

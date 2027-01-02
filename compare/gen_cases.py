@@ -28,6 +28,14 @@ ANSIBLE_LAZY_FILTERS = ("ansible-parity: engine materializes filter generators a
 MARKUP_ORACLE_DRIFT = ("oracle drift: engine Markup arg-escaping matches "
                        "markupsafe 2.1.5; markupsafe 3.x changed it")
 
+# PCRE2's Unicode \s includes U+180E (Mongolian vowel separator); Python's
+# re \s does not, so a right-strip marker eats it in the engine but not in
+# real Jinja2. The engine keeps the PCRE2 set on purpose (krikri #89, pinned
+# by the byte-oriented skip_ws of #106).
+PCRE2_WS_U180E = ("pcre2 whitespace parity: engine strips U+180E after a "
+                  "right-strip marker (PCRE2 Unicode \\s set); Jinja2's re \\s "
+                  "does not include it")
+
 
 _seen_names = set()
 
@@ -3656,6 +3664,18 @@ add("groupby case-insensitive default", "{% for g in items | groupby('k', case_s
     {"items": [{"k": "A", "v": 1}, {"k": "a", "v": 2}, {"v": 3}]})
 add("groupby case sensitive separate", "{% for g in items | groupby('k', case_sensitive=true) %}{{ g.grouper }};{% endfor %}",
     {"items": [{"k": "ALPHA"}, {"k": "Alpha"}, {"k": "alpha"}]})
+# --- issue #106: outer template scan is byte-oriented ------------------------
+# find_next_tag/scan_tag_end/skip_ws converted char<->byte offsets on every
+# tag and whitespace step (quadratic on non-ASCII templates); they now carry
+# byte offsets end to end. These cases pin identical output for many tags
+# over multibyte text, for a right-strip marker followed by the whole PCRE2
+# Unicode whitespace set, and for raw directives inside multibyte text.
+add("outer scan many tags multibyte", '{% for i in range(200) %}é{% if i %}{{ i }}é{% endif %}{% endfor %}ü')
+add("outer scan strip unicode ws", '{% if true -%}\u0085\u00a0\u1680\u2000\u2007\u200a\u2028\u2029\u202f\u205f\u3000 \tx{% endif %}')
+add("outer scan strip mongolian vs", '{% if true -%}\u180e\u00a0x{% endif %}', expected_divergence=PCRE2_WS_U180E)
+add("outer scan strip unicode ws nl", '{% if true -%}\u00a0\n\u2000x\n{% endif %}')
+add("outer scan raw endraw multibyte", 'é{% raw %}héllo\n{% endraw %}ü{% raw -%}\u00a0x{% endraw -%}z')
+add("outer scan comment multibyte", 'é{# { % if x } #}ü{{ 1 }}')
 
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)

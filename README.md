@@ -285,11 +285,11 @@ the outputs byte for byte:
 
 ```bash
 ./compare/run.sh
-# total: 3,002 cases; a green run ends with "divergent: 0" and exits 0
-# (the 11 marked trade-off cases print under "known divergences")
+# total: 3,008 cases; a green run ends with "divergent: 0" and exits 0
+# (the 12 marked trade-off cases print under "known divergences")
 ```
 
-- `compare/gen_cases.py` generates `cases.json` (3,002 cases: literals,
+- `compare/gen_cases.py` generates `cases.json` (3,008 cases: literals,
   arbitrary-precision arithmetic, filters, tests, statements, string and
   integer methods, whitespace control, raw blocks, inheritance/includes/
   imports, autoescape, recursive loops, and fuzz-class regressions)
@@ -324,6 +324,10 @@ marker can be dropped. Two kinds are marked today:
   `spec/krikri_jinja/markup_str_subclass_spec.cr`); markupsafe 3.x stopped
   escaping the `replace`/`partition` arguments, so these two cases only match
   a 2.1.5-era oracle.
+- **pcre2 whitespace parity** (1 case): PCRE2's Unicode `\s` includes U+180E
+  (Mongolian vowel separator) while Python's `re \s` does not, so the engine
+  strips U+180E after a right-strip marker and real Jinja2 keeps it; the
+  engine keeps the PCRE2 set on purpose (krikri #89, #106).
 
 This harness found and fixed: undefined rendering as "" (not "None"),
 filters binding tighter than unary minus, `map('filtername')` dispatch,
@@ -343,8 +347,8 @@ trap for negative-literal-base `**` expressions.
 ## Development
 
 ```bash
-crystal spec -Duse_pcre2  # run the unit/integration suite (724 specs)
-./compare/run.sh    # differential test against real Jinja2 (3,002 cases)
+crystal spec -Duse_pcre2  # run the unit/integration suite (728 specs)
+./compare/run.sh    # differential test against real Jinja2 (3,008 cases)
 ./compare/fuzz_run.sh 8 3000 1000  # 8 fuzz rounds, starting at seed 1001
 just lint           # ameba over the whole repo (builds lib/ameba/bin/ameba first)
 just format         # crystal tool format over the sources
