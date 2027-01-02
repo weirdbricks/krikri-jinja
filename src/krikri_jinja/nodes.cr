@@ -379,7 +379,7 @@ module KrikriJinja
 
   # Anything a filter/test/global function may return.
   alias AnyV = Bool? | Int64 | Float64 | String | BigIntValue | Array(AnyValue) |
-               Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | Undefined | TupleValue | GeneratorValue | RangeValue |
+               Hash(String, AnyValue) | Callable | Markup | LoopObject | LoopCallable | LoopRange | Undefined | TupleValue | GeneratorValue | RangeValue |
                BytesValue | HostObject
 
   # A host-defined value type (a date, a duration, ...) taking part in

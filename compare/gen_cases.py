@@ -210,6 +210,14 @@ add("recursive depth", "{% for n in nodes recursive %}({{ n.v }}:{{ loop.depth }
     {"nodes": [{"v": 1, "kids": [{"v": 2, "kids": []}]}]})
 add("range loop", "{% for i in range(3) %}{{ i }}{% endfor %}|{% for i in range(1, 4) %}{{ i }}{% endfor %}|{% for i in range(0, 6, 2) %}{{ i }}{% endfor %}")
 add("range neg", "{% for i in range(3, 0, -1) %}{{ i }}{% endfor %}")
+# krikri #109: unfiltered range loops iterate lazily (length + arithmetic
+# indexing for the loop variable), filtered ones stay materialized (#32).
+add("range loop lazy attrs", "{% for i in range(4) %}{{ loop.previtem | default('-') }}{{ loop.nextitem | default('-') }};{{ loop.length }}/{{ loop.index }}/{{ loop.revindex }}/{{ loop.last }} {% endfor %}")
+add("range loop lazy neg step", "{% for i in range(10, 0, -3) %}{{ i }}:{{ loop.length }}:{{ loop.last }}:{{ loop.previtem | default('-') }};{% endfor %}")
+add("range loop empty else", "{% for i in range(0) %}x{% else %}empty{% endfor %}")
+add("range loop filtered materialized", "{% for i in range(5) if i > 2 %}{{ loop.length }}:{{ i }}:{{ loop.previtem | default('-') }}:{{ loop.nextitem | default('-') }};{% endfor %}")
+add("range loop nested index timing", "{% for i in range(2) %}{% for j in range(3) %}{{ i }}{{ j }}{% endfor %}{{ loop.index0 }}{% endfor %}")
+add("range loop outer binding restored", "{% for i in range(2) %}{% for j in range(1) %}{% endfor %}[{{ loop.index0 }}]{% endfor %}")
 add("dict global", "{{ dict(a=1, b=2) | dictsort | join(',') }}")
 
 # --- whitespace ----------------------------------------------------------

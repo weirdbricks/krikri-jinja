@@ -5,29 +5,35 @@ module KrikriJinja
   alias JsonFunctionFn = Proc(Array(JSON::Any), Hash(String, JSON::Any), JSON::Any)
 
   # Shared implementation of the `loop` variable for both for-loop flavors:
-  # plain loops use `LoopObject`, recursive loops use `LoopCallable`. The
-  # includer declares the `@items`, `@index`, `@depth` and `@undefined`
-  # instance variables the methods below read.
+  # plain loops use `LoopObject`, recursive loops use `LoopCallable`, and
+  # unfiltered range loops use `LoopRange` (lazy: length + arithmetic
+  # indexing instead of a materialized array). The includer declares the
+  # `@index`, `@depth` and `@undefined` instance variables the methods
+  # below read, and implements `loop_size` / `loop_item`.
   module LoopBase
     property last_changed : AnyValue?
 
+    protected abstract def loop_size : Int64
+    protected abstract def loop_item(index : Int64) : AnyValue
+
     def length : Int64
-      @items.size.to_i64
+      loop_size
     end
 
     def get(name : String) : AnyValue?
+      size = loop_size
       case name
       when "index"     then AnyValue.new((@index + 1).to_i64)
       when "index0"    then AnyValue.new(@index.to_i64)
-      when "revindex"  then AnyValue.new((@items.size - @index).to_i64)
-      when "revindex0" then AnyValue.new((@items.size - @index - 1).to_i64)
+      when "revindex"  then AnyValue.new(size - @index)
+      when "revindex0" then AnyValue.new(size - @index - 1)
       when "first"     then AnyValue.new(@index == 0)
-      when "last"      then AnyValue.new(@index == @items.size - 1)
+      when "last"      then AnyValue.new(@index == size - 1)
       when "length"    then AnyValue.new(length)
       when "depth"     then AnyValue.new(@depth.to_i64)
       when "depth0"    then AnyValue.new((@depth - 1).to_i64)
-      when "previtem"  then @index > 0 ? @items[@index - 1] : AnyValue.new(@undefined)
-      when "nextitem"  then @index < @items.size - 1 ? @items[@index + 1] : AnyValue.new(@undefined)
+      when "previtem"  then @index > 0 ? loop_item(@index - 1) : AnyValue.new(@undefined)
+      when "nextitem"  then @index < size - 1 ? loop_item(@index + 1) : AnyValue.new(@undefined)
       end
     end
 
@@ -46,6 +52,38 @@ module KrikriJinja
 
     def initialize(@items, @index, @depth = 1, @undefined : Undefined = Undefined.new)
     end
+
+    protected def loop_size : Int64
+      @items.size.to_i64
+    end
+
+    protected def loop_item(index : Int64) : AnyValue
+      @items[index]
+    end
+  end
+
+  # Lazy `loop` for the common unfiltered `{% for x in range(...) %}` case:
+  # `loop.length`, `previtem`, `nextitem` and `last` derive from the
+  # range's `length` and arithmetic indexing, so a huge range never
+  # materializes an array.
+  class LoopRange
+    include LoopBase
+
+    getter range : RangeValue
+    property index : Int64
+    getter depth : Int32
+    property undefined : Undefined
+
+    def initialize(@range, @index = 0_i64, @depth = 1, @undefined : Undefined = Undefined.new)
+    end
+
+    protected def loop_size : Int64
+      @range.length
+    end
+
+    protected def loop_item(index : Int64) : AnyValue
+      AnyValue.new(@range.at(index).not_nil!)
+    end
   end
 
   # Callable `loop` for recursive for-loops: {{ loop(item.children) }}
@@ -61,6 +99,14 @@ module KrikriJinja
     def initialize(@items, @body : Array(Nodes::Node), @ctx : Context, @engine : Engine,
                    @targets : Array(TargetSpec), @depth = 1, @sink : IO = IO::Memory.new,
                    @undefined : Undefined = Undefined.new)
+    end
+
+    protected def loop_size : Int64
+      @items.size.to_i64
+    end
+
+    protected def loop_item(index : Int64) : AnyValue
+      @items[index]
     end
 
     def call(args : Array(AnyValue), kwargs : Hash(String, AnyValue), ctx : Context) : AnyValue
@@ -931,7 +977,7 @@ module KrikriJinja
       value = chunks[0]
       case value.raw
       when Array, Hash, TupleValue, BytesValue, Int64, Float64, Bool, Nil, BigIntValue, BoundMethod,
-           RangeValue, Namespace, Cycler, Joiner, MacroCallable, LoopObject, LoopCallable
+           RangeValue, Namespace, Cycler, Joiner, MacroCallable, LoopObject, LoopCallable, LoopRange
         value
       else
         nil
@@ -1087,6 +1133,10 @@ module KrikriJinja
     private def render_for(node : Nodes::ForNode)
       iterable = eval(node.iter)
       raw = iterable.raw
+      if raw.is_a?(RangeValue) && !node.test && !node.recursive
+        render_range_for(node, raw)
+        return
+      end
       items = if raw.is_a?(Hash) && @engine.dict_pair_unpacking && pair_targets?(node.targets)
                 raw.map { |k, v| AnyValue.new(TupleValue.new([KrikriJinja.decode_key(k), v])) }
               else
@@ -1134,6 +1184,31 @@ module KrikriJinja
       KrikriJinja.with_loop_scope(@ctx, true) do
         items.each_with_index do |item, i|
           assign_targets(node.targets, item)
+          @ctx["loop"] = loop_value
+          in_macro_frame { render_nodes(node.body) }
+          loop_obj.index = i + 1
+        end
+      end
+    end
+
+    # Lazy range-backed loop: iterates by index, computing each item from
+    # the range's arithmetic sequence. Same index timing as the
+    # materialized path (the body sees `loop.index == i`, advanced after).
+    private def render_range_for(node : Nodes::ForNode, range : RangeValue)
+      len = range.length
+      if len == 0
+        render_nodes(node.orelse || [] of Nodes::Node)
+        return
+      end
+
+      loop_obj = LoopRange.new(range, 0_i64, depth: 1, undefined: @ctx.undefined)
+      loop_value = AnyValue.new(loop_obj)
+      # Same own-loop visibility rule as the materialized path: the
+      # include-time hide_loop_var must not mask THIS loop's own `loop`
+      # inside its body.
+      KrikriJinja.with_loop_scope(@ctx, true) do
+        len.times do |i|
+          assign_targets(node.targets, AnyValue.new(range.at(i).not_nil!))
           @ctx["loop"] = loop_value
           in_macro_frame { render_nodes(node.body) }
           loop_obj.index = i + 1
