@@ -302,14 +302,25 @@ module KrikriJinja
     end
 
     # The leaf names in document order: a parenthesized group contributes its
-    # children's names, left to right.
-    def leaf_names : Array(String)
+    # children's names, left to right. Recursion appends into a caller-owned
+    # array so no intermediate arrays are allocated; the default argument is
+    # the caller-facing entry point.
+    def leaf_names(names = [] of String) : Array(String)
       if kids = @children
-        names = [] of String
-        kids.each { |kid| names.concat(kid.leaf_names) }
-        names
+        kids.each { |kid| kid.leaf_names(names) }
       else
-        [@name]
+        names << @name
+      end
+      names
+    end
+
+    # Early-exit membership check for a leaf name, avoiding the array build
+    # of `leaf_names` (krikri #96/L13).
+    def contains_leaf?(name : String) : Bool
+      if kids = @children
+        kids.any? { |kid| kid.contains_leaf?(name) }
+      else
+        @name == name
       end
     end
   end
