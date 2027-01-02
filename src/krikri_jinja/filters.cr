@@ -724,10 +724,12 @@ module KrikriJinja
       raise TemplateError.new("groupby requires an attribute", 0, kind: ErrorKind::Type)
     end
     key_for = ->(item : AnyValue) { item_attr(item, attr.not_nil!) || default_arg || missing_item_attr(item, attr.not_nil!, c.undefined) }
-    # The key is resolved once per item (krikri #91) and the comparator
-    # reuses the stored comparison key; the group keeps the original key
-    # object, not the lowered comparison key, so `is sameas` still observes
-    # the grouper's identity.
+    # The key is resolved once per item (krikri #91); the comparator and the
+    # grouping index both reuse the stored comparison key (krikri #117), so a
+    # String key is lowered exactly once - by sort_key - instead of a second
+    # time while grouping. The emitted group keeps the original key object,
+    # not the lowered comparison key, so `is sameas` still observes the
+    # grouper's identity.
     keyed = items.map do |item|
       key = key_for.call(item)
       {sort_key(key, case_sensitive), key, item}
@@ -735,8 +737,8 @@ module KrikriJinja
     sorted = stable_sort(keyed) { |a, b| compare_values(a[0], b[0]) }
     groups = [] of Tuple(AnyValue, String, Array(AnyValue))
     group_index = {} of String => Int32
-    sorted.each do |_skey, key, item|
-      gkey = !case_sensitive && key.raw.is_a?(String) ? key.raw.as(String).downcase : stringify(key)
+    sorted.each do |skey, key, item|
+      gkey = stringify(skey)
       if (gi = group_index[gkey]?)
         groups[gi][2] << item
       else
