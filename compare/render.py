@@ -3,6 +3,11 @@
 {"name": ..., "output": ..., "error": ...} - "output" is null and "error"
 is "ExceptionName: message" when rendering fails, otherwise "error" is null
 and no other fields are emitted (krikri #80 dropped the extra error_kind).
+
+Cases are grouped by their exact (env, templates) configuration and one
+Environment is reused per group (krikri #120); data and render contexts
+stay per case. A case carrying "fresh_engine": true gets its own
+Environment - the opt-out for future stateful cases.
 """
 import json
 import re
@@ -32,12 +37,10 @@ class SpacelessExtension(Extension):
         return Markup(re.sub(r">\s+<", "><", caller()))
 
 
-cases_path = sys.argv[1] if len(sys.argv) > 1 else "compare/cases.json"
-with open(cases_path) as f:
-    cases = json.load(f)
-
-for case in cases:
-    name = case["name"]
+def make_env(case):
+    """Builds the Environment one case's (env, templates) configuration asks
+    for; identical configurations share a single Environment (krikri #120).
+    """
     env_opts = case.get("env", {})
     extensions = ["jinja2.ext.do", SpacelessExtension]
     # `{% trans %}` only exists once the documented i18n extension is on.
@@ -58,6 +61,30 @@ for case in cases:
         # documented no-op gettext backend, so a trans block renders its body
         env.install_null_translations()
         env.policies["ext.i18n.trimmed"] = env_opts.get("i18n_trimmed", False)
+    return env
+
+
+def config_key(case):
+    """The group identity: the case's exact env options and loader templates
+    (key order in the file must not matter - sort_keys, like json.dumps).
+    """
+    return json.dumps([case.get("env", {}), case.get("templates", {})], sort_keys=True)
+
+
+cases_path = sys.argv[1] if len(sys.argv) > 1 else "compare/cases.json"
+with open(cases_path) as f:
+    cases = json.load(f)
+
+envs = {}
+for case in cases:
+    name = case["name"]
+    if case.get("fresh_engine"):
+        env = make_env(case)
+    else:
+        key = config_key(case)
+        env = envs.get(key)
+        if env is None:
+            env = envs[key] = make_env(case)
     try:
         template = env.from_string(case["template"])
         output = template.render(case["data"])

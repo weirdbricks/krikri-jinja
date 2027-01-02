@@ -296,6 +296,11 @@ the outputs byte for byte:
 - `compare/render.py` renders with real Jinja2 (same environment defaults:
   `trim_blocks=false`, `keep_trailing_newline=false`, default `Undefined`)
 - `compare/render.cr` renders with krikri-jinja
+- Both renderers group cases by their exact `(env, templates)` configuration
+  and reuse one Environment/Engine per group (krikri #120); data conversion
+  and render contexts stay per case. A case carrying `"fresh_engine": true`
+  gets a fresh Environment/Engine - the opt-out reserved for future stateful
+  cases.
 - `compare/common.py` holds the shared harness rules (krikri #79): JSONL
   loading, the compatibility rules and the single address-skipping regex,
   imported by `compare.py`, `fuzz_compare.py` and `render.py`
