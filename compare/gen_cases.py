@@ -1062,6 +1062,7 @@ add("nested brackets", "{{ [[1], [2]] | length }}")
 add("negative index slice", "{{ 'abc'[-2:] }} {{ [1,2,3][-2:] }}")
 add("step only slice", "{{ [1,2,3,4,5][::2] | join(',') }}")
 add("slice on tuple", "{{ (1,2,3)[1:] | join(',') }}")
+add("stepped slice bounds", "{{ 'abcdef'[-6:-1:2] }}|{{ 'abcdef'[5:0:-2] }}|{{ [1,2,3,4,5][-4:5:2] }}|{{ (1,2,3,4,5)[1:5:2] }}|{{ 'abcdef'.encode()[5:1:-2] }}")
 add("chained getitem call", "{{ d['a'] }}", {"d": {"a": [1, 2]}})
 
 # --- autoescape: round 3 -------------------------------------------------------------

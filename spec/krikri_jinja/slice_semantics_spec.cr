@@ -62,6 +62,18 @@ describe "slice semantics" do
     assert_equal("range(4, -1, -1)", KrikriJinja.render("{{ range(5)[::-1] }}"))
   end
 
+  it "steps slices with negative bounds across containers" do
+    assert_equal("ace", KrikriJinja.render("{{ 'abcdef'[-6:-1:2] }}"))
+    assert_equal("fdb", KrikriJinja.render("{{ 'abcdef'[5:0:-2] }}"))
+    assert_equal("[2, 4]", KrikriJinja.render("{{ [1,2,3,4,5][-4:5:2] }}"))
+    assert_equal("[5, 3]", KrikriJinja.render("{{ [1,2,3,4,5][4:0:-2] }}"))
+    assert_equal("(2, 4)", KrikriJinja.render("{{ (1,2,3,4,5)[1:5:2] }}"))
+    assert_equal("(5, 3)", KrikriJinja.render("{{ (1,2,3,4,5)[4:0:-2] }}"))
+    assert_equal("b'ace'", KrikriJinja.render("{{ 'abcdef'.encode()[-6:-1:2] }}"))
+    assert_equal("b'fd'", KrikriJinja.render("{{ 'abcdef'.encode()[5:1:-2] }}"))
+    assert_equal(">a", KrikriJinja.render("{{ ('<ab>'|safe)[::-2] }}"))
+  end
+
   it "raises for a base Undefined slice target and ignores bounds on it" do
     ["{{ missing[0:1] }}", "{{ missing[0:1] | default('D') }}", "{{ missing[0:1] is defined }}",
      "{{ missing[nope:] }}", "{{ missing[::0] }}"].each do |template|
