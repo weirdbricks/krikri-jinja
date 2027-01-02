@@ -655,6 +655,14 @@ module KrikriJinja
     # at `pluralize` or `endtrans`, whose tag name is consumed here.
     private def parse_trans_body : Tuple(Array(Nodes::Node), String)
       body = [] of Nodes::Node
+      parts = [] of String
+      text_line = 0
+      flush_text = -> {
+        unless parts.empty?
+          body << Nodes::TextNode.new(parts.join, text_line)
+          parts.clear
+        end
+      }
       loop do
         tok = current
         case tok.type
@@ -663,13 +671,11 @@ module KrikriJinja
         when TokenType::Text
           # Comments and raw blocks split the literal into adjacent text
           # tokens; keep one run of text so trimming sees the whole message.
-          if (prev = body.last?) && prev.is_a?(Nodes::TextNode)
-            body[-1] = Nodes::TextNode.new(prev.text + tok.value, prev.line)
-          else
-            body << Nodes::TextNode.new(tok.value, tok.line)
-          end
+          text_line = tok.line if parts.empty?
+          parts << tok.value
           advance
         when TokenType::VarStart
+          flush_text.call
           var_line = tok.line
           advance
           name_tok = current
@@ -682,6 +688,7 @@ module KrikriJinja
           if name == "pluralize" || name == "endtrans"
             advance
             advance
+            flush_text.call
             return body, name
           end
           fail("control structures in translatable sections are not allowed; saw `#{name}`", tok.line)
@@ -880,11 +887,11 @@ module KrikriJinja
     # A test's or filter's name: its dotted segments join into one name, as
     # Jinja2 does, so `x | first.to_s` is the single name "first.to_s" (#66/#67).
     private def expect_dotted_name : String
-      name = expect_name
+      segments = [expect_name]
       while accept_op(".")
-        name += ".#{expect_name}"
+        segments << expect_name
       end
-      name
+      segments.join(".")
     end
 
     # `x is test [args]` / `x is not test`
@@ -1246,12 +1253,12 @@ module KrikriJinja
       when TokenType::String
         advance
         # adjacent string literals concatenate
-        value = tok.value
+        parts = [tok.value]
         while current.type == TokenType::String
-          value += current.value
+          parts << current.value
           advance
         end
-        Nodes::ConstNode.new(value, line)
+        Nodes::ConstNode.new(parts.join, line)
       when TokenType::Ident
         advance
         if tok.value.in?(TRUE_WORDS)
