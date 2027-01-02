@@ -3071,6 +3071,7 @@ add_all("macro and method", [
     "{% macro m(a) %}{% endmacro %}{{ m.arguments|tojson }} {{ m|attr('name') }} {{ m.arguments[0] }} {{ m|string }}",
     '{% macro c() %}{{ caller|string }} {{ caller.catch_kwargs }}{{ caller.catch_varargs }}{{ caller.caller }}{% endmacro %}{% call c() %}{{ kwargs }}{% endcall %}',
     '{% macro c() %}{{ caller(1) }}{% endmacro %}{% call c() %}{{ varargs }}{% endcall %}',
+    '{% macro c() %}{{ caller(1, 2, z=3) }}{% endmacro %}{% for i in [1, 2] %}{% call(v) c() %}[{{ v }}{{ varargs }}{{ kwargs }}]{% endcall %}{% endfor %}',
     '{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}',
     "{{ 'abc'.upper }}",
     '{{ [1].append }}',

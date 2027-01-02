@@ -152,8 +152,8 @@ module KrikriJinja
       @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
     end
 
-    # An anonymous call-block body has no MacroNode; CallerCallable scans
-    # its body once per construction and passes the flags in.
+    # An anonymous call-block body has no MacroNode; its CallNode computes
+    # the flags once at parse time and passes them in.
     protected def initialize(@name : String, @params : Array(Tuple(String, ExprNode?)), @body : Array(Nodes::Node), @closure : Context, @engine : Engine?, @catch_kwargs : Bool, @catch_varargs : Bool, @accesses_caller : Bool)
       @arguments = AnyValue.new(TupleValue.new(@params.map { |(pname, _)| AnyValue.new(pname) }))
     end
@@ -282,13 +282,9 @@ module KrikriJinja
   # The body of a {% call %} block: an anonymous macro closed over the scope
   # of the call statement, passed to the called macro as `caller`.
   class CallerCallable < MacroCallable
-    def initialize(body : Array(Nodes::Node), ctx : Context,
-                   params : Array(Tuple(String, ExprNode?)) = [] of Tuple(String, ExprNode?),
-                   engine : Engine? = nil)
-      super("None", params, body, ctx, engine,
-        !params.any? { |(pname, _)| pname == "kwargs" } && NameUsage.reads?("kwargs", body),
-        !params.any? { |(pname, _)| pname == "varargs" } && NameUsage.reads?("varargs", body),
-        NameUsage.reads?("caller", body))
+    def initialize(node : Nodes::CallNode, ctx : Context, engine : Engine? = nil)
+      super("None", node.call_params || [] of Tuple(String, ExprNode?), node.body.not_nil!, ctx, engine,
+        node.catch_kwargs, node.catch_varargs, node.accesses_caller)
       @scope_depth = ctx.scopes.size
     end
 
@@ -1211,8 +1207,8 @@ module KrikriJinja
 
     private def render_call(node : Nodes::CallNode)
       @ctx.output_counts.try(&.note_result_node)
-      caller_value = node.body.try do |body|
-        AnyValue.new(CallerCallable.new(body, @ctx, node.call_params || [] of Tuple(String, ExprNode?), @engine))
+      caller_value = node.body.try do
+        AnyValue.new(CallerCallable.new(node, @ctx, @engine))
       end
       call = Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line)
       @out << stringify(eval_call(call, caller_value))

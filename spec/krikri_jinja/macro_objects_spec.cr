@@ -39,6 +39,12 @@ describe "nested call blocks" do
                "{% macro r(n) %}{% call w() %}{% if n %}{{ r(n - 1) }}{% endif %}.{% endcall %}{% endmacro %}{{ r(45) }}"
     assert_equal("." * 46, KrikriJinja.render(template))
   end
+
+  it "reuses the parse-time flags when the call block renders repeatedly" do
+    template = "{% macro m() %}[{{ caller(1, 2, k=3) }}]{% endmacro %}" \
+               "{% for i in [1, 2] %}{% call(v) m() %}{{ v }}|{{ varargs }}|{{ kwargs }}{% endcall %}{% endfor %}"
+    assert_equal("[1|(2,)|{'k': 3}][1|(2,)|{'k': 3}]", KrikriJinja.render(template))
+  end
 end
 
 describe "macro arguments" do

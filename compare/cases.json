@@ -16851,241 +16851,246 @@
  },
  {
   "name": "macro and method 118",
-  "template": "{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}",
+  "template": "{% macro c() %}{{ caller(1, 2, z=3) }}{% endmacro %}{% for i in [1, 2] %}{% call(v) c() %}[{{ v }}{{ varargs }}{{ kwargs }}]{% endcall %}{% endfor %}",
   "data": {}
  },
  {
   "name": "macro and method 119",
-  "template": "{{ 'abc'.upper }}",
+  "template": "{% macro c() %}{{ caller(z=1) }}{% endmacro %}{% call c() %}{% endcall %}",
   "data": {}
  },
  {
   "name": "macro and method 120",
-  "template": "{{ [1].append }}",
+  "template": "{{ 'abc'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 121",
-  "template": "{{ (1,).count }}",
+  "template": "{{ [1].append }}",
   "data": {}
  },
  {
   "name": "macro and method 122",
-  "template": "{{ {'a':1}.get }}",
+  "template": "{{ (1,).count }}",
   "data": {}
  },
  {
   "name": "macro and method 123",
-  "template": "{{ (1).bit_length }}",
+  "template": "{{ {'a':1}.get }}",
   "data": {}
  },
  {
   "name": "macro and method 124",
-  "template": "{{ (1.5).hex }}",
+  "template": "{{ (1).bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 125",
-  "template": "{{ true.bit_length }}",
+  "template": "{{ (1.5).hex }}",
   "data": {}
  },
  {
   "name": "macro and method 126",
-  "template": "{{ ''.maketrans }}",
+  "template": "{{ true.bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 127",
-  "template": "{{ {}.fromkeys }}",
+  "template": "{{ ''.maketrans }}",
   "data": {}
  },
  {
   "name": "macro and method 128",
-  "template": "{{ (1).from_bytes }}",
+  "template": "{{ {}.fromkeys }}",
   "data": {}
  },
  {
   "name": "macro and method 129",
-  "template": "{{ (1.0).fromhex }}",
+  "template": "{{ (1).from_bytes }}",
   "data": {}
  },
  {
   "name": "macro and method 130",
-  "template": "{{ cycler(1).next }}",
+  "template": "{{ (1.0).fromhex }}",
   "data": {}
  },
  {
   "name": "macro and method 131",
-  "template": "{{ cycler(1).reset }}",
+  "template": "{{ cycler(1).next }}",
   "data": {}
  },
  {
   "name": "macro and method 132",
-  "template": "{{ 'a'.format }}",
+  "template": "{{ cycler(1).reset }}",
   "data": {}
  },
  {
   "name": "macro and method 133",
-  "template": "{{ 'a'.format_map }}",
+  "template": "{{ 'a'.format }}",
   "data": {}
  },
  {
   "name": "macro and method 134",
-  "template": "{% for i in [1,2] %}{{ loop.cycle }}{% endfor %}",
+  "template": "{{ 'a'.format_map }}",
   "data": {}
  },
  {
   "name": "macro and method 135",
-  "template": "{% for i in [1,2] %}{{ loop.changed }}{% endfor %}",
+  "template": "{% for i in [1,2] %}{{ loop.cycle }}{% endfor %}",
   "data": {}
  },
  {
   "name": "macro and method 136",
-  "template": "{% set m='abc'.upper %}{{ m == 'abc'.upper }} {{ m == m }} {{ 'abc'.upper == 'abd'.upper }} {{ [1].append == [1].append }} {% set l=[] %}{{ l.append == l.append }} {{ m is sameas m }} {{ 'abc'.upper is sameas 'abc'.upper }}",
+  "template": "{% for i in [1,2] %}{{ loop.changed }}{% endfor %}",
   "data": {}
  },
  {
   "name": "macro and method 137",
-  "template": "{% set l=[1] %}{% set k=[1] %}{{ l.append == k.append }} {{ (1,).count == (1,).count }} {{ {}.get == {}.get }} {{ (1).bit_length == (1).bit_length }}",
+  "template": "{% set m='abc'.upper %}{{ m == 'abc'.upper }} {{ m == m }} {{ 'abc'.upper == 'abd'.upper }} {{ [1].append == [1].append }} {% set l=[] %}{{ l.append == l.append }} {{ m is sameas m }} {{ 'abc'.upper is sameas 'abc'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 138",
-  "template": "{{ 'a'.upper != 'a'.upper }} {{ 'a'.upper == 'a'.lower }} {{ 'a'.upper is eq 'a'.upper }} {{ 'a'.upper in ['a'.upper] }} {{ ['a'.upper, 'a'.upper]|unique|list|length }}",
+  "template": "{% set l=[1] %}{% set k=[1] %}{{ l.append == k.append }} {{ (1,).count == (1,).count }} {{ {}.get == {}.get }} {{ (1).bit_length == (1).bit_length }}",
   "data": {}
  },
  {
   "name": "macro and method 139",
-  "template": "{{ 'a'.upper is callable }} {{ 'a'.upper is string }} {{ 'a'.upper is defined }} {{ 'a'.upper is none }} {{ 'a'.upper is sequence }} {{ 'a'.upper is iterable }} {{ 'a'.upper is mapping }} {{ 'a'.upper is number }} {{ not 'a'.upper }} {{ 'y' if 'a'.upper }}",
+  "template": "{{ 'a'.upper != 'a'.upper }} {{ 'a'.upper == 'a'.lower }} {{ 'a'.upper is eq 'a'.upper }} {{ 'a'.upper in ['a'.upper] }} {{ ['a'.upper, 'a'.upper]|unique|list|length }}",
   "data": {}
  },
  {
   "name": "macro and method 140",
-  "template": "{{ ['b'.upper,'a'.upper]|sort }}",
+  "template": "{{ 'a'.upper is callable }} {{ 'a'.upper is string }} {{ 'a'.upper is defined }} {{ 'a'.upper is none }} {{ 'a'.upper is sequence }} {{ 'a'.upper is iterable }} {{ 'a'.upper is mapping }} {{ 'a'.upper is number }} {{ not 'a'.upper }} {{ 'y' if 'a'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 141",
-  "template": "{{ 'a'.upper < 'b'.upper }}",
+  "template": "{{ ['b'.upper,'a'.upper]|sort }}",
   "data": {}
  },
  {
   "name": "macro and method 142",
-  "template": "{{ ['a'.upper]|sort|length }}",
+  "template": "{{ 'a'.upper < 'b'.upper }}",
   "data": {}
  },
  {
   "name": "macro and method 143",
-  "template": "{{ ['a'.upper, 1]|max }}",
+  "template": "{{ ['a'.upper]|sort|length }}",
   "data": {}
  },
  {
   "name": "macro and method 144",
-  "template": "{{ 'a'.upper|tojson }}",
+  "template": "{{ ['a'.upper, 1]|max }}",
   "data": {}
  },
  {
   "name": "macro and method 145",
-  "template": "{{ {'k':'a'.upper}|tojson }}",
+  "template": "{{ 'a'.upper|tojson }}",
   "data": {}
  },
  {
   "name": "macro and method 146",
-  "template": "{{ 'a'.upper|pprint }}",
+  "template": "{{ {'k':'a'.upper}|tojson }}",
   "data": {}
  },
  {
   "name": "macro and method 147",
-  "template": "{{ ['a'.upper]|pprint }}",
+  "template": "{{ 'a'.upper|pprint }}",
   "data": {}
  },
  {
   "name": "macro and method 148",
-  "template": "{{ 'a'.upper|string }}",
+  "template": "{{ ['a'.upper]|pprint }}",
   "data": {}
  },
  {
   "name": "macro and method 149",
-  "template": "{{ 'a'.upper ~ '' }}",
+  "template": "{{ 'a'.upper|string }}",
   "data": {}
  },
  {
   "name": "macro and method 150",
-  "template": "{{ ['a'.upper] }}",
+  "template": "{{ 'a'.upper ~ '' }}",
   "data": {}
  },
  {
   "name": "macro and method 151",
-  "template": "{{ 'a'.upper|length }}",
+  "template": "{{ ['a'.upper] }}",
   "data": {}
  },
  {
   "name": "macro and method 152",
-  "template": "{{ 'a'.upper|list }}",
+  "template": "{{ 'a'.upper|length }}",
   "data": {}
  },
  {
   "name": "macro and method 153",
-  "template": "{{ 'a'.upper + 'x' }}",
+  "template": "{{ 'a'.upper|list }}",
   "data": {}
  },
  {
   "name": "macro and method 154",
-  "template": "{{ 'a'.upper|upper }}",
+  "template": "{{ 'a'.upper + 'x' }}",
   "data": {}
  },
  {
   "name": "macro and method 155",
-  "template": "{{ 'a'.upper.__name__ }}",
+  "template": "{{ 'a'.upper|upper }}",
   "data": {}
  },
  {
   "name": "macro and method 156",
-  "template": "{{ 'a'.upper() }} {% set f='a'.upper %}{{ f() }}",
+  "template": "{{ 'a'.upper.__name__ }}",
   "data": {}
  },
  {
   "name": "macro and method 157",
-  "template": "{{ 'a'.upper|safe }}",
+  "template": "{{ 'a'.upper() }} {% set f='a'.upper %}{{ f() }}",
   "data": {}
  },
  {
   "name": "macro and method 158",
-  "template": "{% autoescape true %}{{ 'a'.upper }}{% endautoescape %}",
+  "template": "{{ 'a'.upper|safe }}",
   "data": {}
  },
  {
   "name": "macro and method 159",
-  "template": "{{ '%s|%r' % ('a'.upper, 'a'.upper) }}",
+  "template": "{% autoescape true %}{{ 'a'.upper }}{% endautoescape %}",
   "data": {}
  },
  {
   "name": "macro and method 160",
-  "template": "{{ 'a'.upper|int }} {{ 'a'.upper|default('d') }}",
+  "template": "{{ '%s|%r' % ('a'.upper, 'a'.upper) }}",
   "data": {}
  },
  {
   "name": "macro and method 161",
-  "template": "{{ ['a']|map(attribute='upper')|list }}",
+  "template": "{{ 'a'.upper|int }} {{ 'a'.upper|default('d') }}",
   "data": {}
  },
  {
   "name": "macro and method 162",
-  "template": "{{ 'a'|attr('upper') }}",
+  "template": "{{ ['a']|map(attribute='upper')|list }}",
   "data": {}
  },
  {
   "name": "macro and method 163",
-  "template": "{{ 'a'['upper'] }}",
+  "template": "{{ 'a'|attr('upper') }}",
   "data": {}
  },
  {
   "name": "macro and method 164",
-  "template": "{{ 'a'.upper.foo is defined }}",
+  "template": "{{ 'a'['upper'] }}",
   "data": {}
  },
  {
   "name": "macro and method 165",
+  "template": "{{ 'a'.upper.foo is defined }}",
+  "data": {}
+ },
+ {
+  "name": "macro and method 166",
   "template": "{{ 'a'.upper|trim }}",
   "data": {}
  },
