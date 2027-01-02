@@ -36,29 +36,29 @@ module KrikriJinja
 
   def self.type_label(value) : String
     case value
-    when Nil                      then "NoneType"
-    when Bool                     then "bool"
-    when Int64, BigIntValue       then "int"
-    when Float64                  then "float"
-    when String, Markup           then "str"
-    when Array                    then "list"
-    when Hash                     then "dict"
-    when TupleValue               then "tuple"
-    when BytesValue               then "bytes"
-    when RangeValue               then "range"
-    when Namespace                then "Namespace"
-    when Cycler                   then "Cycler"
-    when Joiner                   then "Joiner"
-    when StrictUndefined          then "StrictUndefined"
-    when Undefined                then "Undefined"
-    when GeneratorValue           then "generator"
-    when HostObject               then value.python_type_name
-    when SimpleCallable           then %w[range dict].includes?(value.name) ? "type" : "function"
-    when BoundMethod              then value.type_name
-    when MacroCallable            then "Macro"
-    when LoopObject, LoopCallable then "LoopContext"
-    when Callable                 then "function"
-    else                               "object"
+    when Nil                                 then "NoneType"
+    when Bool                                then "bool"
+    when Int64, BigIntValue                  then "int"
+    when Float64                             then "float"
+    when String, Markup                      then "str"
+    when Array                               then "list"
+    when Hash                                then "dict"
+    when TupleValue                          then "tuple"
+    when BytesValue                          then "bytes"
+    when RangeValue                          then "range"
+    when Namespace                           then "Namespace"
+    when Cycler                              then "Cycler"
+    when Joiner                              then "Joiner"
+    when StrictUndefined                     then "StrictUndefined"
+    when Undefined                           then "Undefined"
+    when GeneratorValue                      then "generator"
+    when HostObject                          then value.python_type_name
+    when SimpleCallable                      then %w[range dict].includes?(value.name) ? "type" : "function"
+    when BoundMethod                         then value.type_name
+    when MacroCallable                       then "Macro"
+    when LoopObject, LoopCallable, LoopRange then "LoopContext"
+    when Callable                            then "function"
+    else                                          "object"
     end
   end
 
@@ -185,7 +185,7 @@ module KrikriJinja
           end
         when Callable then "<callable>"
         when Markup   then v.value
-        when LoopObject, LoopCallable
+        when LoopObject, LoopCallable, LoopRange
           v.context_repr
         when GeneratorValue
           # Real ansible-core 2.19 materializes a lazy filter generator

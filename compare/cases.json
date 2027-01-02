@@ -929,6 +929,36 @@
   "data": {}
  },
  {
+  "name": "range loop lazy attrs",
+  "template": "{% for i in range(4) %}{{ loop.previtem | default('-') }}{{ loop.nextitem | default('-') }};{{ loop.length }}/{{ loop.index }}/{{ loop.revindex }}/{{ loop.last }} {% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range loop lazy neg step",
+  "template": "{% for i in range(10, 0, -3) %}{{ i }}:{{ loop.length }}:{{ loop.last }}:{{ loop.previtem | default('-') }};{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range loop empty else",
+  "template": "{% for i in range(0) %}x{% else %}empty{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range loop filtered materialized",
+  "template": "{% for i in range(5) if i > 2 %}{{ loop.length }}:{{ i }}:{{ loop.previtem | default('-') }}:{{ loop.nextitem | default('-') }};{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range loop nested index timing",
+  "template": "{% for i in range(2) %}{% for j in range(3) %}{{ i }}{{ j }}{% endfor %}{{ loop.index0 }}{% endfor %}",
+  "data": {}
+ },
+ {
+  "name": "range loop outer binding restored",
+  "template": "{% for i in range(2) %}{% for j in range(1) %}{% endfor %}[{{ loop.index0 }}]{% endfor %}",
+  "data": {}
+ },
+ {
   "name": "dict global",
   "template": "{{ dict(a=1, b=2) | dictsort | join(',') }}",
   "data": {}

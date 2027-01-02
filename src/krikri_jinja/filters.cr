@@ -1568,6 +1568,16 @@ module KrikriJinja
       raise TemplateError.new("random got an unexpected keyword argument '#{unknown}'", 0, kind: ErrorKind::Type)
     end
 
+    # Ranges are picked lazily: length plus arithmetic indexing (with
+    # Int128 intermediates) avoids materializing the sequence and its
+    # ten-million-element guard.
+    if range = sequence.raw.as?(RangeValue)
+      len = range.length
+      return AnyValue.new(ctx.undefined) if len == 0
+      index = random_index(random_seed(kwargs), len.to_u64)
+      return AnyValue.new(range.at(index.to_i64).not_nil!)
+    end
+
     items = to_iterable(sequence)
     return AnyValue.new(ctx.undefined) if items.empty?
     items[random_index(random_seed(kwargs), items.size.to_u64)]
@@ -1942,7 +1952,7 @@ module KrikriJinja
     case raw = obj.raw
     when HostObject then raw.get_attr(name)
     when Hash       then PyMethods.lookup(obj, name) || raw[name]?
-    when LoopObject, LoopCallable
+    when LoopObject, LoopCallable, LoopRange
       case name
       when "cycle"
         loop_method(obj, name) do |args|
