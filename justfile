@@ -51,7 +51,7 @@ bench:
       "$bin"
     done
 
-# Differential test vs real Jinja2 (3,002 cases); exits nonzero on unmarked divergence.
+# Differential test vs real Jinja2 (3,008 cases); exits nonzero on unmarked divergence.
 compare:
     ./compare/run.sh
 
