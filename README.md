@@ -14,7 +14,7 @@ referenced while writing the lexer, parser, or evaluator. Behavior is verified
 against the documented semantics and against expected-output examples written
 from the docs.
 
-## Status (v1.5.1)
+## Status (v1.5.2)
 
 Implemented:
 
