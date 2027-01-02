@@ -7,10 +7,22 @@ cd "$(dirname "$0")/.."
 ROUNDS=${1:-5}
 N=${2:-3000}
 SEED0=${3:-1000}
-RENDERER=${KRIKRI_RENDERER:-/tmp/krikri-jinja-render}
+
+# The release renderer is built once into .crystal-build-cache/compare and
+# reused until a source changes (krikri #121), instead of rebuilding on every
+# sweep. KRIKRI_RENDERER still overrides the renderer: when it is set we use
+# that binary as-is and skip the build, so a caller-supplied renderer is never
+# rebuilt over. The shared helper keeps the -Duse_pcre2 policy and the
+# staleness check in one place (compare/build_renderer.sh).
+source compare/build_renderer.sh
+
+if [ -n "${KRIKRI_RENDERER:-}" ]; then
+  RENDERER="$KRIKRI_RENDERER"
+else
+  RENDERER=$(build_renderer release)
+fi
 
 mkdir -p /tmp/krikri-fuzz
-crystal build --release -Duse_pcre2 compare/render.cr -o "$RENDERER"
 found=0
 echo "round seed    total  skipped  both-err     ok  divergent  rate"
 for i in $(seq 1 "$ROUNDS"); do
