@@ -2374,17 +2374,18 @@ module KrikriJinja
         when Markup
           AnyValue.new(Markup.new(slice_string(raw.value, start_i, stop_i, step)))
         when Array
-          idxs = slice_indices(raw.size, start_i, stop_i, step)
-          AnyValue.new(idxs.map { |i| raw[i] })
+          result = [] of AnyValue
+          each_slice_index(raw.size, start_i, stop_i, step) { |i| result << raw[i] }
+          AnyValue.new(result)
         when TupleValue
-          idxs = slice_indices(raw.items.size, start_i, stop_i, step)
-          AnyValue.new(TupleValue.new(idxs.map { |i| raw.items[i] }))
+          items = [] of AnyValue
+          each_slice_index(raw.items.size, start_i, stop_i, step) { |i| items << raw.items[i] }
+          AnyValue.new(TupleValue.new(items))
         when BytesValue
           bytes = raw.bytes
-          idxs = slice_indices(bytes.size, start_i, stop_i, step)
-          result = Bytes.new(idxs.size, 0_u8)
-          idxs.each_with_index { |i, j| result[j] = bytes[i] }
-          AnyValue.new(BytesValue.new(result))
+          result = [] of UInt8
+          each_slice_index(bytes.size, start_i, stop_i, step) { |i| result << bytes[i] }
+          AnyValue.new(BytesValue.new(result.to_unsafe.to_slice(result.size)))
         else
           AnyValue.new(raw.as(RangeValue).slice(start_i, stop_i, step))
         end
@@ -2456,14 +2457,13 @@ module KrikriJinja
         to = e.clamp(from, size.to_i64)
         from >= to ? "" : str[from.to_i, (to - from).to_i]
       else
-        idxs = slice_indices(str.size, start, stop, step)
         String.build do |io|
-          idxs.each { |i| io << str[i] }
+          each_slice_index(str.size, start, stop, step) { |i| io << str[i] }
         end
       end
     end
 
-    private def slice_indices(size : Int32, start : Int64?, stop : Int64?, step : Int64) : Array(Int32)
+    private def each_slice_index(size : Int32, start : Int64?, stop : Int64?, step : Int64, &)
       s = if start.nil?
             step > 0 ? 0i64 : (size - 1).to_i64
           elsif start < 0
@@ -2479,21 +2479,19 @@ module KrikriJinja
             stop
           end
       s = 0 if step > 0 && s < 0
-      idxs = [] of Int32
       if step > 0
         i = s
         while i < e && i < size
-          idxs << i.to_i32 if i >= 0
+          yield i.to_i32 if i >= 0
           i += step
         end
       else
         i = s >= size ? size - 1 : s
         while i > e && i >= 0
-          idxs << i.to_i32 if i < size
+          yield i.to_i32 if i < size
           i += step
         end
       end
-      idxs
     end
 
     # Jinja2's call-argument unpacking (`f(*seq)` / `f(**mapping)`) belongs

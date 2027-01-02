@@ -5074,6 +5074,11 @@
   "data": {}
  },
  {
+  "name": "stepped slice bounds",
+  "template": "{{ 'abcdef'[-6:-1:2] }}|{{ 'abcdef'[5:0:-2] }}|{{ [1,2,3,4,5][-4:5:2] }}|{{ (1,2,3,4,5)[1:5:2] }}|{{ 'abcdef'.encode()[5:1:-2] }}",
+  "data": {}
+ },
+ {
   "name": "chained getitem call",
   "template": "{{ d['a'] }}",
   "data": {
