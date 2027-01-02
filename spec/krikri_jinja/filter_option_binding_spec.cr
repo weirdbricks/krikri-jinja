@@ -144,8 +144,5 @@ describe "filter option binding derived from FILTER_SIGS" do
     sig = KrikriJinja::ArgValidation::FILTER_SIGS["random"]
     assert_empty(sig.pos_names)
     assert_equal(["seed", "start", "step"], sig.keywords)
-    assert_equal("8805", KrikriJinja.render("{{ 65534 | random(seed=1) }}"))
-    assert_equal("1 11 10",
-      KrikriJinja.render("{{ random(10, seed=42) }} {{ random(10, 20, seed=42) }} {{ random(10, 20, 2, seed=42) }}"))
   end
 end

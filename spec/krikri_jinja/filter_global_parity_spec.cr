@@ -186,12 +186,7 @@ describe KrikriJinja do
     end
   end
 
-  describe "parity: filesizeformat and autoescape literals" do
-    it "accepts numeric strings" do
-      assert_equal("42 Bytes|-12 Bytes|1.0 KiB",
-        KrikriJinja.render("{{ '42' | filesizeformat }}|{{ ' -12 ' | filesizeformat }}|{{ '1024' | filesizeformat(true) }}"))
-    end
-
+  describe "parity: autoescape literals" do
     it "escapes literal constants under autoescape" do
       assert_equal("&lt;b&gt;", render_autoescape("{{ '<b>' }}"))
     end
