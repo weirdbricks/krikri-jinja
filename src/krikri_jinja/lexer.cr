@@ -624,7 +624,7 @@ module KrikriJinja
                          after : Int32, line : Int32, text_count_before : Int32,
                          trim_ok : Bool, lstrip_ok : Bool, left_strip : Bool,
                          prev_text_end : Int32?, strip_after : Bool) : NamedTuple(line: Int32, after: Int32)
-      line += src.byte_slice(next_delim, after - next_delim).count('\n')
+      line += count_newlines(src, next_delim, after)
 
       # trim_blocks: a block tag eats the newline that immediately follows
       # it (var and comment tags do not; comments included per jinja).
@@ -669,12 +669,20 @@ module KrikriJinja
       if strip_after
         ws_end = skip_ws(src, after)
         if ws_end > after
-          line += src.byte_slice(after, ws_end - after).count('\n')
+          line += count_newlines(src, after, ws_end)
           after = ws_end
         end
       end
 
       {line: line, after: after}
+    end
+
+    # Newlines in a byte range, counted without slicing the template.
+    private def count_newlines(src : String, from : Int32, to : Int32) : Int32
+      p = src.to_unsafe
+      count = 0
+      from.upto(to - 1) { |j| count += 1 if p[j] == '\n'.ord }
+      count
     end
 
     private def strip_text_before(out_tokens : Array(Token)) : Nil
@@ -741,7 +749,7 @@ module KrikriJinja
             raw = src.byte_slice(i + 1, close - i - 1)
             value = verbatim_strings ? raw : KrikriJinja.decode_literal(raw, strict: true, line: line)
             end_i = close + 1
-            line += src.byte_slice(i, end_i - i).count('\n')
+            line += count_newlines(src, i, end_i)
             toks << Token.new(TokenType::String, value, line)
             i = end_i
           else
@@ -872,17 +880,43 @@ module KrikriJinja
         toks << Token.new(TokenType::Int, src.byte_slice(start, i - start), line)
         return i
       end
+      # One walk records both ends: `run_end` is where digits/underscores
+      # stop (what the exponent/fraction checks consult), `valid_end` is the
+      # Jinja2-valid integer span (`[1-9](_?\d)*|0(_?0)*`: `01` is two
+      # integers, and once the valid span stops - a bad digit or an
+      # underscore not followed by one - it never resumes, so `1__0` lexes
+      # as `1` plus the name `__0`).
+      zero = p[start] == '0'.ord
+      i = start + 1
+      run_end = i
+      valid_end = i
+      valid_open = true
       while i < n
         ch = char_at_byte(src, i)
         break unless ch.number? || ch == '_'
+        run_end = i + ch.bytesize
+        if valid_open
+          if ch == '_'
+            nxt = i + 1 < n ? char_at_byte(src, i + 1) : '\0'
+            if nxt.number? && (!zero || nxt == '0')
+              valid_end = i + 1 + nxt.bytesize
+            else
+              valid_open = false
+            end
+          elsif !zero || ch == '0'
+            valid_end = run_end
+          else
+            valid_open = false
+          end
+        end
         i += ch.bytesize
       end
-      if !after_dot && (exp = exponent_end(src, i))
+      if !after_dot && (exp = exponent_end(src, run_end))
         toks << Token.new(TokenType::Float, src.byte_slice(start, exp - start), line)
         return exp
       end
-      if !after_dot && i < n && p[i] == '.'.ord && i + 1 < n && char_at_byte(src, i + 1).number?
-        i += 1
+      if !after_dot && run_end < n && p[run_end] == '.'.ord && run_end + 1 < n && char_at_byte(src, run_end + 1).number?
+        i = run_end + 1
         while i < n
           ch = char_at_byte(src, i)
           break unless ch.number?
@@ -892,8 +926,8 @@ module KrikriJinja
         i = exponent_end(src, i) || i
         toks << Token.new(TokenType::Float, src.byte_slice(start, i - start), line)
       else
-        i = integer_end(src, start)
-        toks << Token.new(TokenType::Int, src.byte_slice(start, i - start).delete('_'), line)
+        toks << Token.new(TokenType::Int, src.byte_slice(start, valid_end - start).delete('_'), line)
+        i = valid_end
       end
       i
     end
@@ -913,23 +947,6 @@ module KrikriJinja
         j += ch.bytesize
       end
       j
-    end
-
-    # Jinja2's integer literal is `[1-9](_?\d)*|0(_?0)*`: what follows starts
-    # the next token, so `01` is two integers.
-    private def integer_end(src : String, start : Int32) : Int32
-      p = src.to_unsafe
-      n = src.bytesize
-      zero = p[start] == '0'.ord
-      i = start + 1
-      loop do
-        j = (i < n && p[i] == '_'.ord) ? i + 1 : i
-        break if j >= n
-        ch = char_at_byte(src, j)
-        break unless zero ? ch == '0' : ch.number?
-        i = j + ch.bytesize
-      end
-      i
     end
 
     private def read_ident(src, i, toks, line) : Int32

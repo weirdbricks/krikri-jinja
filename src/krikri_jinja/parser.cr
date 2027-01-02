@@ -264,7 +264,7 @@ module KrikriJinja
     private def parse_for(line : Int32) : Nodes::ForNode
       mark = @features.size
       targets = parse_target_list
-      fail("Can't assign to special loop variable in for-loop target", line) if targets.any?(&.leaf_names.includes?("loop"))
+      fail("Can't assign to special loop variable in for-loop target", line) if targets.any?(&.contains_leaf?("loop"))
       expect_ident("in")
       expect_expression
       iter = parse_tuple(cond: false, stop: "recursive")
@@ -603,14 +603,16 @@ module KrikriJinja
         advance
       end
       args = [] of Tuple(String, ExprNode)
+      seen = Set(String).new
       unless current.type == TokenType::BlockEnd
         loop do
           name_tok = current
           expect_name
           expr = accept_op("=") ? parse_expression : Nodes::NameNode.new(name_tok.value, name_tok.line)
-          if args.any? { |(existing, _expr)| existing == name_tok.value }
+          if seen.includes?(name_tok.value)
             fail("translatable variable '#{name_tok.value}' defined twice.", name_tok.line)
           end
+          seen << name_tok.value
           args << {name_tok.value, expr}
           break unless accept_op(",")
         end
@@ -634,12 +636,20 @@ module KrikriJinja
       expect_block_end
 
       # The plural selector defaults to the block's first variable: the tag's
-      # own bindings first, then the names the singular body substitutes.
+      # own bindings first, then the names the singular body substitutes. The
+      # set tracks membership while the array keeps document order.
       vars = [] of String
-      args.each { |(name, _expr)| vars << name }
-      trans_body_vars(body).each { |name| vars << name unless vars.includes?(name) }
+      known = Set(String).new
+      args.each { |(name, _expr)| vars << name; known << name }
+      body.each do |node|
+        next unless node.is_a?(Nodes::OutputNode)
+        name = node.expr.as(Nodes::NameNode).name
+        next if known.includes?(name)
+        known << name
+        vars << name
+      end
       plural_count = plural_count.try do |name|
-        unless vars.includes?(name)
+        unless known.includes?(name)
           fail("unknown variable '#{name}' for pluralization", line)
         end
         name
@@ -695,14 +705,6 @@ module KrikriJinja
         else
           fail_unexpected(tok)
         end
-      end
-    end
-
-    # The names a `trans` body substitutes, in document order; the body only
-    # ever holds text and `{{ name }}`, so each output node names a variable.
-    private def trans_body_vars(body : Array(Nodes::Node)) : Array(String)
-      body.compact_map do |node|
-        node.is_a?(Nodes::OutputNode) ? node.expr.as(Nodes::NameNode).name : nil
       end
     end
 
@@ -859,8 +861,8 @@ module KrikriJinja
 
     private def parse_compare : Nodes::ExprNode
       left = parse_add
-      ops = [] of String
-      comparators = [] of ExprNode
+      ops = nil.as(Array(String)?)
+      comparators = nil.as(Array(ExprNode)?)
       loop do
         tok = current
         if tok.type == TokenType::Op && {"==", "!=", "<", ">", "<=", ">="}.includes?(tok.value)
@@ -877,11 +879,21 @@ module KrikriJinja
         else
           break
         end
-        comparators << parse_add
-        ops << op
+        # The arrays are only needed once a comparator exists; a bare
+        # expression stays allocation-free.
+        if (existing = ops) && (rest = comparators)
+          rest << parse_add
+          existing << op
+        else
+          ops = [op]
+          comparators = [parse_add]
+        end
       end
-      return left if ops.empty?
-      Nodes::CompareNode.new(left, ops, comparators, left.line)
+      if (o = ops) && (c = comparators)
+        Nodes::CompareNode.new(left, o, c, left.line)
+      else
+        left
+      end
     end
 
     # A test's or filter's name: its dotted segments join into one name, as
@@ -1281,18 +1293,24 @@ module KrikriJinja
           first = parse_expression
           is_tuple = false
           closed = false
-          items = [first]
+          # Only a comma makes this a tuple, so the item array is built on
+          # the first comma rather than upfront.
+          items = nil.as(Array(ExprNode)?)
           while accept_op(",")
             is_tuple = true
             if accept_op(")")
               closed = true
               break
             end
-            items << parse_expression
+            if (existing = items)
+              existing << parse_expression
+            else
+              items = [first, parse_expression]
+            end
           end
           expect_op(")") unless closed
           if is_tuple
-            return Nodes::TupleExprNode.new(items, line)
+            return Nodes::TupleExprNode.new(items || [first], line)
           end
           first
         when "["
