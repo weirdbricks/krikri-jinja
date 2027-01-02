@@ -547,9 +547,22 @@ module KrikriJinja
       property kwargs : Array(Tuple(String, ExprNode))
       property body : Array(Node)?
       property call_params : Array(Tuple(String, ExprNode?))?
+      getter catch_kwargs : Bool
+      getter catch_varargs : Bool
+      getter accesses_caller : Bool
 
       def initialize(@macro_expr, @args, @kwargs, @body, @call_params, line : Int32)
         super(line)
+        if body = @body
+          params = @call_params || [] of Tuple(String, ExprNode?)
+          @catch_kwargs = !params.any? { |(pname, _)| pname == "kwargs" } && NameUsage.reads?("kwargs", body)
+          @catch_varargs = !params.any? { |(pname, _)| pname == "varargs" } && NameUsage.reads?("varargs", body)
+          @accesses_caller = NameUsage.reads?("caller", body)
+        else
+          @catch_kwargs = false
+          @catch_varargs = false
+          @accesses_caller = false
+        end
       end
     end
 
