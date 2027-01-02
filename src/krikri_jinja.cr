@@ -47,26 +47,66 @@ module KrikriJinja
   # and so cannot reference it here.
   BIGINT_SENTINEL_PREFIX = "\u{E000}bigint:"
 
-  # Per-fiber count of undefined VALUE creations (a missing variable name,
-  # a missing attribute/key on a resolved container, an attribute on a
-  # scalar) - the cheap "a miss happened somewhere in this evaluation"
-  # signal krikri's strict-undefined probe gate reads as a before/after
-  # delta. Monotonic by design (never reset): a caller captures the count
-  # before evaluating an expression and compares after, so concurrent
-  # fibers each see only their own increments and a missed reset can never
-  # hide a signal. Keyed by fiber because substitution never yields.
-  @@miss_signals = {} of Fiber => Int32
-  @@miss_signals_mutex = Mutex.new
+  # Per-fiber undefined-miss counters - the signal krikri's strict-undefined
+  # probe gate reads as a before/after delta. A missing variable name, a
+  # missing attribute/key on a resolved container, an attribute on a scalar
+  # each count once (Context#undefined_named signals it).
+  #
+  # Monotonic by design (never reset): a caller captures the count before
+  # evaluating an expression and compares after, so concurrent fibers each
+  # see only their own increments and a missed reset can never hide a
+  # signal. Keyed by fiber because substitution never yields.
+  #
+  # krikri #111: a short-lived render fiber that touched a missing name used
+  # to pin its entry - and the Fiber object - for the life of the process.
+  # Entries for finished fibers (Fiber#dead?) are now reclaimed lazily, so
+  # fiber churn no longer accumulates. note/count keep the per-fiber
+  # contract - a live fiber's count is never reset or dropped - and the
+  # mutex keeps the hash and the sweep safe across fibers under
+  # -Dpreview_mt (krikri #33).
+  class MissSignals
+    # Finished fibers' entries are reclaimed once the map holds this many
+    # fibers. After a sweep the threshold grows with the live set (twice the
+    # post-sweep size, never below this base), so a steady stream of live
+    # fibers - nothing to reclaim - costs an amortized O(1) scan, while a
+    # stream of finished fibers stays bounded near this base.
+    SWEEP_BASE = 64
 
-  def self.note_miss : Nil
-    fiber = Fiber.current
-    @@miss_signals_mutex.synchronize do
-      @@miss_signals[fiber] = (@@miss_signals[fiber]? || 0) + 1
+    @counts = {} of Fiber => Int32
+    @mutex = Mutex.new
+    @sweep_at = SWEEP_BASE
+
+    def note(fiber : Fiber) : Nil
+      @mutex.synchronize do
+        @counts[fiber] = (@counts[fiber]? || 0) + 1
+        reclaim_finished if @counts.size >= @sweep_at
+      end
+    end
+
+    def count(fiber : Fiber) : Int32
+      @mutex.synchronize { @counts[fiber]? || 0 }
+    end
+
+    # Fibers currently tracked. Reclamation keeps this bounded under fiber
+    # churn; the specs assert it. Exposed for observability.
+    def size : Int32
+      @mutex.synchronize { @counts.size }
+    end
+
+    private def reclaim_finished : Nil
+      @counts.reject! { |tracked, _| tracked.dead? }
+      @sweep_at = Math.max(SWEEP_BASE, @counts.size * 2)
     end
   end
 
+  @@miss_signals = MissSignals.new
+
+  def self.note_miss : Nil
+    @@miss_signals.note(Fiber.current)
+  end
+
   def self.miss_count : Int32
-    @@miss_signals_mutex.synchronize { @@miss_signals[Fiber.current]? || 0 }
+    @@miss_signals.count(Fiber.current)
   end
 
   @@quote_table : Array(Bool)?
