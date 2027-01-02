@@ -20319,5 +20319,65 @@
   "name": "bigint divmod sum wide",
   "template": "{{ (9223372036854775808 + 1) // 7 }} {{ (9223372036854775808 + 1) % 7 }}",
   "data": {}
+ },
+ {
+  "name": "groupby case-insensitive merge",
+  "template": "{% for g in items | groupby('k', case_sensitive=false) %}{{ g.grouper }}={{ g.list | map(attribute='v') | join('+') }};{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "Beta",
+     "v": 1
+    },
+    {
+     "k": "alpha",
+     "v": 2
+    },
+    {
+     "k": "ALPHA",
+     "v": 3
+    },
+    {
+     "k": "beta",
+     "v": 4
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby case-insensitive default",
+  "template": "{% for g in items | groupby('k', case_sensitive=false, default='?') %}{{ g.grouper }}:{{ g.list | map(attribute='v') | join('') }};{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "A",
+     "v": 1
+    },
+    {
+     "k": "a",
+     "v": 2
+    },
+    {
+     "v": 3
+    }
+   ]
+  }
+ },
+ {
+  "name": "groupby case sensitive separate",
+  "template": "{% for g in items | groupby('k', case_sensitive=true) %}{{ g.grouper }};{% endfor %}",
+  "data": {
+   "items": [
+    {
+     "k": "ALPHA"
+    },
+    {
+     "k": "Alpha"
+    },
+    {
+     "k": "alpha"
+    }
+   ]
+  }
  }
 ]

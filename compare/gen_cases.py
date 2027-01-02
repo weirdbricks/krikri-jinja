@@ -3645,6 +3645,16 @@ add("bigint floordiv both negative", "{{ -9223372036854775808 // -3 }} {{ -92233
 add("bigint mul negative", "{{ 9223372036854775808 * -3 }} {{ -3 * 9223372036854775808 }} {{ -9223372036854775808 * -3 }}")
 add("bigint pow negative base", "{{ (-9223372036854775808) ** 3 }} {{ (-9223372036854775808) ** 2 }} {{ 9223372036854775808 ** 3 }}")
 add("bigint divmod sum wide", "{{ (9223372036854775808 + 1) // 7 }} {{ (9223372036854775808 + 1) % 7 }}")
+# --- groupby case-insensitive grouping key (issue 117) -----------------------
+# sort_key lowers the comparison key once; grouping derives its index key from
+# that stored comparison key instead of lowering the original String a second
+# time, and the emitted grouper stays the original key object (#91).
+add("groupby case-insensitive merge", "{% for g in items | groupby('k', case_sensitive=false) %}{{ g.grouper }}={{ g.list | map(attribute='v') | join('+') }};{% endfor %}",
+    {"items": [{"k": "Beta", "v": 1}, {"k": "alpha", "v": 2}, {"k": "ALPHA", "v": 3}, {"k": "beta", "v": 4}]})
+add("groupby case-insensitive default", "{% for g in items | groupby('k', case_sensitive=false, default='?') %}{{ g.grouper }}:{{ g.list | map(attribute='v') | join('') }};{% endfor %}",
+    {"items": [{"k": "A", "v": 1}, {"k": "a", "v": 2}, {"v": 3}]})
+add("groupby case sensitive separate", "{% for g in items | groupby('k', case_sensitive=true) %}{{ g.grouper }};{% endfor %}",
+    {"items": [{"k": "ALPHA"}, {"k": "Alpha"}, {"k": "alpha"}]})
 
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
