@@ -16,7 +16,7 @@ module KrikriJinja
     end
 
     protected def nodes(list : Array(Nodes::Node)?) : Nil
-      list.try(&.each { |n| node(n) })
+      list.try(&.each { |n| node(n); break unless @reads.nil? })
     end
 
     # The first mention of the name decides.
@@ -41,6 +41,7 @@ module KrikriJinja
         n.branches.each do |(cond, body)|
           expr(cond)
           nodes(body)
+          break unless @reads.nil?
         end
         nodes(n.orelse)
       when Nodes::ForNode
@@ -112,12 +113,12 @@ module KrikriJinja
 
     private def exprs(list : Array(ExprNode)?) : Nil
       return unless list
-      list.each { |e| expr(e) }
+      list.each { |e| expr(e); break unless @reads.nil? }
     end
 
     private def pairs(list : Array(Tuple(String, ExprNode))?) : Nil
       return unless list
-      list.each { |(_, e)| expr(e) }
+      list.each { |(_, e)| expr(e); break unless @reads.nil? }
     end
 
     protected def expr(e : ExprNode?) : Nil

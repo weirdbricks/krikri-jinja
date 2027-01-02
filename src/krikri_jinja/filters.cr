@@ -1063,6 +1063,15 @@ module KrikriJinja
       raise TemplateError.new("format requires a mapping", 0, kind: ErrorKind::Type) unless mapping
       return py_format_named(fmt, mapping, markup)
     end
+    py_format_args(fmt, args, tuple_arg, markup)
+  end
+
+  def self.py_format(fmt : String, mapping : Hash(String, AnyValue), markup : Bool = false) : String
+    return py_format_named(fmt, mapping, markup) if fmt.includes?("%(")
+    py_format_args(fmt, [AnyValue.new(mapping)], false, markup)
+  end
+
+  private def self.py_format_args(fmt : String, args : Array(AnyValue), tuple_arg : Bool, markup : Bool) : String
     idx = 0
     conversions = 0
     # One validation pass both counts the conversions and rejects unsupported
@@ -1183,6 +1192,10 @@ module KrikriJinja
     end
   end
 
+  private def self.single_char?(s : String) : Bool
+    s.bytesize > 0 && s[1]?.nil?
+  end
+
   # The one-character body of `%c`, rejecting non-int/single-char operands
   # and codepoints outside Python's Unicode range.
   private def self.percent_c_body(arg : AnyValue) : String
@@ -1198,10 +1211,10 @@ module KrikriJinja
       raise TemplateError.new("%c arg not in range(0x110000)", 0) unless code && 0 <= code < 0x110000
       code.unsafe_chr.to_s
     when String
-      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.chars.size == 1
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless single_char?(raw)
       raw
     when Markup
-      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless raw.value.chars.size == 1
+      raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type) unless single_char?(raw.value)
       raw.value
     else
       raise TemplateError.new("%c requires int or char", 0, kind: ErrorKind::Type)
@@ -1227,10 +1240,13 @@ module KrikriJinja
     end
   end
 
+  private def self.percent_spec(flags : String, width : Int64?, prec : Int64?, conv : Char) : String
+    "%#{flags}#{width ? width.to_s : ""}#{prec ? ".#{prec}" : ""}#{conv}"
+  end
+
   # One %-conversion's rendered output, shared by py_format's positional
   # loop and py_format_named's mapping loop.
   private def self.write_format_conversion(io : String::Builder, conv : Char, flags : String, width : Int64?, prec : Int64?, arg : AnyValue, markup : Bool = false) : Nil
-    cfmt = "%#{flags}#{width ? width.to_s : ""}#{prec ? ".#{prec}" : ""}#{conv}"
     case conv
     when 's'
       # Markup %-formatting escapes a plain argument before applying the
@@ -1254,7 +1270,7 @@ module KrikriJinja
     when 'c'
       write_percent_c(io, flags, width, arg)
     when 'd', 'i', 'u'
-      int_fmt = conv == 'u' ? cfmt.sub(/u\z/, "d") : cfmt
+      int_fmt = percent_spec(flags, width, prec, conv == 'u' ? 'd' : conv)
       if raw = arg.raw.as?(Int64)
         io << ::sprintf(int_fmt, raw)
       elsif raw = arg.raw.as?(BigIntValue)
@@ -1267,12 +1283,13 @@ module KrikriJinja
         raise TemplateError.new("%#{conv} format: a real number is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
       end
     when 'x', 'X', 'o'
+      int_fmt = percent_spec(flags, width, prec, conv)
       if raw = arg.raw.as?(Int64)
-        io << ::sprintf(cfmt, raw)
+        io << ::sprintf(int_fmt, raw)
       elsif raw = arg.raw.as?(BigIntValue)
-        io << ::sprintf(cfmt, BigInt.new(raw.value))
+        io << ::sprintf(int_fmt, BigInt.new(raw.value))
       elsif raw = arg.raw.as?(Bool)
-        io << ::sprintf(cfmt, raw ? 1_i64 : 0_i64)
+        io << ::sprintf(int_fmt, raw ? 1_i64 : 0_i64)
       else
         raise TemplateError.new("%#{conv} format: an integer is required, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
       end
@@ -1286,7 +1303,7 @@ module KrikriJinja
           else
             raise TemplateError.new("must be real number, not #{KrikriJinja.type_label(arg)}", 0, kind: ErrorKind::Type)
           end
-      io << ::sprintf(cfmt, f)
+      io << ::sprintf(percent_spec(flags, width, prec, conv), f)
     else
       io << stringify(arg)
     end
@@ -1316,7 +1333,7 @@ module KrikriJinja
     formatted = if kwargs.empty?
                   KrikriJinja.py_format(stringify(v), args, true, markup)
                 else
-                  KrikriJinja.py_format(stringify(v), [AnyValue.new(kwargs.dup)], false, markup)
+                  KrikriJinja.py_format(stringify(v), kwargs, markup)
                 end
     markup_wrap(markup, formatted)
   end
@@ -2106,10 +2123,10 @@ module KrikriJinja
   # #100). It runs before the filter body on purpose (#6): nested undefined
   # must propagate before any filter error.
   def self.filter_reads(name : String, value : AnyValue, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : AnyValue?
-    unless ATTRIBUTE_FILTERS.has_key?(name) && (items = KrikriJinja.sequence_items(value))
+    position = ATTRIBUTE_FILTERS.fetch(name) { return nested_propagated_undefined(value) }
+    unless (items = KrikriJinja.sequence_items(value))
       return nested_propagated_undefined(value)
     end
-    position = ATTRIBUTE_FILTERS[name]
     given = kwargs["attribute"]? || position.try { |index| args[index]? }
     return nested_propagated_undefined(value) if given.nil? || given.raw.nil?
     attribute = attribute_name(given)
