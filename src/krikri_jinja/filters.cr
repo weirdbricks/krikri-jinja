@@ -19,15 +19,23 @@ module KrikriJinja
   # option, taken from the positional slot ArgValidation::FILTER_SIGS gives
   # it (its index in the signature's pos_names) or from its keyword, so the
   # bodies never restate the slot mapping as a hand-written args[i].
+  #
+  # The slot mapping is derived once from FILTER_SIGS into
+  # FILTER_OPTION_POSITIONS (krikri #114), so a multi-option filter no
+  # longer rescans pos_names per option per invocation. bind_pair is the
+  # canonical extraction; bind only layers *keyword_first* on top of it.
   # *keyword_first* keeps the reading order of the few bodies that consulted
   # the keyword before the positional slot; both orders answer the same on
   # every call that binds cleanly, since ArgValidation rejects a value given
   # both ways before any body runs.
-  private def self.bind(name : String, option : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue), keyword_first : Bool = false) : AnyValue?
-    index = ArgValidation::FILTER_SIGS[name]?.try(&.pos_names.index(option))
-    positional = index ? args[index]? : nil
-    keyword = kwargs[option]?
-    keyword_first ? keyword || positional : positional || keyword
+  FILTER_OPTION_POSITIONS = begin
+    table = {} of String => Hash(String, Int32)
+    ArgValidation::FILTER_SIGS.each do |name, sig|
+      positions = {} of String => Int32
+      sig.pos_names.each_with_index { |pname, index| positions[pname] ||= index }
+      table[name] = positions
+    end
+    table
   end
 
   # The positional-slot and keyword values for one option as a pair. Bodies
@@ -36,8 +44,14 @@ module KrikriJinja
   # but a `false` positional as absent, and trim type-checks only the
   # positional slot. Every other site uses bind.
   private def self.bind_pair(name : String, option : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Tuple(AnyValue?, AnyValue?)
-    index = ArgValidation::FILTER_SIGS[name]?.try(&.pos_names.index(option))
+    positions = FILTER_OPTION_POSITIONS[name]?
+    index = positions ? positions[option]? : nil
     {index ? args[index]? : nil, kwargs[option]?}
+  end
+
+  private def self.bind(name : String, option : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue), keyword_first : Bool = false) : AnyValue?
+    positional, keyword = bind_pair(name, option, args, kwargs)
+    keyword_first ? keyword || positional : positional || keyword
   end
 
   register_filter("upper") do |v, _a, _k, _c|
