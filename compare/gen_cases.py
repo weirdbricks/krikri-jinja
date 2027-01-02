@@ -3625,6 +3625,16 @@ add("byte scan unclosed string multibyte", '{{ "abcé }}')
 add("byte scan unterminated tag multibyte", '{{ "café')
 add("byte scan unexpected char multibyte", '{{ é $ }}')
 
+# ================= wide-int sign quadrants (krikri #110) =================
+# The BigInt-backed mul/divmod/pow paths must keep Python's floor
+# semantics in every sign combination, not only the positive-dividend
+# ones in the round-21 bigint section.
+add("bigint floordiv neg divisor", "{{ 9223372036854775808 // -3 }} {{ 9223372036854775808 % -3 }} {{ 9223372036854775808 // -2 }} {{ 9223372036854775808 % -2 }}")
+add("bigint floordiv both negative", "{{ -9223372036854775808 // -3 }} {{ -9223372036854775808 % -3 }} {{ -9223372036854775808 // 3 }} {{ -9223372036854775808 % 3 }}")
+add("bigint mul negative", "{{ 9223372036854775808 * -3 }} {{ -3 * 9223372036854775808 }} {{ -9223372036854775808 * -3 }}")
+add("bigint pow negative base", "{{ (-9223372036854775808) ** 3 }} {{ (-9223372036854775808) ** 2 }} {{ 9223372036854775808 ** 3 }}")
+add("bigint divmod sum wide", "{{ (9223372036854775808 + 1) // 7 }} {{ (9223372036854775808 + 1) % 7 }}")
+
 with open(__file__.rsplit("/", 1)[0] + "/cases.json", "w") as f:
     json.dump(cases, f, indent=1)
 print(f"wrote {len(cases)} cases")
