@@ -311,13 +311,17 @@ module KrikriJinja
           raise TemplateError.new("parameter '#{pname}' was not provided", 0)
         end
       end
+      # One evaluator serves every defaulted parameter of this invocation;
+      # defaults are plain expressions, so its output buffer stays
+      # unallocated.
+      defaults_eval : Evaluator? = nil
       @params.each_with_index do |(pname, default), i|
         work[pname] = if i < args.size
                         args[i]
                       elsif value = kwargs[pname]?
                         value
                       elsif default
-                        Evaluator.new(@closure, @engine).eval(default.not_nil!)
+                        (defaults_eval ||= Evaluator.new(@closure, @engine)).eval(default.not_nil!)
                       else
                         work.undefined_named(pname, "parameter '#{pname}' was not provided")
                       end
@@ -795,7 +799,11 @@ module KrikriJinja
   class Evaluator
     @ctx : Context
     @engine : Engine
-    @out : ::IO
+    # Output target. Stays nil until the first write when the caller passed
+    # no buffer, so evaluators that only evaluate expressions (macro
+    # defaults, import names, module exports, `Engine#evaluate_*`) never
+    # allocate one.
+    @out : ::IO?
     @macro_frames : Array(Hash(String, AnyValue)) = [] of Hash(String, AnyValue)
     # Set while composing a `trans` message, whose substitutions are escaped
     # individually and whose finalize runs once over the whole message.
@@ -807,25 +815,35 @@ module KrikriJinja
 
     def initialize(@ctx, engine : Engine? = nil, buf : ::IO? = nil)
       @engine = engine || Engine.new
-      @out = buf.is_a?(::IO) ? buf : IO::Memory.new
+      @out = buf
       @ctx.bound_method_text = @engine.bound_method_text
       @ctx.bound_method_json = @engine.bound_method_json
     end
 
+    # The current output stream; materializes the per-evaluator default
+    # buffer on first use.
+    private def out_stream : ::IO
+      (@out ||= IO::Memory.new).not_nil!
+    end
+
     def output : ::IO
-      @out
+      out_stream
     end
 
     # The one place that swaps the evaluator's render state — output buffer,
     # `{{ }}` chunk capture, literal-text marker and finalize suppression —
     # for the duration of a block. A parameter left nil keeps its current
     # value; passing chunks always starts a fresh capture with the
-    # literal-text marker reset. The block returns nothing; results travel
-    # through the caller's locals and buffer (a generic block return type
-    # here would cycle the render_node/render_trans instantiation graph).
+    # literal-text marker reset, while `disable_capture` turns capture off
+    # entirely (a filtered set body's native chunks are never read; leaving
+    # `chunks` nil alone would keep the parent's capture instead). The
+    # block returns nothing; results travel through the caller's locals and
+    # buffer (a generic block return type here would cycle the
+    # render_node/render_trans instantiation graph).
     private def with_render_state(
       buf : ::IO? = nil,
       chunks : Array(AnyValue)? = nil,
+      disable_capture : Bool = false,
       suppress_finalize : Bool? = nil,
       & : -> Nil
     ) : Nil
@@ -834,6 +852,8 @@ module KrikriJinja
       if chunks
         @capture_chunks = chunks
         @saw_literal_text = false
+      elsif disable_capture
+        @capture_chunks = nil
       end
       @suppress_finalize = suppress_finalize unless suppress_finalize.nil?
       begin
@@ -874,7 +894,7 @@ module KrikriJinja
 
     def render_template(node : Nodes::TemplateNode) : String
       render_template_into(node)
-      @out.to_s
+      out_stream.to_s
     end
 
     # The render_template body without the buffer materialization: callers
@@ -970,6 +990,18 @@ module KrikriJinja
       {text, chunks, literal}
     end
 
+    # A filtered set block reads only its body's rendered text, never the
+    # native chunk capture, so the body renders into a fresh buffer with
+    # capture explicitly disabled: an enclosing native capture must not see
+    # the body's output nodes, and no chunks array is collected.
+    private def render_nodes_uncaptured(body : Array(Nodes::Node)) : String
+      buf = IO::Memory.new
+      with_render_state(buf: buf, disable_capture: true) do
+        render_nodes(body)
+      end
+      buf.to_s
+    end
+
     # One output chunk's native value, or nil when the chunk is textual or
     # shares the render with literal text (then the result is a plain str).
     private def native_captured_value(chunks : Array(AnyValue), saw_literal : Bool) : AnyValue?
@@ -1020,9 +1052,9 @@ module KrikriJinja
       case node
       when Nodes::TextNode
         @saw_literal_text = true unless node.text.empty?
-        @out << node.text
+        out_stream << node.text
       when Nodes::OutputNode
-        render_output(node)
+        render_output(node.expr)
       when Nodes::IfNode
         node.branches.each do |(cond, body)|
           if truthy?(eval(cond))
@@ -1072,7 +1104,7 @@ module KrikriJinja
       when Nodes::DoNode
         eval(node.expr)
       when Nodes::PrintNode
-        node.exprs.each { |expr| render_output(Nodes::OutputNode.new(expr, node.line)) }
+        node.exprs.each { |expr| render_output(expr) }
       when Nodes::AutoescapeNode
         old = @ctx.autoescape
         @ctx.autoescape = node.enabled
@@ -1110,8 +1142,8 @@ module KrikriJinja
       end
     end
 
-    private def render_output(node : Nodes::OutputNode)
-      value = eval(node.expr)
+    private def render_output(expr : Nodes::ExprNode)
+      value = eval(expr)
       unless @suppress_finalize
         if counts = @ctx.output_counts
           counts.note_output_node(value.raw.nil?)
@@ -1129,7 +1161,7 @@ module KrikriJinja
             escape = @ctx.autoescape
             stringify(value, escape)
           end
-      @out << s
+      out_stream << s
     end
 
     private def pair_targets?(targets : Array(TargetSpec)) : Bool
@@ -1171,7 +1203,7 @@ module KrikriJinja
 
       if node.recursive
         parent_loop = @ctx["loop"]?.try(&.raw.as?(LoopCallable))
-        loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, @out, @ctx.undefined)
+        loop_obj = LoopCallable.new(items, node.body, @ctx, @engine, node.targets, (parent_loop.try(&.depth) || 0) + 1, out_stream, @ctx.undefined)
         loop_value = AnyValue.new(loop_obj)
         KrikriJinja.with_loop_scope(@ctx, false) do
           items.each_with_index do |item, i|
@@ -1239,14 +1271,17 @@ module KrikriJinja
 
     private def render_set(node : Nodes::SetNode)
       if body = node.body
-        rendered, chunks, saw_literal = KrikriJinja.capturing_output(@ctx) { render_nodes_captured(body) }
         if fname = node.filter_name
+          rendered = KrikriJinja.capturing_output(@ctx) { render_nodes_uncaptured(body) }
           f = @ctx.filter(fname) ||
               raise KrikriJinja.unknown_name_error("filter", fname, node.line)
           args, kwargs = eval_call_arguments(node.filter_args.not_nil!, node.filter_kwargs.not_nil!)
           rendered = stringify(f.call(AnyValue.new(Markup.new(rendered)), args, kwargs, @ctx))
           @ctx[node.targets.first] = KrikriJinja.markup_wrap(@ctx.autoescape, rendered)
-        elsif native = native_captured_value(chunks, saw_literal)
+          return
+        end
+        rendered, chunks, saw_literal = KrikriJinja.capturing_output(@ctx) { render_nodes_captured(body) }
+        if native = native_captured_value(chunks, saw_literal)
           # ansible's native typing: a set block whose body is a single
           # output chunk (`{% set x %}{{ [1, 2] }}{% endset %}`) stores that
           # chunk's value, not its string rendering.
@@ -1293,8 +1328,7 @@ module KrikriJinja
       caller_value = node.body.try do
         AnyValue.new(CallerCallable.new(node, @ctx, @engine))
       end
-      call = Nodes::CallExprNode.new(node.macro_expr, node.args, node.kwargs, node.line)
-      @out << stringify(eval_call(call, caller_value))
+      out_stream << stringify(eval_call(node.macro_expr, node.args, node.kwargs, node.line, caller_value))
     end
 
     private def render_filter_block(node : Nodes::FilterBlockNode)
@@ -1303,14 +1337,14 @@ module KrikriJinja
       @ctx.push_scope
       @ctx[Parser::FILTER_BLOCK_SENTINEL] = AnyValue.new(Markup.new(rendered))
       begin
-        @out << stringify(eval(node.filter))
+        out_stream << stringify(eval(node.filter))
       ensure
         @ctx.pop_scope
       end
     end
 
     private def render_spaceless(node : Nodes::SpacelessNode)
-      @out << render_nodes_to_string(node.body).gsub(/>\s+</, "><")
+      out_stream << render_nodes_to_string(node.body).gsub(/>\s+</, "><")
     end
 
     # With no translation backend installed a `trans` block renders its own
@@ -1330,9 +1364,9 @@ module KrikriJinja
           # substituted text, then the result is escaped like any output
           # unless finalize returned markup.
           value = finalize.call(AnyValue.new(message))
-          @out << (value.raw.is_a?(Markup) ? value.raw.as(Markup).value : stringify(value, @ctx.autoescape))
+          out_stream << (value.raw.is_a?(Markup) ? value.raw.as(Markup).value : stringify(value, @ctx.autoescape))
         else
-          @out << message
+          out_stream << message
         end
       ensure
         @ctx.pop_scope
@@ -1378,7 +1412,7 @@ module KrikriJinja
 
     private def render_debug(node : Nodes::DebugNode)
       dump = DebugDump.render(@ctx.visible_vars, @ctx.filter_names, @ctx.test_names)
-      @out << (@ctx.autoescape ? KrikriJinja.escape_html(dump) : dump)
+      out_stream << (@ctx.autoescape ? KrikriJinja.escape_html(dump) : dump)
     end
 
     private def render_include(node : Nodes::IncludeNode)
@@ -1411,7 +1445,7 @@ module KrikriJinja
         @ctx.hide_super = true
         @ctx.blocks = {} of String => Array(Nodes::BlockNode)
         begin
-          sub_eval = Evaluator.new(@ctx, @engine, @out)
+          sub_eval = Evaluator.new(@ctx, @engine, out_stream)
           KrikriJinja.with_call_depth(@ctx, node.line) do
             sub_eval.render_template_into(sub_node)
           end
@@ -1423,7 +1457,7 @@ module KrikriJinja
         end
       else
         sub_ctx = @ctx.child_context
-        sub_eval = Evaluator.new(sub_ctx, @engine, @out)
+        sub_eval = Evaluator.new(sub_ctx, @engine, out_stream)
         KrikriJinja.with_call_depth(@ctx, node.line) do
           sub_eval.render_template_into(sub_node)
         end
@@ -1493,15 +1527,18 @@ module KrikriJinja
     # keeps one namespace per imported template, so a set in the module
     # body also stays visible to the module's macros.
     private def collect_module_exports(body : Array(Nodes::Node), ctx : Context)
+      # One evaluator for the whole operation: module-level sets are plain
+      # expressions, so its output buffer stays unallocated.
+      evaluator = Evaluator.new(ctx, @engine)
       body.each do |n|
         case n
         when Nodes::MacroNode
           ctx[n.name] = AnyValue.new(MacroCallable.new(n, ctx, @engine))
         when Nodes::SetNode
           if spec = n.target_spec
-            KrikriJinja.assign_one(ctx, spec, Evaluator.new(ctx, @engine).eval(n.expr))
+            KrikriJinja.assign_one(ctx, spec, evaluator.eval(n.expr))
           else
-            ctx[n.targets.first] = Evaluator.new(ctx, @engine).eval(n.expr)
+            ctx[n.targets.first] = evaluator.eval(n.expr)
           end
         when Nodes::ImportNode
           bind_import(n, ctx, ctx)
@@ -1563,7 +1600,7 @@ module KrikriJinja
       when Nodes::CompareNode
         AnyValue.new(eval_compare(expr))
       when Nodes::ConcatNode
-        AnyValue.new(expr.parts.map { |p| stringify(eval(p)) }.join)
+        AnyValue.new(String.build { |io| expr.parts.each { |p| io << stringify(eval(p)) } })
       when Nodes::CondExprNode
         if truthy?(eval(expr.test))
           eval(expr.truthy)
@@ -2512,36 +2549,47 @@ module KrikriJinja
     # x|a|b where this engine rendered x|['a', 'b']).
     private def eval_call_arguments(args : Array(ExprNode), kwargs : Array(Tuple(String, ExprNode))) : Tuple(Array(AnyValue), Hash(String, AnyValue))
       positional = [] of AnyValue
-      # The kwargs array is only copied when a `**` spread actually adds to
-      # it; plain calls keep the AST's array and skip the copy.
-      kw_exprs = kwargs
-      spread = false
+      # `**` spread entries are collected during the argument walk and
+      # applied AFTER the explicit kwargs, overwriting them (the ordering
+      # parsed_reuse_spec verifies). They stay as the spread hash's own
+      # values - never re-wrapped in throwaway ConstNodes for a second
+      # evaluation pass - and the AST's kwargs array is never mutated, so
+      # a parsed node stays reusable across renders.
+      spreads = [] of Tuple(String, AnyValue)
       args.each do |a|
         if a.is_a?(Nodes::UnaryOpNode) && a.op == "*"
           positional.concat(KrikriJinja.to_iterable(eval(a.operand)))
         elsif a.is_a?(Nodes::UnaryOpNode) && a.op == "**"
-          unless spread
-            kw_exprs = kwargs.dup
-            spread = true
-          end
           item = eval(a.operand)
           if item.raw.is_a?(Hash)
-            item.raw.as(Hash).each { |k, v| kw_exprs << {k, Nodes::ConstNode.new(v.raw, a.line)} }
+            item.raw.as(Hash).each { |k, v| spreads << {k, v} }
           end
         else
           positional << eval(a)
         end
       end
-      {positional, eval_kwargs(kw_exprs)}
+      kw = {} of String => AnyValue
+      kwargs.each { |k, e| kw[k] = eval(e) }
+      spreads.each { |k, v| kw[k] = v }
+      {positional, kw}
     end
 
     private def eval_call(expr : Nodes::CallExprNode, caller_value : AnyValue? = nil) : AnyValue
-      func = eval(expr.func)
-      args, kwargs = eval_call_arguments(expr.args, expr.kwargs)
-      kwargs["caller"] = caller_value if caller_value
+      eval_call(expr.func, expr.args, expr.kwargs, expr.line, caller_value)
+    end
+
+    # The call body in parts, so `{% call %}` statements can evaluate their
+    # macro expression, arguments and line directly instead of building a
+    # throwaway CallExprNode per statement render.
+    private def eval_call(func_expr : Nodes::ExprNode, args : Array(ExprNode),
+                          kwargs : Array(Tuple(String, ExprNode)), line : Int32,
+                          caller_value : AnyValue? = nil) : AnyValue
+      func = eval(func_expr)
+      call_args, call_kwargs = eval_call_arguments(args, kwargs)
+      call_kwargs["caller"] = caller_value if caller_value
       case raw = func.raw
       when Callable
-        result = raw.call(args, kwargs, @ctx)
+        result = raw.call(call_args, call_kwargs, @ctx)
         # Global function calls: real materializes ansible PLUGIN outputs at
         # the call boundary but NOT jinja-core builtins - live-verified vs
         # 2.19.11: `{% set r = range(3) %}{{ r + [9] }}` fails in real with
@@ -2558,18 +2606,12 @@ module KrikriJinja
         AnyValue.new(raw)
       when Undefined
         # Calling a missing name or attribute reports what was missing.
-        raise KrikriJinja.undefined_error(raw, expr.line)
+        raise KrikriJinja.undefined_error(raw, line)
       else
         label = KrikriJinja.type_label(func)
-        raise TemplateError.new("'#{label}' object is not callable", expr.line,
+        raise TemplateError.new("'#{label}' object is not callable", line,
           kind: ErrorKind::Type, operand_types: [label])
       end
-    end
-
-    private def eval_kwargs(kwargs : Array(Tuple(String, ExprNode))) : Hash(String, AnyValue)
-      h = {} of String => AnyValue
-      kwargs.each { |k, e| h[k] = eval(e) }
-      h
     end
   end
 end
