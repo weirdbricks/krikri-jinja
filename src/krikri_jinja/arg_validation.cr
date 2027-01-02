@@ -168,19 +168,29 @@ module KrikriJinja
       Signature.new(func, min, max, implicit, keywords, style, op, pos, keyword_owner)
     end
 
+    # Shared, never-mutated keyword list for the overwhelmingly common call
+    # that passes no keywords at all: `Hash#keys` would allocate a fresh
+    # Array on every recognized filter/test call just to prove emptiness
+    # (krikri #113).
+    private EMPTY_KEYS = [] of String
+
     def self.validate_filter(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      # The tables' keys are plain downcased names, so an exact hit needs no
-      # qualified-name tail computation; only dotted/mixed-case names fall
-      # through to the tail lookup (#46).
-      if sig = FILTER_SIGS[name]? || FILTER_SIGS[KrikriJinja.qualified_name_tail(name)]?
-        validate(sig, args.size, kwargs.keys)
-      end
+      validate_in(FILTER_SIGS, name, args, kwargs)
     end
 
     def self.validate_test(name : String, args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
-      if sig = TEST_SIGS[name]? || TEST_SIGS[KrikriJinja.qualified_name_tail(name)]?
-        validate(sig, args.size, kwargs.keys)
-      end
+      validate_in(TEST_SIGS, name, args, kwargs)
+    end
+
+    # The one table-parameterized binding entry point behind both validators
+    # (krikri #113). The tables' keys are plain downcased names, so an exact
+    # hit needs no qualified-name tail computation; only dotted/mixed-case
+    # names fall through to the tail lookup (#46).
+    private def self.validate_in(table : Hash(String, Signature), name : String,
+                                 args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
+      sig = table[name]? || table[KrikriJinja.qualified_name_tail(name)]?
+      return unless sig
+      validate(sig, args.size, kwargs.empty? ? EMPTY_KEYS : kwargs.keys)
     end
 
     # Check *sig* against an argument count and keyword-name list, returning
@@ -205,25 +215,30 @@ module KrikriJinja
         end
       end
       explicit_min = sig.min_total - sig.implicit
-      missing = [] of String
-      explicit_min.times do |index|
-        pname = sig.pos_names[index]?
-        next if index < arg_count
-        next if pname && kwargs_keys.includes?(pname)
-        missing << (pname || "argument")
-      end
-      unless missing.empty?
-        if sig.style == :operator
-          return "#{sig.op_name} expected #{sig.max_total} arguments, got #{arg_count + sig.implicit}"
-        elsif sig.style == :builtin
-          return "#{sig.func}() takes exactly one argument (#{arg_count + sig.implicit} given)"
+      # A call that already supplies at least as many positional arguments
+      # as the signature requires cannot be missing one: gate the list (and
+      # its allocation) on the shortfall instead of looping to the same
+      # empty result (krikri #113).
+      if arg_count < explicit_min
+        missing = [] of String
+        (arg_count...explicit_min).each do |index|
+          pname = sig.pos_names[index]?
+          next if pname && kwargs_keys.includes?(pname)
+          missing << (pname || "argument")
         end
-        if missing.size == 1
-          return "#{sig.func}() missing 1 required positional argument: '#{missing[0]}'"
+        unless missing.empty?
+          if sig.style == :operator
+            return "#{sig.op_name} expected #{sig.max_total} arguments, got #{arg_count + sig.implicit}"
+          elsif sig.style == :builtin
+            return "#{sig.func}() takes exactly one argument (#{arg_count + sig.implicit} given)"
+          end
+          if missing.size == 1
+            return "#{sig.func}() missing 1 required positional argument: '#{missing[0]}'"
+          end
+          quoted = missing.map { |name| "'#{name}'" }
+          list = "#{quoted[0..-2].join(", ")} and #{quoted[-1]}"
+          return "#{sig.func}() missing #{missing.size} required positional arguments: #{list}"
         end
-        quoted = missing.map { |name| "'#{name}'" }
-        list = "#{quoted[0..-2].join(", ")} and #{quoted[-1]}"
-        return "#{sig.func}() missing #{missing.size} required positional arguments: #{list}"
       end
       max_total = sig.max_total
       return unless max_total
