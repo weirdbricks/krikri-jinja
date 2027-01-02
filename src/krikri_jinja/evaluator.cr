@@ -994,10 +994,14 @@ module KrikriJinja
           collect_blocks(n.body, names)
         when Nodes::IfNode
           n.branches.each { |_, b| collect_blocks(b) }
-          collect_blocks(n.orelse || [] of Nodes::Node)
+          if (orelse = n.orelse)
+            collect_blocks(orelse)
+          end
         when Nodes::ForNode
           collect_blocks(n.body)
-          collect_blocks(n.orelse || [] of Nodes::Node)
+          if (orelse = n.orelse)
+            collect_blocks(orelse)
+          end
         when Nodes::SpacelessNode
           collect_blocks(n.body)
         end
@@ -1026,7 +1030,9 @@ module KrikriJinja
             return
           end
         end
-        in_macro_frame { render_nodes(node.orelse || [] of Nodes::Node) }
+        if (orelse = node.orelse)
+          in_macro_frame { render_nodes(orelse) }
+        end
       when Nodes::ForNode
         render_for(node)
       when Nodes::SetNode
@@ -1157,7 +1163,9 @@ module KrikriJinja
       end
 
       if items.empty?
-        render_nodes(node.orelse || [] of Nodes::Node)
+        if (orelse = node.orelse)
+          render_nodes(orelse)
+        end
         return
       end
 
@@ -1803,8 +1811,9 @@ module KrikriJinja
 
     private def repeat_checked(items : Array(AnyValue), n : Int64) : Array(AnyValue)
       raise TemplateError.new("memory error", 0) if n > 0 && n > (50_000_000 // Math.max(1, items.size))
-      out_arr = [] of AnyValue
-      (n > 0 ? n : 0).times { out_arr.concat(items) }
+      count = n > 0 ? n : 0_i64
+      out_arr = Array(AnyValue).new((count * items.size).to_i)
+      count.times { out_arr.concat(items) }
       out_arr
     end
 
@@ -2259,15 +2268,14 @@ module KrikriJinja
                    return @ctx.missing_element(obj, k.to_s, strict_always: @engine.strict_subscripts)
                  end
                when TupleValue
-                 unless int_key(key)
-                   if name = key.raw.as?(String)
-                     if found = raw.field(name)
-                       return found
-                     end
+                 if (k = int_key(key))
+                   index_subscript_key(obj, key, k, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
+                 else
+                   if (name = key.raw.as?(String)) && (found = raw.field(name))
+                     return found
                    end
                    return non_index_subscript(obj, key)
                  end
-                 index_subscript(obj, key, raw.items.size.to_i64, strict_always: @engine.strict_subscripts) { |pos| raw.items[pos] }
                when Nil
                  if (nil_k = int_key(key))
                    return @ctx.missing_element(obj, nil_k.to_s, strict_always: @engine.strict_subscripts)
@@ -2294,11 +2302,14 @@ module KrikriJinja
     private def index_subscript(obj : AnyValue, key : AnyValue, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
       k = int_key(key)
       return non_index_subscript(obj, key) unless k
-      idx = k
-      if idx < -size || idx >= size
-        return @ctx.missing_element(obj, idx.to_s, strict_always: strict_always)
+      index_subscript_key(obj, key, k, size, strict_always: strict_always, &fetch)
+    end
+
+    private def index_subscript_key(obj : AnyValue, key : AnyValue, k : Int64, size : Int64, strict_always : Bool, &fetch : Int32 -> AnyValue) : AnyValue?
+      if k < -size || k >= size
+        return @ctx.missing_element(obj, k.to_s, strict_always: strict_always)
       end
-      pos = (idx < 0 ? size + idx : idx)
+      pos = (k < 0 ? size + k : k)
       (0 <= pos < size) ? fetch.call(pos.to_i32) : nil
     end
 

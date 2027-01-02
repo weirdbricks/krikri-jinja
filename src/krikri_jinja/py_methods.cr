@@ -19,17 +19,29 @@ module KrikriJinja
     def self.lookup(obj : AnyValue, name : String) : AnyValue?
       case raw = obj.raw
       when Markup
-        bind(obj, "str", name) { |args, kwargs| str_call(raw.value, name, args, kwargs, true) } if STR_DISPATCH.has_key?(name)
+        STR_DISPATCH[name]?.try do |action|
+          bind(obj, "str", name) { |args, kwargs| str_call(raw.value, action, name, args, kwargs, true) }
+        end
       when String
-        bind(obj, "str", name) { |args, kwargs| str_call(raw, name, args, kwargs) } if STR_DISPATCH.has_key?(name)
+        STR_DISPATCH[name]?.try do |action|
+          bind(obj, "str", name) { |args, kwargs| str_call(raw, action, name, args, kwargs) }
+        end
       when BytesValue
-        bind(obj, "bytes", name) { |args, kwargs| bytes_call(raw, name, args, kwargs) } if BYTES_DISPATCH.has_key?(name)
+        BYTES_DISPATCH[name]?.try do |action|
+          bind(obj, "bytes", name) { |args, kwargs| bytes_call(raw, action, name, args, kwargs) }
+        end
       when Array
-        bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, name, args, kwargs, ctx) } if LIST_DISPATCH.has_key?(name)
+        LIST_DISPATCH[name]?.try do |action|
+          bind_ctx(obj, "list", name) { |args, kwargs, ctx| list_call(raw, action, name, args, kwargs, ctx) }
+        end
       when TupleValue
-        bind(obj, "tuple", name) { |args, kwargs| tuple_call(raw.items, name, args, kwargs) } if TUPLE_DISPATCH.has_key?(name)
+        TUPLE_DISPATCH[name]?.try do |action|
+          bind(obj, "tuple", name) { |args, kwargs| tuple_call(raw.items, action, args, kwargs) }
+        end
       when Hash
-        bind(obj, "dict", name) { |args, kwargs| dict_call(raw, name, args, kwargs) } if DICT_DISPATCH.has_key?(name)
+        DICT_DISPATCH[name]?.try do |action|
+          bind(obj, "dict", name) { |args, kwargs| dict_call(raw, action, name, args, kwargs) }
+        end
       when Int64, BigIntValue then int_attribute(obj, obj, "int", name)
       when Bool               then int_attribute(obj, AnyValue.new(raw ? 1_i64 : 0_i64), "bool", name)
       when Float64            then float_attribute(obj, raw, name)
@@ -41,7 +53,7 @@ module KrikriJinja
     # Class and static methods read off a built-in type value (`dict`).
     private def self.type_method(owner : AnyValue, type_name : String, name : String) : AnyValue?
       if type_name == "dict" && name == "fromkeys"
-        bind(owner, "type", name) { |args, kwargs| dict_call(Kwargs.new, name, args, kwargs) }
+        bind(owner, "type", name) { |args, kwargs| dict_call(Kwargs.new, :fromkeys, name, args, kwargs) }
       end
     end
 
@@ -214,9 +226,9 @@ module KrikriJinja
       "maketrans" => :maketrans, "translate" => :translate, "encode" => :encode,
     } of String => Symbol
 
-    private def self.str_call(s : String, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
+    private def self.str_call(s : String, action : Symbol, name : String, args : Args, kwargs : Kwargs, markup : Bool = false) : AnyValue
       qual = "str.#{name}"
-      case STR_DISPATCH[name]?
+      case action
       when :recase
         no_args(qual, args, kwargs)
         str_result(recase(s, name), markup)
@@ -319,7 +331,7 @@ module KrikriJinja
             when "isalpha"   then c.letter?
             when "isnumeric" then numeric?(c)
             when "isspace"   then space?(c)
-            else                  c.letter? || digit?(c) || numeric?(c)
+            else                  c.letter? || numeric?(c) || digit?(c)
             end
           end
         end
@@ -739,8 +751,8 @@ module KrikriJinja
       end
     end
 
-    private def self.bytes_call(b : BytesValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      case BYTES_DISPATCH[name]?
+    private def self.bytes_call(b : BytesValue, action : Symbol, name : String, args : Args, kwargs : Kwargs) : AnyValue
+      case action
       when :decode
         codec, errors = codec_pair("decode", args, kwargs)
         val(decode_bytes(b.bytes, codec, errors))
@@ -889,8 +901,8 @@ module KrikriJinja
       "count" => :count, "index" => :index,
     } of String => Symbol
 
-    private def self.tuple_call(items : Args, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      case TUPLE_DISPATCH[name]?
+    private def self.tuple_call(items : Args, action : Symbol, args : Args, kwargs : Kwargs) : AnyValue
+      case action
       when :count
         count_of(items, one_arg("tuple.count", args, kwargs))
       else
@@ -899,9 +911,9 @@ module KrikriJinja
       end
     end
 
-    private def self.list_call(a : Args, name : String, args : Args, kwargs : Kwargs, ctx : Context) : AnyValue
+    private def self.list_call(a : Args, action : Symbol, name : String, args : Args, kwargs : Kwargs, ctx : Context) : AnyValue
       qual = "list.#{name}"
-      case LIST_DISPATCH[name]?
+      case action
       when :append
         a << one_arg(qual, args, kwargs)
       when :clear
@@ -954,14 +966,17 @@ module KrikriJinja
       if key && (undefined = key.raw.as?(Undefined))
         raise KrikriJinja.undefined_error(undefined)
       end
-      pairs = a.map do |item|
-        next {item, item} unless key
-        func = key.raw.as?(Callable) || fail("'#{type_name(key)}' object is not callable")
-        {func.call([item], Kwargs.new, ctx), item}
+      if key
+        unless a.empty?
+          func = key.raw.as?(Callable) || fail("'#{type_name(key)}' object is not callable")
+          pairs = a.map { |item| {func.call([item], Kwargs.new, ctx), item} }
+          # The shared stable sort (krikri #99) keeps equal items in their input
+          # order and leaves the list intact when a comparison fails.
+          a.replace(KrikriJinja.stable_sort(pairs, reverse: reverse) { |x, y| KrikriJinja.compare_values(x[0], y[0]) }.map { |p| p[1] })
+        end
+      else
+        a.replace(KrikriJinja.stable_sort(a, reverse: reverse) { |x, y| KrikriJinja.compare_values(x, y) })
       end
-      # The shared stable sort (krikri #99) keeps equal items in their input
-      # order and leaves the list intact when a comparison fails.
-      a.replace(KrikriJinja.stable_sort(pairs, reverse: reverse) { |x, y| KrikriJinja.compare_values(x[0], y[0]) }.map { |p| p[1] })
     end
 
     # --- dict -----------------------------------------------------------------
@@ -975,9 +990,9 @@ module KrikriJinja
       "fromkeys" => :fromkeys, "update" => :update,
     } of String => Symbol
 
-    private def self.dict_call(raw : Kwargs, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.dict_call(raw : Kwargs, action : Symbol, name : String, args : Args, kwargs : Kwargs) : AnyValue
       qual = "dict.#{name}"
-      case DICT_DISPATCH[name]?
+      case action
       when :keys
         no_args(qual, args, kwargs)
         val(raw.keys.map { |k| KrikriJinja.decode_key(k) })
@@ -1076,12 +1091,14 @@ module KrikriJinja
       when "imag"              then val(0_i64)
       when "denominator"       then val(1_i64)
       else
-        bind(owner, type, name) { |args, kwargs| int_call(value, name, args, kwargs) } if INT_DISPATCH.has_key?(name)
+        INT_DISPATCH[name]?.try do |action|
+          bind(owner, type, name) { |args, kwargs| int_call(value, action, name, args, kwargs) }
+        end
       end
     end
 
-    private def self.int_call(value : AnyValue, name : String, args : Args, kwargs : Kwargs) : AnyValue
-      case INT_DISPATCH[name]?
+    private def self.int_call(value : AnyValue, action : Symbol, name : String, args : Args, kwargs : Kwargs) : AnyValue
+      case action
       when :from_bytes then int_from_bytes(args, kwargs)
       when :to_bytes   then int_to_bytes(value, args, kwargs)
       when :conjugate
@@ -1219,13 +1236,15 @@ module KrikriJinja
       when "real" then val(f)
       when "imag" then val(0.0)
       else
-        bind(owner, "float", name) { |args, kwargs| float_call(f, name, args, kwargs) } if FLOAT_DISPATCH.has_key?(name)
+        FLOAT_DISPATCH[name]?.try do |action|
+          bind(owner, "float", name) { |args, kwargs| float_call(f, action, name, args, kwargs) }
+        end
       end
     end
 
-    private def self.float_call(f : Float64, name : String, args : Args, kwargs : Kwargs) : AnyValue
+    private def self.float_call(f : Float64, action : Symbol, name : String, args : Args, kwargs : Kwargs) : AnyValue
       qual = "float.#{name}"
-      case FLOAT_DISPATCH[name]?
+      case action
       when :fromhex
         float_fromhex(one_arg(qual, args, kwargs))
       when :conjugate

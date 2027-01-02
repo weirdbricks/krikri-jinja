@@ -143,6 +143,7 @@ module KrikriJinja
 
     # Runs the block with only the outermost *depth* scopes visible.
     def with_scope_depth(depth : Int32, & : -> T) : T forall T
+      return yield if @scopes.size <= depth
       hidden = [] of Tuple(Hash(String, AnyValue), Bool)
       while @scopes.size > depth
         hidden << {@scopes.pop, @scope_is_local.pop}
