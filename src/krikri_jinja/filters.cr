@@ -219,6 +219,16 @@ module KrikriJinja
     if str = v.raw.as?(String)
       next str.empty? ? empty_sequence_undefined(c, "No first item, sequence was empty.") : AnyValue.new(str[0].to_s)
     end
+    if hash = v.raw.as?(Hash)
+      if key = hash.each_key.first?
+        next KrikriJinja.decode_key(key)
+      end
+      next empty_sequence_undefined(c, "No first item, sequence was empty.")
+    end
+    if bytes = v.raw.as?(BytesValue)
+      b = bytes.bytes
+      next b.empty? ? empty_sequence_undefined(c, "No first item, sequence was empty.") : AnyValue.new(b[0].to_i64)
+    end
     to_iterable(v).first? || empty_sequence_undefined(c, "No first item, sequence was empty.")
   end
   register_filter("last") do |v, _a, _k, c|
@@ -234,6 +244,18 @@ module KrikriJinja
     if range = raw.as?(RangeValue)
       next range.last_value.try { |n| AnyValue.new(n) } ||
         empty_sequence_undefined(c, "No last item, sequence was empty.")
+    end
+    if hash = raw.as?(Hash)
+      key : String? = nil
+      hash.each_key { |k| key = k }
+      if key
+        next KrikriJinja.decode_key(key)
+      end
+      next empty_sequence_undefined(c, "No last item, sequence was empty.")
+    end
+    if bytes = raw.as?(BytesValue)
+      b = bytes.bytes
+      next b.empty? ? empty_sequence_undefined(c, "No last item, sequence was empty.") : AnyValue.new(b[-1].to_i64)
     end
     unless raw.is_a?(Array) || raw.is_a?(String) || raw.is_a?(Markup) || raw.is_a?(Hash) ||
            raw.is_a?(TupleValue) || raw.is_a?(BytesValue) || raw.is_a?(RangeValue) || raw.is_a?(Undefined)

@@ -34,6 +34,32 @@ describe KrikriJinja do
     end
   end
 
+  describe "first/last over dicts and bytes" do
+    it "returns the insertion-order edge key of a dict" do
+      assert_equal("b a", KrikriJinja.render("{{ d | first }} {{ d | last }}",
+        {"d" => {"b" => 1, "a" => 2}}))
+    end
+
+    it "decodes a non-string key of a dict" do
+      assert_equal("1 2", KrikriJinja.render("{{ {1: 'x', 2: 'y'} | first }} {{ {1: 'x', 2: 'y'} | last }}"))
+    end
+
+    it "treats an empty dict like an empty sequence" do
+      assert_equal(" ", KrikriJinja.render("{{ d | first }} {{ d | last }}", {"d" => {} of String => KrikriJinja::AnyValue}))
+      assert_equal("D E", KrikriJinja.render("{{ d | first | default('D') }} {{ d | last | default('E') }}",
+        {"d" => {} of String => KrikriJinja::AnyValue}))
+    end
+
+    it "treats empty bytes like an empty sequence" do
+      assert_equal(" ", KrikriJinja.render("{{ ''.encode() | first }} {{ ''.encode() | last }}"))
+      assert_equal("D E", KrikriJinja.render("{{ ''.encode() | first | default('D') }} {{ ''.encode() | last | default('E') }}"))
+    end
+
+    it "returns the edge bytes as ints" do
+      assert_equal("97 99", KrikriJinja.render("{{ 'abc'.encode() | first }} {{ 'abc'.encode() | last }}"))
+    end
+  end
+
   describe "aggregates over an empty sequence under StrictUndefined" do
     it "raises Jinja's aggregated-item reason for min and max" do
       engine = strict_engine
@@ -52,6 +78,19 @@ describe KrikriJinja do
        "last"  => "No last item, sequence was empty."}.each do |filter, message|
         ex = assert_raises(KrikriJinja::TemplateError) do
           engine.render_string("{{ [] | #{filter} }}")
+        end
+        assert_equal(message, ex.raw_message)
+      end
+    end
+
+    it "raises Jinja's first/last-item reason for empty dicts and bytes" do
+      engine = strict_engine
+      {"{} | first"          => "No first item, sequence was empty.",
+       "{} | last"           => "No last item, sequence was empty.",
+       "''.encode() | first" => "No first item, sequence was empty.",
+       "''.encode() | last"  => "No last item, sequence was empty."}.each do |template, message|
+        ex = assert_raises(KrikriJinja::TemplateError) do
+          engine.render_string("{{ #{template} }}")
         end
         assert_equal(message, ex.raw_message)
       end
