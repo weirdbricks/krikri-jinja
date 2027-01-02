@@ -124,6 +124,22 @@ describe "filter option binding derived from FILTER_SIGS" do
       error_of("{{ [1, 2] | map('batch') | list }}").raw_message)
   end
 
+  it "derives the option-position table from FILTER_SIGS once (krikri #114)" do
+    KrikriJinja::ArgValidation::FILTER_SIGS.each do |name, sig|
+      positions = KrikriJinja::FILTER_OPTION_POSITIONS[name]?
+      sig.pos_names.each_with_index do |pname, index|
+        assert_equal(index, positions.try(&.[pname]?), "#{name}: #{pname} slot")
+      end
+      extra = positions ? positions.keys - sig.pos_names : [] of String
+      assert_empty(extra, "#{name}: positions not in the signature")
+    end
+    # Keyword-only signatures keep no positional slots in the table.
+    assert_empty(KrikriJinja::FILTER_OPTION_POSITIONS["random"]?)
+    # The `d`/`e` aliases share their signature's slots.
+    assert_equal(KrikriJinja::FILTER_OPTION_POSITIONS["default"]?,
+      KrikriJinja::FILTER_OPTION_POSITIONS["d"]?)
+  end
+
   it "keeps random's keyword-only signature (no positional names)" do
     sig = KrikriJinja::ArgValidation::FILTER_SIGS["random"]
     assert_empty(sig.pos_names)
