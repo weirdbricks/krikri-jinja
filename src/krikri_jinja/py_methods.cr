@@ -437,18 +437,19 @@ module KrikriJinja
       strings(lines, markup)
     end
 
-    # The start/stop bounds the search-style methods (find/index/count and
-    # startswith/endswith) share (krikri #99).
-    private def self.search_bounds(s : String, args : Args) : Tuple(Int64, Int64)
-      start = slice_bound(args[1]?, s.size, 0_i64)
-      stop = Math.min(slice_bound(args[2]?, s.size, s.size.to_i64), s.size.to_i64)
+    # The start/stop bounds the search-style methods (find/index/count,
+    # startswith/endswith and list/tuple index) share (krikri #99, #123):
+    # strings take None bounds, sequences reject them.
+    private def self.search_bounds(size : Int32, args : Args, none_ok : Bool = true) : Tuple(Int64, Int64)
+      start = slice_bound(args[1]?, size, 0_i64, none_ok: none_ok)
+      stop = Math.min(slice_bound(args[2]?, size, size.to_i64, none_ok: none_ok), size.to_i64)
       {start, stop}
     end
 
     private def self.str_search(s : String, name : String, args : Args, kwargs : Kwargs) : AnyValue
       arity("str.#{name}", args, kwargs, 1, 3)
       sub = str_of(args[0]) || fail("#{name}() argument 1 must be str, not #{arg_type_name(args[0])}")
-      start, stop = search_bounds(s, args)
+      start, stop = search_bounds(s.size, args)
       region = start <= stop ? s[start.to_i...stop.to_i] : nil
       if name == "count"
         return val(0_i64) unless region
@@ -476,7 +477,7 @@ module KrikriJinja
                 else
                   [str_of(args[0]) || fail("#{name} first arg must be str or a tuple of str, not #{type_name(args[0])}")]
                 end
-      start, stop = search_bounds(s, args)
+      start, stop = search_bounds(s.size, args)
       return val(false) if start > stop
       region = s[start.to_i...stop.to_i]
       val(affixes.any? { |a| name == "startswith" ? region.starts_with?(a) : region.ends_with?(a) })
@@ -868,8 +869,7 @@ module KrikriJinja
     end
 
     private def self.position(items : Args, args : Args) : Int64?
-      from = slice_bound(args[1]?, items.size, 0_i64, none_ok: false)
-      to = Math.min(slice_bound(args[2]?, items.size, items.size.to_i64, none_ok: false), items.size.to_i64)
+      from, to = search_bounds(items.size, args, none_ok: false)
       i = from
       while i < to
         return i if KrikriJinja.values_equal(items[i.to_i], args[0])

@@ -2364,10 +2364,7 @@ module KrikriJinja
 
       case raw = obj.raw
       when String, Markup, Array, TupleValue, RangeValue, BytesValue
-        step = slice_int_arg(raw_step, expr.line) || 1i64
-        raise TemplateError.new("slice step cannot be zero", expr.line) if step == 0
-        start_i = slice_int_arg(raw_start, expr.line)
-        stop_i = slice_int_arg(raw_stop, expr.line)
+        step, start_i, stop_i = slice_bounds(raw_step, raw_start, raw_stop, expr.line)
         case raw
         when String
           AnyValue.new(slice_string(raw, start_i, stop_i, step))

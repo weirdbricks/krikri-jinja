@@ -141,17 +141,24 @@ module KrikriJinja
     pairs
   end
 
+  # Populates a dict()/Namespace() target from its arguments: the
+  # positional pairs first (unpacking and their errors stay in
+  # collect_dict_pairs), then keyword entries, which win on clashes
+  # (krikri #123).
+  private def self.populate_dict(target : Hash(String, AnyValue), args : Array(AnyValue), kwargs : Hash(String, AnyValue)) : Nil
+    collect_dict_pairs(args).each { |k, v| target[k] = v }
+    kwargs.each { |k, v| target[k] = v }
+  end
+
   BUILTIN_GLOBALS["dict"] = AnyValue.new(SimpleCallable.new("dict") do |args, kwargs, _ctx|
     h = {} of String => AnyValue
-    collect_dict_pairs(args).each { |k, v| h[k] = v }
-    kwargs.each { |k, v| h[k] = v }
+    populate_dict(h, args, kwargs)
     AnyValue.new(h)
   end)
 
   BUILTIN_GLOBALS["namespace"] = AnyValue.new(SimpleCallable.new("namespace") do |args, kwargs, _ctx|
     ns = Namespace.new
-    collect_dict_pairs(args).each { |k, v| ns.data[k] = v }
-    kwargs.each { |k, v| ns.data[k] = v }
+    populate_dict(ns.data, args, kwargs)
     AnyValue.new(ns)
   end)
 

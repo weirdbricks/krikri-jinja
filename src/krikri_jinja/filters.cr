@@ -493,16 +493,27 @@ module KrikriJinja
     AnyValue.new(replace_limited(s, old, new, count))
   end
 
-  # len() shared by truncate's two length checks - the `end` operand and the
-  # value itself (issue #63).
-  private def self.truncate_len(value : AnyValue) : Int64
-    case raw = value.raw
+  # The six size formulas shared by truncate's length checks and the
+  # length/count filters (krikri #123). Bytes/BigInt/Undefined handling
+  # stays a deliberate per-caller difference, so only the common types
+  # live here; callers keep their own miss messages.
+  private def self.sized_len(raw : AnyV) : Int64?
+    case raw
     when String     then raw.size.to_i64
     when Markup     then raw.value.size.to_i64
     when Array      then raw.size.to_i64
     when Hash       then raw.size.to_i64
     when TupleValue then raw.items.size.to_i64
     when RangeValue then raw.length
+    else                 nil
+    end
+  end
+
+  # len() shared by truncate's two length checks - the `end` operand and the
+  # value itself (issue #63).
+  private def self.truncate_len(value : AnyValue) : Int64
+    if (n = sized_len(value.raw))
+      n
     else
       label = KrikriJinja.type_label(value)
       raise TemplateError.new("object of type '#{label}' has no len()", 0, kind: ErrorKind::Type)
@@ -1637,6 +1648,16 @@ module KrikriJinja
     end
   end
 
+  # The String/Markup payload pprint's key comparison shares (krikri #123):
+  # Markup compares by its plain text, so all four pairings collapse to one
+  # optional-string comparison.
+  private def self.pprint_text(raw : AnyV) : String?
+    case raw
+    when String then raw
+    when Markup then raw.value
+    end
+  end
+
   private def self.pprint_key_cmp(a : AnyValue, b : AnyValue) : Int32
     x = a.raw
     y = b.raw
@@ -1645,17 +1666,8 @@ module KrikriJinja
         return compare_values(a, b)
       end
     end
-    if x.is_a?(String) && y.is_a?(String)
-      return (x.as(String) <=> y.as(String)) || 0
-    end
-    if x.is_a?(String) && y.is_a?(Markup)
-      return (x.as(String) <=> y.as(Markup).value) || 0
-    end
-    if x.is_a?(Markup) && y.is_a?(String)
-      return (x.as(Markup).value <=> y.as(String)) || 0
-    end
-    if x.is_a?(Markup) && y.is_a?(Markup)
-      return (x.as(Markup).value <=> y.as(Markup).value) || 0
+    if (xt = pprint_text(x)) && (yt = pprint_text(y))
+      return (xt <=> yt) || 0
     end
     if x.class == y.class
       begin
@@ -1771,21 +1783,19 @@ module KrikriJinja
 
   def self.length_of(v : AnyValue) : Int64
     case raw = v.raw
-    when String      then raw.size.to_i64
     when BytesValue  then raw.bytes.size.to_i64
     when BigIntValue then raise TemplateError.new("object of type 'int' has no len()", 0, kind: ErrorKind::Type)
-    when Array       then raw.size.to_i64
-    when Hash        then raw.size.to_i64
-    when TupleValue  then raw.items.size.to_i64
-    when RangeValue  then raw.length
-    when Markup      then raw.value.size.to_i64
     when Undefined
       raise KrikriJinja.undefined_error(raw) if raw.strict?
       0i64
     else
-      label = KrikriJinja.type_label(v)
-      raise TemplateError.new("object of type '#{label}' has no len()", 0,
-        kind: ErrorKind::Type, operand_types: [label])
+      if (n = sized_len(raw))
+        n
+      else
+        label = KrikriJinja.type_label(v)
+        raise TemplateError.new("object of type '#{label}' has no len()", 0,
+          kind: ErrorKind::Type, operand_types: [label])
+      end
     end
   end
 
@@ -1949,6 +1959,20 @@ module KrikriJinja
     AnyValue.new(BoundMethod.new(obj, type, name, false, target))
   end
 
+  # The integral coercion range.index() and range.count() share (krikri
+  # #123): nil when the target has no integral value, including floats
+  # outside the Int64 window or off the integer grid.
+  private def self.range_target(target : AnyValue) : Int64?
+    case raw = target.raw
+    when Int64       then raw
+    when BigIntValue then raw.value.to_i64?
+    when Bool        then raw ? 1i64 : 0i64
+    when Float64
+      (raw.finite? && raw == raw.trunc && raw >= Int64::MIN.to_f64 && raw < 9223372036854775808.0) ? raw.to_i64 : nil
+    else nil
+    end
+  end
+
   def self.get_attr(obj : AnyValue, name : String?) : AnyValue? # ameba:disable Metrics/CyclomaticComplexity - flat value-type dispatch
     return unless name
     case raw = obj.raw
@@ -1998,38 +2022,17 @@ module KrikriJinja
         object_method(obj, "range", name) do |a|
           raise TemplateError.new("range.index() takes exactly one argument (#{a.size} given)", 0, kind: ErrorKind::Type) unless a.size == 1
           target = a[0]
-          found = false
-          idx = 0i64
-          type = case target.raw
-                 when Int64       then target.raw.as(Int64)
-                 when BigIntValue then target.raw.as(BigIntValue).value.to_i64?
-                 when Bool        then target.raw.as(Bool) ? 1i64 : 0i64
-                 when Float64
-                   f = target.raw.as(Float64)
-                   (f.finite? && f == f.trunc && f >= Int64::MIN.to_f64 && f < 9223372036854775808.0) ? f.to_i64 : nil
-                 else nil
-                 end
-          if type && raw.includes?(type)
-            found = true
-            idx = ((type.to_i128 - raw.start.to_i128) // raw.step.to_i128).to_i64
-          end
-          unless found
+          if (n = range_target(target)) && raw.includes?(n)
+            AnyValue.new(((n.to_i128 - raw.start.to_i128) // raw.step.to_i128).to_i64)
+          else
             raise TemplateError.new("#{stringify(target)} is not in range", 0, kind: ErrorKind::Runtime)
           end
-          AnyValue.new(idx)
         end
       when "count"
         object_method(obj, "range", name) do |a|
           raise TemplateError.new("range.count() takes exactly one argument (#{a.size} given)", 0, kind: ErrorKind::Type) unless a.size == 1
           target = a[0]
-          hit = case t = target.raw
-                when Int64       then raw.includes?(t)
-                when BigIntValue then (v = t.value.to_i64?) ? raw.includes?(v) : false
-                when Bool        then raw.includes?(t ? 1i64 : 0i64)
-                when Float64
-                  (t.finite? && t == t.trunc && t >= Int64::MIN.to_f64 && t < 9223372036854775808.0) ? raw.includes?(t.to_i64) : false
-                else false
-                end
+          hit = (n = range_target(target)) ? raw.includes?(n) : false
           AnyValue.new(hit ? 1i64 : 0i64)
         end
       else nil
